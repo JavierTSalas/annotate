@@ -336,6 +336,17 @@ public final class SessionStore {
         return manifest
     }
 
+    /// Gives a finished session the name that a person typed. It wins over every other name.
+    @discardableResult
+    public static func rename(folder: URL, to title: String) throws -> SessionManifest {
+        var manifest = try load(folder: folder)
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        manifest.title = name.isEmpty ? nil : String(name.prefix(200))
+        if manifest.meeting != nil { manifest.meeting?.title = manifest.title }
+        try write(manifest, transcript: (try? loadTranscript(folder: folder)) ?? [], to: folder)
+        return manifest
+    }
+
     private static func write(_ manifest: SessionManifest, transcript: [TranscriptSegment], to folder: URL) throws {
         try AnnotateJSON.encoder().encode(manifest)
             .write(to: folder.appendingPathComponent(manifestName), options: .atomic)

@@ -21,7 +21,12 @@ public struct CalendarItem: Codable, Sendable, Equatable, Identifiable {
     /// The event was declined by the person.
     public var declined: Bool
 
+    /// The answer of the person: `accepted`, `declined`, `tentative`, `needsAction`. Nil when they own it.
+    public var answer: String?
+
     public var isRecorded: Bool { !sessionIds.isEmpty }
+    /// A meeting with someone: guests or a call link. A flight or a reminder is not.
+    public var isMeeting: Bool { !people.isEmpty || joinURL != nil }
 }
 
 /// Reads Google Calendar events for a time range and joins them with the
@@ -113,13 +118,14 @@ public enum MeetingCalendar {
             let end = e.endStamp ?? start.advanced(byMilliseconds: 30 * 60_000)
             let mine = (e.attendees ?? []).first { $0.`self` == true }
             let people = (e.attendees ?? []).filter { $0.resource != true && $0.`self` != true }
-                .map { LibraryPerson(name: $0.displayName, email: $0.email, organizer: $0.organizer == true) }
+                .map { LibraryPerson(name: $0.displayName, email: $0.email, organizer: $0.organizer == true, response: $0.responseStatus) }
             let code = e.linkTexts.lazy.compactMap { provider.meetingCode(inText: $0) }.first
             let ids = (links[e.id] ?? []).reversed().map { $0 }
             items.append(CalendarItem(
                 id: "event:" + e.id, title: e.summary?.isEmpty == false ? e.summary! : "Busy", start: start, end: end,
                 eventId: e.id, joinURL: e.hangoutLink ?? code.map { GoogleMeetProvider.joinURL(code: $0) },
-                meetingCode: code, people: people, sessionIds: ids, declined: mine?.responseStatus == "declined"))
+                meetingCode: code, people: people, sessionIds: ids, declined: mine?.responseStatus == "declined",
+                answer: mine?.responseStatus))
         }
         for s in sorted where !used.contains(s.id) {
             let end = s.endedAt ?? s.startedAt.advanced(byMilliseconds: max(s.durationMs ?? 0, 15 * 60_000))
@@ -128,6 +134,50 @@ public enum MeetingCalendar {
                 meetingCode: s.meetingCode, people: s.people, sessionIds: [s.id], declined: false))
         }
         return items.sorted { $0.start != $1.start ? $0.start < $1.start : $0.id < $1.id }
+    }
+
+    /// The meetings of the calendar for the library: what is coming up, soonest
+    /// first, and what went by without a recording, newest first. Declined
+    /// meetings, reminders and copies of the same event are left out.
+    public static func agenda(events: [GoogleCalendar.Event], sessions: [LibraryEntry], now: UTCStamp,
+                              aheadMs: Int64 = 14 * 86_400_000) -> (upcoming: [CalendarItem], missed: [CalendarItem]) {
+        var seen = Set<String>()
+        let items = join(events: events, sessions: sessions).filter {
+            $0.eventId != nil && $0.isMeeting && !$0.declined
+                && seen.insert("\($0.title.lowercased())|\($0.start.rfc3339)").inserted
+        }
+        let upcoming = items.filter { $0.end > now && $0.start < now.advanced(byMilliseconds: aheadMs) && !$0.isRecorded }
+        return (upcoming, items.filter { $0.end <= now && !$0.isRecorded }.reversed())
+    }
+
+    /// The event of a recorded call that has no calendar facts yet. Only a sure
+    /// match: the same meeting code near the time of the event, or a call with no code that ran
+    /// during the one event with guests. A guess would put wrong names on a recording.
+    public static func event(for s: LibraryEntry, in events: [GoogleCalendar.Event],
+                             provider: any MeetingProvider = GoogleMeetProvider()) -> GoogleCalendar.Event? {
+        guard s.meetingProvider != nil, s.calendarEventId == nil else { return nil }
+        let live = events.filter { $0.status != "cancelled" && $0.startStamp != nil }
+        if let code = s.meetingCode {
+            return live.filter { e in
+                e.linkTexts.contains { provider.meetingCode(inText: $0) == code } && overlaps(s, e, slackMs: 3 * 3_600_000)
+            }.min { abs($0.startStamp!.milliseconds(since: s.startedAt)) < abs($1.startStamp!.milliseconds(since: s.startedAt)) }
+        }
+        let during = live.filter { e in
+            overlaps(s, e, slackMs: earlySlackMs) && (e.attendees ?? []).contains { $0.`self` != true && $0.resource != true }
+        }
+        return during.count == 1 ? during[0] : nil
+    }
+
+    /// An invite as text to paste in a message: what, when, who, and the link.
+    public static func inviteText(_ item: CalendarItem, timeZone: TimeZone = .current) -> String {
+        let day = DateFormatter(), time = DateFormatter()
+        for f in [day, time] { f.timeZone = timeZone }
+        day.dateStyle = .full
+        time.timeStyle = .short
+        var lines = [item.title, "\(day.string(from: item.start.date)), \(time.string(from: item.start.date)) – \(time.string(from: item.end.date))"]
+        if !item.people.isEmpty { lines.append("With " + item.people.map(\.shortLabel).joined(separator: ", ")) }
+        if let url = item.joinURL { lines.append(url) }
+        return lines.joined(separator: "\n")
     }
 
     private static func overlaps(_ s: LibraryEntry, _ e: GoogleCalendar.Event, slackMs: Int64) -> Bool {

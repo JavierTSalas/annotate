@@ -57,10 +57,11 @@ final class InsightsTests: XCTestCase {
 
     func testPromptHasTheTranscriptInkAndPeople() throws {
         let folder = try copyExample()
-        let (prompt, source) = try InsightsMaker.prompt(folder: folder)
+        let input = try InsightsMaker.input(folder: folder)
+        let (prompt, source) = (input.prompt(), input.source)
         XCTAssertTrue(prompt.contains("[21500] Me: This row. Hosting costs doubled since October."))
         XCTAssertTrue(prompt.contains("(ink)"))
-        XCTAssertTrue(prompt.contains("Meeting title: Weekly sync"))
+        XCTAssertTrue(prompt.contains("Calendar title: Weekly sync"))
         XCTAssertTrue(source.hasPrefix("v1-4-2-"))
         let lines = prompt.split(separator: "\n").filter { $0.hasPrefix("[") }
         XCTAssertEqual(lines.count, 6)
@@ -84,7 +85,7 @@ final class InsightsTests: XCTestCase {
     func testStaleAfterANewTranscriptAndSearchable() throws {
         let folder = try copyExample()
         XCTAssertTrue(InsightsMaker.needsInsights(folder: folder))
-        let source = try InsightsMaker.prompt(folder: folder).source
+        let source = try InsightsMaker.input(folder: folder).source
         try InsightsParser.parse(Data(answer.utf8), model: "haiku", source: source, now: now).save(folder: folder)
         XCTAssertFalse(InsightsMaker.needsInsights(folder: folder))
 
@@ -141,13 +142,17 @@ final class InsightsTests: XCTestCase {
 
     func testSettingKey() throws {
         var s = AnnotateSettings()
-        XCTAssertEqual(s.sessionInsightsModel, .off)
+        // The default is private: the model of this Mac.
+        XCTAssertEqual(s.sessionInsightsModel, .device)
+        XCTAssertFalse(InsightsModel.device.usesClaude)
+        XCTAssertFalse(InsightsModel.sonnet.accepts(maker: "device"))
+        XCTAssertTrue(InsightsModel.device.accepts(maker: "sonnet"))
         try s.set(.sessionInsightsModel, to: "Sonnet")
         XCTAssertEqual(s.value(for: .sessionInsightsModel), "sonnet")
         XCTAssertThrowsError(try s.set(.sessionInsightsModel, to: "gpt"))
         let data = try AnnotateJSON.encoder().encode(s)
         XCTAssertEqual(try AnnotateJSON.decoder().decode(AnnotateSettings.self, from: data).sessionInsightsModel, .sonnet)
         let bad = try AnnotateJSON.decoder().decode(AnnotateSettings.self, from: Data(#"{"session_insights_model":"opus9"}"#.utf8))
-        XCTAssertEqual(bad.sessionInsightsModel, .off)
+        XCTAssertEqual(bad.sessionInsightsModel, .device)
     }
 }

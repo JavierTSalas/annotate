@@ -19,6 +19,7 @@ extension AnnotateSettings {
         case syncMode = "sync_mode"
         case storageKeepDays = "storage_keep_days"
         case storageAutoOffload = "storage_auto_offload"
+        case hideShorterThanSeconds = "hide_shorter_than_seconds"
         case meetingRecording = "meeting_recording"
         case meetingCalendarLookup = "meeting_calendar_lookup"
         case meetingShareWith = "meeting_share_with"
@@ -48,6 +49,7 @@ extension AnnotateSettings {
             case .syncMode: return "off, google_sign_in or drive_folder."
             case .storageKeepDays: return "Days a session stays whole on this Mac, 1 to 3650. Older big files can live only in Drive."
             case .storageAutoOffload: return "Move big files of old sessions to Drive after a verified sync: true or false."
+            case .hideShorterThanSeconds: return "The library hides sessions shorter than this, in seconds, 0 to 600. 0 shows every one."
             case .meetingRecording: return "When a call starts: off, offer or auto."
             case .meetingCalendarLookup: return "Read the calendar for the meeting title and invitees: true or false."
             case .meetingShareWith: return "Share the session folder at the end of a call: nobody, same_domain or all_invitees."
@@ -56,7 +58,7 @@ extension AnnotateSettings {
             case .transcribeAfterRecording: return "Transcribe when a recording stops: true or false."
             case .onboardingCompleted: return "false shows onboarding at the next start."
             case .onboardingStep: return "The onboarding step to resume after a restart. 'none' clears it."
-            case .sessionInsightsModel: return "Session titles, topics and tags through Claude Code on this Mac: off, haiku or sonnet."
+            case .sessionInsightsModel: return "Who writes session names, summaries and tags: off, device (private, on this Mac), or haiku or sonnet (Claude Code with your login)."
             case .appearance: return "Window appearance: system, light or dark."
             }
         }
@@ -90,6 +92,7 @@ extension AnnotateSettings {
         case .syncMode: return syncMode.rawValue
         case .storageKeepDays: return String(storageKeepDays)
         case .storageAutoOffload: return String(storageAutoOffload)
+        case .hideShorterThanSeconds: return String(hideShorterThanSeconds)
         case .meetingRecording: return meetingRecording.rawValue
         case .meetingCalendarLookup: return String(meetingCalendarLookup)
         case .meetingShareWith: return meetingShareWith.rawValue
@@ -156,6 +159,7 @@ extension AnnotateSettings {
             syncMode = mode
         case .storageKeepDays: storageKeepDays = try int(1...3_650)
         case .storageAutoOffload: storageAutoOffload = try bool()
+        case .hideShorterThanSeconds: hideShorterThanSeconds = try int(0...600)
         case .meetingRecording:
             guard let p = MeetingRecordingPolicy(rawValue: raw.lowercased()) else { throw fail("use off, offer or auto") }
             meetingRecording = p

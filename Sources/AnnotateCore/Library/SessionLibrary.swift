@@ -6,16 +6,34 @@ public struct LibraryPerson: Codable, Sendable, Equatable, Hashable {
     public var email: String?
     public var isSelf: Bool
     public var organizer: Bool
+    /// The calendar answer: `accepted`, `declined`, `tentative` or `needsAction`.
+    public var response: String?
 
-    public init(name: String? = nil, email: String? = nil, isSelf: Bool = false, organizer: Bool = false) {
+    public init(name: String? = nil, email: String? = nil, isSelf: Bool = false, organizer: Bool = false,
+                response: String? = nil) {
         self.name = name
         self.email = email
         self.isSelf = isSelf
         self.organizer = organizer
+        self.response = response
     }
 
     /// The name to show: the display name, else the email, else "Unknown".
     public var label: String { name ?? email ?? "Unknown" }
+
+    /// Every form of the name, for the search index.
+    var searchText: String { [name, email, shortLabel].compactMap { $0 }.joined(separator: " ") }
+
+    /// A short name: the display name, else a name made from the email, so
+    /// that `dana.ruiz@example.com` reads "Dana Ruiz". Google often gives the
+    /// email alone.
+    public var shortLabel: String {
+        if let name, !name.isEmpty { return name }
+        guard let local = email?.split(separator: "@").first, !local.isEmpty else { return label }
+        let words = local.split { ".-_+".contains($0) }
+        guard !words.isEmpty, words.allSatisfy({ $0.allSatisfy(\.isLetter) }) else { return String(local) }
+        return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
 
     /// One or two capital letters for an avatar.
     public var initials: String {
@@ -92,6 +110,10 @@ public struct LibraryEntry: Codable, Sendable, Equatable, Identifiable {
     /// The meeting code, for example `abc-defg-hij`, and the calendar event, when known.
     public var meetingCode: String?
     public var calendarEventId: String?
+    /// The join link, and the scheduled times of the invite, when known.
+    public var meetingURL: String?
+    public var scheduledStart: UTCStamp?
+    public var scheduledEnd: UTCStamp?
     public var startedAt: UTCStamp
     public var endedAt: UTCStamp?
     /// The length of the recordings, else of the session.
@@ -107,18 +129,59 @@ public struct LibraryEntry: Codable, Sendable, Equatable, Identifiable {
     public var insights: SessionInsights?
     /// True when the session has words or ink, and its insights are missing or stale.
     public var needsInsights: Bool = false
+    /// Where it happened, from the screens it saw, for example "Rummage in Google Chrome".
+    public var context: String?
+    /// A name from the first thing that someone said.
+    public var spoken: String?
+    /// The apps, window titles and sites that were on screen, each once.
+    public var screens: [String]?
+    /// Action items that agents recorded: all, and those still open.
+    public var actionItems: Int = 0
+    public var openItems: Int = 0
+
+    /// True for a recorded call or a session with a calendar invite.
+    public var isMeeting: Bool { calendarEventId != nil || meetingProvider != nil }
+    /// Nothing was captured: no recording, no words, no drawing.
+    public var isEmpty: Bool { !hasRecording && !hasTranscript && moments == 0 && recordingElsewhere != true }
+    /// The recording is in Drive and not on this Mac.
+    public var recordingElsewhere: Bool?
+    /// A quick test or a mistake, not something to keep: empty, or shorter than
+    /// `minMs` with no meeting, no name that a person gave, and no action item.
+    public func isShort(_ minMs: Int64) -> Bool {
+        guard minMs > 0 else { return false }
+        if isEmpty { return true }
+        if isMeeting || givenTitle != nil || actionItems > 0 { return false }
+        return (durationMs ?? 0) < minMs
+    }
+    public var speakers: SpeakerNames { SpeakerNames(people: people) }
 
     public var folder: URL { URL(fileURLWithPath: folderPath, isDirectory: true) }
 
-    /// The title to show: the meeting or session title, else the title that
-    /// Claude Code suggested.
-    public var displayTitle: String { title ?? insights?.title ?? "Untitled session" }
+    /// The meeting or session title when it says something. A bare Meet code does not.
+    public var givenTitle: String? { title.flatMap { SessionTitle.isGeneric($0) ? nil : SessionTitle.clean($0) } }
+
+    /// The title to show: the given title, else the title that Claude Code
+    /// wrote, else where it happened, else the bare title.
+    public var displayTitle: String {
+        if let named = givenTitle ?? insights?.title ?? spoken ?? context { return named }
+        if isMeeting { return (meetingProvider ?? "Meeting") + (meetingProvider == nil ? "" : " call") }
+        if hasRecording { return "Screen recording" }
+        if moments > 0 { return moments == 1 ? "Drawing on screen" : "\(moments) drawings on screen" }
+        return "Empty session"
+    }
+
+    /// A second line under a calendar title, so that each "Weekly sync" says what it was about.
+    public var subtitle: String? {
+        let shown = displayTitle
+        if let t = insights?.title, t.caseInsensitiveCompare(shown) != .orderedSame { return t }
+        return insights?.summary
+    }
 }
 
 /// A search hit in the library: the entry and where the words matched.
 public struct LibraryHit: Sendable, Equatable {
     public enum Place: String, Sendable {
-        case title, people, insights, transcript, moment
+        case title, people, insights, transcript, moment, screen, action
     }
 
     public var entry: LibraryEntry
@@ -127,49 +190,81 @@ public struct LibraryHit: Sendable, Equatable {
     public var snippet: String?
     /// The position in the recording of a transcript match.
     public var offsetMs: Int64?
+    /// How well it matches. Higher is better. 0 without a query.
+    public var score: Double
+    /// Lines that have every word.
+    public var matches: Int
+
+    public init(entry: LibraryEntry, place: Place, snippet: String? = nil, offsetMs: Int64? = nil,
+                score: Double = 0, matches: Int = 0) {
+        self.entry = entry
+        self.place = place
+        self.snippet = snippet
+        self.offsetMs = offsetMs
+        self.score = score
+        self.matches = matches
+    }
 }
 
-/// Every session under a root folder, newest first, with search.
+/// The result of one search.
+public struct LibraryResult: Sendable, Equatable {
+    /// Newest first. Sort by `score` for the best match first.
+    public var hits: [LibraryHit]
+    /// Words that were corrected, for example "rummage" for "rumage". Nil when the query ran as typed.
+    public var corrected: String?
+}
+
+/// The sessions folder as a list: newest first, with search.
 ///
-/// The library reads each `session.json` and `transcript.json` once, and
-/// again only when the file changes, so a refresh of a large folder costs
-/// one directory listing and one `stat` for each session.
+/// The library reads each session once, and again only when its files change.
+/// The rows and the words live in a `SearchIndex` file, so a start reads one
+/// file instead of every session. A refresh of a large folder costs one
+/// directory listing and a few `stat` calls for each session. Everything here
+/// works offline: recordings can be in Drive, the words are on this Mac.
 public final class SessionLibrary: @unchecked Sendable {
     public let root: URL
     /// The sync queue file. Nil: no sync state.
     public let syncQueueURL: URL?
 
     private struct Cached {
-        var manifestStamp: Date
-        var transcriptStamp: Date?
-        var insightsStamp: Date?
+        var stamp: String
         var entry: LibraryEntry
-        var searchTitle: String
-        var searchPeople: String
-        /// Lowercased transcript lines with their offsets.
-        var lines: [(offsetMs: Int64, text: String, lower: String)]
-        var momentText: [(offsetMs: Int64?, lower: String)]
-        var searchInsights: String
-        /// Everything above in one lowercased string, built once per read, so a
-        /// search does not join the transcript again for each session and each key.
-        var searchAll: String = ""
     }
 
     private let lock = NSLock()
+    private let refreshLock = NSLock()
     private var cache: [String: Cached] = [:]
     private var ordered: [String] = []
+    private var restored = false
+    #if canImport(SQLite3)
+    private let index: SearchIndex?
+    #else
+    private var documents: [String: SearchDocument] = [:]
+    #endif
 
-    public init(root: URL, syncQueueURL: URL? = SessionLibrary.defaultSyncQueueURL) {
+    /// - Parameter indexURL: the search index file. Nil keeps the index in memory.
+    public init(root: URL, syncQueueURL: URL? = SessionLibrary.defaultSyncQueueURL, indexURL: URL? = nil) {
         self.root = root
         self.syncQueueURL = syncQueueURL
+        #if canImport(SQLite3)
+        index = (try? SearchIndex(url: indexURL)) ?? (try? SearchIndex(url: nil))
+        #endif
+    }
+
+    private static var supportFolder: URL {
+        let env = ProcessInfo.processInfo.environment["ANNOTATE_SUPPORT_DIR"]
+        return env.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+            ?? AnnotateSettings.supportDirectory
     }
 
     /// `<support>/sync-queue.json`. `ANNOTATE_SUPPORT_DIR` overrides the support folder.
-    public static var defaultSyncQueueURL: URL {
-        let env = ProcessInfo.processInfo.environment["ANNOTATE_SUPPORT_DIR"]
-        let dir = env.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
-            ?? AnnotateSettings.supportDirectory
-        return dir.appendingPathComponent("sync-queue.json")
+    public static var defaultSyncQueueURL: URL { supportFolder.appendingPathComponent("sync-queue.json") }
+
+    /// The index file of a sessions folder: `<support>/index/<hash of the path>.sqlite`.
+    public static func defaultIndexURL(root: URL) -> URL {
+        var h: UInt64 = 1469598103934665603
+        for b in root.standardizedFileURL.path.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+        return supportFolder.appendingPathComponent("index/\(String(h, radix: 16)).sqlite")
     }
 
     /// The entries of the last refresh, newest first.
@@ -178,9 +273,46 @@ public final class SessionLibrary: @unchecked Sendable {
         return ordered.compactMap { cache[$0]?.entry }
     }
 
+    /// Fills the library from the index file, with no read of a session
+    /// folder. `refresh` then checks what changed.
+    @discardableResult
+    public func restore() -> [LibraryEntry] {
+        refreshLock.lock(); defer { refreshLock.unlock() }
+        restoreLocked()
+        return entries
+    }
+
+    private func restoreLocked() {
+        guard !restored else { return }
+        restored = true
+        #if canImport(SQLite3)
+        guard let rows = try? index?.stored(), !rows.isEmpty else { return }
+        let decoder = JSONDecoder()
+        var next: [String: Cached] = [:]
+        for row in rows {
+            guard let entry = try? decoder.decode(LibraryEntry.self, from: row.entry) else { continue }
+            next[row.key] = Cached(stamp: row.stamp, entry: entry)
+        }
+        store(next)
+        #endif
+    }
+
+    private func store(_ next: [String: Cached]) {
+        let order = next.keys.sorted {
+            let a = next[$0]!.entry, b = next[$1]!.entry
+            return a.startedAt != b.startedAt ? a.startedAt > b.startedAt : a.id > b.id
+        }
+        lock.lock()
+        cache = next
+        ordered = order
+        lock.unlock()
+    }
+
     /// Reads the folder again. Unchanged sessions come from the cache.
     @discardableResult
-    public func refresh() -> [LibraryEntry] {
+    public func refresh(now: UTCStamp = .now()) -> [LibraryEntry] {
+        refreshLock.lock(); defer { refreshLock.unlock() }
+        restoreLocked()
         let fm = FileManager.default
         let folders = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey],
                                                     options: [.skipsHiddenFiles])) ?? []
@@ -190,56 +322,179 @@ public final class SessionLibrary: @unchecked Sendable {
         lock.unlock()
 
         var next: [String: Cached] = [:]
+        var changed: [SearchDocument] = []
         for folder in folders {
-            let manifestURL = folder.appendingPathComponent(SessionStore.manifestName)
-            guard let manifestStamp = Self.modified(manifestURL) else { continue }
-            let transcriptStamp = Self.modified(folder.appendingPathComponent(SessionStore.transcriptName))
-            let insightsStamp = Self.modified(folder.appendingPathComponent(SessionInsights.fileName))
+            guard let stamp = Self.stamp(folder) else { continue }
             let key = folder.lastPathComponent
             var item: Cached
-            if let hit = old[key], hit.manifestStamp == manifestStamp, hit.transcriptStamp == transcriptStamp,
-               hit.insightsStamp == insightsStamp {
+            if let hit = old[key], hit.stamp == stamp, hit.entry.folderPath == folder.path {
                 item = hit
-                item.entry.hasReviewPage = fm.fileExists(atPath: folder.appendingPathComponent("review.html").path)
-            } else if let fresh = Self.read(folder: folder, manifestStamp: manifestStamp, transcriptStamp: transcriptStamp,
-                                            insightsStamp: insightsStamp) {
-                item = fresh
+            } else if let fresh = Self.read(folder: folder, stamp: stamp) {
+                item = Cached(stamp: stamp, entry: fresh.entry)
+                changed.append(fresh.document)
             } else {
                 continue
             }
             item.entry.sync = Self.sync(for: item.entry.id, jobs: jobs)
             next[key] = item
         }
-        let order = next.keys.sorted {
-            let a = next[$0]!.entry, b = next[$1]!.entry
-            return a.startedAt != b.startedAt ? a.startedAt > b.startedAt : a.id > b.id
+        let gone = old.keys.filter { next[$0] == nil }
+        #if canImport(SQLite3)
+        // Small batches, so that a search never waits long behind a first read.
+        var rest = changed[...]
+        while !rest.isEmpty {
+            try? index?.put(Array(rest.prefix(50)))
+            rest = rest.dropFirst(50)
         }
+        try? index?.remove(Array(gone))
+        #else
         lock.lock()
-        cache = next
-        ordered = order
+        for d in changed { documents[d.key] = d }
+        for k in gone { documents[k] = nil }
         lock.unlock()
-        return order.compactMap { next[$0]?.entry }
+        #endif
+        store(next)
+        return entries
     }
 
-    /// Entries whose title, people, transcript or moment words contain every
-    /// word of the query. An empty query returns every entry.
-    public func search(_ query: String) -> [LibraryHit] {
-        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+    /// Entries that match the query, newest first. See `SearchQuery` for the
+    /// words and filters. An empty query returns every entry.
+    public func search(_ query: String) -> [LibraryHit] { find(query).hits }
+
+    /// `search`, with the correction of a misspelled word when nothing matches as typed.
+    public func find(_ text: String, isMeeting: (LibraryEntry) -> Bool = { $0.isMeeting }) -> LibraryResult {
+        let query = SearchQuery(text)
         lock.lock()
-        let items = ordered.compactMap { cache[$0] }
+        let items = ordered.compactMap { key in cache[key].map { (key, $0.entry) } }
         lock.unlock()
-        guard !words.isEmpty else { return items.map { LibraryHit(entry: $0.entry, place: .title) } }
-        var hits: [LibraryHit] = []
-        for item in items {
-            if let hit = Self.match(item, words: words) { hits.append(hit) }
+        guard !query.isEmpty else {
+            return LibraryResult(hits: items.map { LibraryHit(entry: $0.1, place: .title) })
         }
-        return hits
+        let allowed = items.filter { query.accepts($0.1, isMeeting: isMeeting($0.1)) }
+        #if canImport(SQLite3)
+        guard let index else { return LibraryResult(hits: []) }
+        func run(_ q: SearchQuery) -> [LibraryHit] {
+            if q.terms.isEmpty {
+                let out = (try? index.containing(q.excluded)) ?? []
+                return allowed.filter { !out.contains($0.0) }.map { LibraryHit(entry: $0.1, place: .title) }
+            }
+            let scores = Dictionary(((try? index.search(q)) ?? []).map { ($0.key, $0.score) }, uniquingKeysWith: { a, _ in a })
+            return allowed.compactMap { key, entry in
+                guard let score = scores[key] else { return nil }
+                return Self.hit(entry, query: q, score: score) { (try? index.bestLine(q, in: key)) ?? nil }
+            }
+        }
+        let hits = run(query)
+        if hits.isEmpty, let better = (try? index.corrected(query)) ?? nil {
+            let found = run(better)
+            if !found.isEmpty {
+                return LibraryResult(hits: found, corrected: better.terms.map { $0.words.joined(separator: " ") }.joined(separator: " "))
+            }
+        }
+        return LibraryResult(hits: hits)
+        #else
+        lock.lock()
+        let documents = self.documents
+        lock.unlock()
+        return LibraryResult(hits: allowed.compactMap { key, entry in
+            guard let d = documents[key] else { return nil }
+            let words = SearchQuery.words(([d.title, d.people, d.topics, d.summary] + d.lines.map(\.text)).joined(separator: "\n"))
+            guard query.terms.allSatisfy({ SearchQuery.found($0, in: words) }),
+                  !query.excluded.contains(where: { SearchQuery.found($0, in: words) }) else { return nil }
+            if query.terms.isEmpty { return LibraryHit(entry: entry, place: .title) }
+            return Self.hit(entry, query: query, score: Double(query.score(d.title) * 10 + query.score(d.people) * 5 + 1)) {
+                let all = d.lines.filter { query.matches(allIn: $0.text) }
+                if let best = all.min(by: { $0.kind.rawValue < $1.kind.rawValue }) { return (best, all.count) }
+                return d.lines.map { ($0, query.score($0.text)) }.filter { $0.1 > 0 }.max { $0.1 < $1.1 }.map { ($0.0, 1) }
+            }
+        })
+        #endif
     }
+
+    /// Where the words matched, and what to show for it.
+    private static func hit(_ e: LibraryEntry, query: SearchQuery, score: Double,
+                            line: () -> (line: SearchDocument.Line, count: Int)?) -> LibraryHit {
+        let names = e.people.map(\.searchText).joined(separator: " ")
+        let title = [e.displayTitle, e.title ?? ""].joined(separator: " ")
+        if query.matches(allIn: title) { return LibraryHit(entry: e, place: .title, score: score) }
+        if query.matches(allIn: title + " " + names) {
+            return LibraryHit(entry: e, place: .people, snippet: e.people.map(\.shortLabel).joined(separator: ", "), score: score)
+        }
+        let found = line()
+        if let found, found.line.kind == .transcript, query.matches(allIn: found.line.text) || e.insights == nil {
+            return hit(e, query: query, score: score, found: found)
+        }
+        if let ins = e.insights {
+            let parts = [ins.summary].compactMap { $0 } + ins.actionItems + ins.topics + ins.tags + ins.keywords + ins.chapters.map(\.title)
+            if let part = parts.first(where: { query.matches(allIn: $0) }) {
+                return LibraryHit(entry: e, place: .insights, snippet: part, score: score)
+            }
+        }
+        if let found { return hit(e, query: query, score: score, found: found) }
+        return LibraryHit(entry: e, place: .insights, snippet: e.insights?.summary, score: score)
+    }
+
+    private static func hit(_ e: LibraryEntry, query: SearchQuery, score: Double,
+                            found: (line: SearchDocument.Line, count: Int)) -> LibraryHit {
+        let place: LibraryHit.Place
+        switch found.line.kind {
+        case .transcript: place = .transcript
+        case .moment: place = .moment
+        case .screen, .onScreen: place = .screen
+        case .action: place = .action
+        }
+        let word = query.highlights.first { SearchQuery.fold(found.line.text).contains($0) } ?? ""
+        return LibraryHit(entry: e, place: place, snippet: snippet(found.line.text, around: word),
+                          offsetMs: found.line.offsetMs, score: score, matches: found.count)
+    }
+
+    // MARK: Text on screen
+
+    #if canImport(SQLite3)
+    /// The screenshots and recordings of a session with text that nobody read yet.
+    public func unreadFiles(_ entry: LibraryEntry) -> [(file: String, stamp: String)] {
+        guard let index, let manifest = try? SessionStore.load(folder: entry.folder) else { return [] }
+        let have = (try? index.seenFiles(entry.folder.lastPathComponent)) ?? [:]
+        let files = manifest.moments.compactMap(\.screenshot) + manifest.recordings.map(\.file)
+        return files.compactMap { file in
+            guard let stamp = Self.fileStamp(entry.folder.appendingPathComponent(file)), have[file] != stamp else { return nil }
+            return (file, stamp)
+        }
+    }
+
+    /// Adds the text of a screenshot or a recording to the index of its session.
+    public func addSeenText(_ entry: LibraryEntry, file: String, stamp: String, lines: [(offsetMs: Int64?, text: String)]) {
+        guard let index else { return }
+        try? index.setSeen(entry.folder.lastPathComponent, file: file, stamp: stamp, lines: lines)
+    }
+
+    /// The text that was visible on screen, for a name and a summary. Empty before it was read.
+    public func seenText(_ entry: LibraryEntry) -> [(offsetMs: Int64?, text: String)] {
+        ((try? index?.seenText(entry.folder.lastPathComponent)) ?? nil) ?? []
+    }
+
+    /// Indexes a session again, after `addSeenText`.
+    public func reindex(_ entry: LibraryEntry) {
+        guard let stamp = Self.stamp(entry.folder), let fresh = Self.read(folder: entry.folder, stamp: stamp) else { return }
+        try? index?.put([fresh.document])
+    }
+    #endif
 
     // MARK: Reading
 
-    private static func modified(_ url: URL) -> Date? {
-        (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    /// The modification time and size of a file. Nil when it does not exist.
+    static func fileStamp(_ url: URL) -> String? {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        let ms = Int64(((a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0) * 1000)
+        return "\(ms)/\((a[.size] as? NSNumber)?.int64Value ?? 0)"
+    }
+
+    /// The state of every file that a library row comes from. Nil when the folder is not a session.
+    private static func stamp(_ folder: URL) -> String? {
+        guard let manifest = fileStamp(folder.appendingPathComponent(SessionStore.manifestName)) else { return nil }
+        let rest = [SessionStore.transcriptName, SessionInsights.fileName, SessionWork.fileName, "review.html", OffloadManifest.fileName]
+            .map { fileStamp(folder.appendingPathComponent($0)) ?? "-" }
+        return ([manifest] + rest).joined(separator: " ")
     }
 
     private func loadJobs() -> [SyncJob] {
@@ -253,85 +508,82 @@ public final class SessionLibrary: @unchecked Sendable {
         return LibrarySync(job: job)
     }
 
-    private static func read(folder: URL, manifestStamp: Date, transcriptStamp: Date?, insightsStamp: Date?) -> Cached? {
+    private static func read(folder: URL, stamp: String) -> (entry: LibraryEntry, document: SearchDocument)? {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(SessionStore.manifestName)),
               let manifest = try? AnnotateJSON.decoder().decode(SessionManifest.self, from: data) else { return nil }
         let meeting = try? AnnotateJSON.decoder().decode(MeetingFields.self, from: data).meeting
         let transcript = (try? SessionStore.loadTranscript(folder: folder)) ?? []
+        let work = (try? Data(contentsOf: folder.appendingPathComponent(SessionWork.fileName)))
+            .flatMap { try? AnnotateJSON.decoder().decode(SessionWork.self, from: $0) }
         let fm = FileManager.default
 
         let people = (meeting?.participants ?? [])
             .filter { $0.isSelf != true }
-            .map { LibraryPerson(name: $0.name, email: $0.email, isSelf: false, organizer: $0.organizer ?? false) }
+            .map { LibraryPerson(name: $0.name, email: $0.email, isSelf: false, organizer: $0.organizer ?? false, response: $0.response) }
             .reduce(into: [LibraryPerson]()) { out, p in
                 if !out.contains(where: { ($0.email != nil && $0.email == p.email) || ($0.email == nil && $0.name == p.name) }) {
                     out.append(p)
                 }
             }
+        let screens = manifest.screens ?? []
+        let base = manifest.recordings.first?.startedAt ?? manifest.startedAt
+        // A session that a crash cut off has no end. Its last sign of life stands in.
+        let lastSign = (manifest.moments.map(\.endedAt) + screens.map(\.at) + transcript.map(\.endedAt)).max()
         let recordingMs = manifest.recordings.compactMap(\.durationMs).reduce(Int64(0), +)
-        let duration = recordingMs > 0 ? recordingMs : manifest.endedAt.map { $0.milliseconds(since: manifest.startedAt) }
-        let hasRecording = manifest.recordings.contains {
-            let path = folder.appendingPathComponent($0.file).path
-            return fm.fileExists(atPath: path)
-        }
+        let duration = recordingMs > 0 ? recordingMs
+            : (manifest.endedAt ?? lastSign).map { $0.milliseconds(since: manifest.startedAt) }
+        let hasRecording = manifest.recordings.contains { fm.fileExists(atPath: folder.appendingPathComponent($0.file).path) }
         let title = meeting?.title.flatMap { $0.isEmpty ? nil : $0 } ?? manifest.title
         let insights = SessionInsights.load(folder: folder)
         let source = SessionInsights.fingerprint(manifest: manifest, transcript: transcript)
-        let entry = LibraryEntry(
+        let seenOn = screens.filter { !SessionTitle.isSystem($0.bundleId, $0.app ?? "") }
+        var places: [String] = []
+        for s in seenOn + manifest.moments.compactMap({ m in m.screen.map { ScreenChange(at: m.endedAt, $0) } }) {
+            for part in [s.app, s.window.map(SessionTitle.clean), s.url.flatMap { URL(string: $0)?.host }].compactMap({ $0 })
+            where !part.isEmpty && !places.contains(part) && places.count < 40 { places.append(part) }
+        }
+        var entry = LibraryEntry(
             id: manifest.id, folderPath: folder.path, title: title, meetingProvider: meeting?.providerName,
-            meetingCode: meeting?.code, calendarEventId: meeting?.calendarEventId,
+            meetingCode: meeting?.code, calendarEventId: meeting?.calendarEventId, meetingURL: meeting?.url,
+            scheduledStart: meeting?.scheduledStart, scheduledEnd: meeting?.scheduledEnd,
             startedAt: manifest.startedAt, endedAt: manifest.endedAt, durationMs: duration,
             moments: manifest.moments.count, hasRecording: hasRecording, hasTranscript: !transcript.isEmpty,
             hasReviewPage: fm.fileExists(atPath: folder.appendingPathComponent("review.html").path),
             people: people, sync: .local, insights: insights,
-            needsInsights: (!transcript.isEmpty || !manifest.moments.isEmpty) && insights?.source != source)
-        let base = manifest.recordings.first?.startedAt ?? manifest.startedAt
-        var cached = Cached(
-            manifestStamp: manifestStamp, transcriptStamp: transcriptStamp, insightsStamp: insightsStamp, entry: entry,
-            searchTitle: [title, manifest.title, manifest.id].compactMap { $0 }.joined(separator: " ").lowercased(),
-            searchPeople: people.map { [$0.name, $0.email].compactMap { $0 }.joined(separator: " ") }
-                .joined(separator: " ").lowercased(),
-            lines: transcript.map { ($0.offsetMs, $0.text, $0.text.lowercased()) },
-            momentText: manifest.moments.map {
-                ($0.videoOffsetMs ?? $0.endedAt.milliseconds(since: base),
-                 SessionMarkdown.describeInk($0.strokes).lowercased())
-            },
-            searchInsights: insights?.searchText ?? "")
-        cached.searchAll = [cached.searchTitle, cached.searchPeople, cached.searchInsights,
-                            cached.lines.map(\.lower).joined(separator: " "),
-                            cached.momentText.map(\.lower).joined(separator: " ")].joined(separator: " ")
-        return cached
-    }
+            needsInsights: InsightsMaker.hasContent(manifest: manifest, transcript: transcript) && insights?.source != source)
+        entry.spoken = SessionTitle.spoken(transcript)
+        let away = OffloadManifest.load(folder: folder).files
+        if !hasRecording, manifest.recordings.contains(where: { away[$0.file] != nil }) { entry.recordingElsewhere = true }
+        entry.context = SessionTitle.context(screens: seenOn, moments: manifest.moments, end: manifest.endedAt ?? lastSign)
+        entry.screens = places.isEmpty ? nil : places
+        entry.actionItems = work?.items.count ?? 0
+        entry.openItems = work?.items.filter { $0.status == .open || $0.status == .inProgress }.count ?? 0
 
-    private static func match(_ item: Cached, words: [String]) -> LibraryHit? {
-        guard words.allSatisfy({ item.searchAll.contains($0) }) else { return nil }
-        let meta = item.searchTitle + " " + item.searchPeople
-        if words.allSatisfy({ item.searchTitle.contains($0) }) {
-            return LibraryHit(entry: item.entry, place: .title)
+        var lines = transcript.map { SearchDocument.Line(kind: .transcript, offsetMs: $0.offsetMs, text: $0.text) }
+        lines += manifest.moments.map {
+            SearchDocument.Line(kind: .moment, offsetMs: $0.videoOffsetMs ?? $0.endedAt.milliseconds(since: base),
+                                text: SessionMarkdown.describeInk($0.strokes))
         }
-        if words.allSatisfy({ meta.contains($0) }) {
-            return LibraryHit(entry: item.entry, place: .people, snippet: item.entry.people.map(\.label).joined(separator: ", "))
+        lines += seenOn.map {
+            SearchDocument.Line(kind: .screen, offsetMs: max(0, $0.at.milliseconds(since: base)),
+                                text: [$0.app, $0.window, $0.url].compactMap { $0 }.joined(separator: " · "))
         }
-        if words.allSatisfy({ (meta + " " + item.searchInsights).contains($0) }), let ins = item.entry.insights {
-            let hit = ([ins.summary].compactMap { $0 } + ins.topics + ins.tags + ins.keywords + ins.actionItems)
-                .first { t in words.contains { t.lowercased().contains($0) } }
-            return LibraryHit(entry: item.entry, place: .insights, snippet: hit ?? ins.summary)
+        lines += (work?.items ?? []).map {
+            SearchDocument.Line(kind: .action, offsetMs: $0.videoOffsetMs, text: [$0.title, $0.detail].compactMap { $0 }.joined(separator: ". "))
         }
-        // The first transcript line with the most query words.
-        var best: (index: Int, score: Int)?
-        for (i, line) in item.lines.enumerated() {
-            let score = words.filter { line.lower.contains($0) }.count
-            if score > 0, score > (best?.score ?? 0) { best = (i, score) }
-            if score == words.count { break }
-        }
-        if let best {
-            let line = item.lines[best.index]
-            return LibraryHit(entry: item.entry, place: .transcript,
-                              snippet: snippet(line.text, around: words.first { line.lower.contains($0) } ?? ""),
-                              offsetMs: line.offsetMs)
-        }
-        let moment = item.momentText.first { m in words.contains { m.lower.contains($0) } }
-        return LibraryHit(entry: item.entry, place: .moment, snippet: moment?.lower, offsetMs: moment?.offsetMs ?? nil)
+        let names = [title, manifest.title, insights?.title, entry.displayTitle, manifest.id]
+        var summary: [String] = []
+        if let text = insights?.summary { summary.append(text) }
+        if let text = work?.summary?.text { summary.append(text) }
+        if let insights { summary += insights.actionItems + insights.chapters.map(\.title) }
+        var topics: [String] = []
+        if let insights { topics = insights.topics + insights.tags + insights.keywords }
+        let document = SearchDocument(
+            key: folder.lastPathComponent, stamp: stamp, entry: (try? JSONEncoder().encode(entry)) ?? Data(),
+            title: names.compactMap { $0 }.joined(separator: "\n"),
+            people: people.map(\.searchText).joined(separator: "\n"),
+            topics: topics.joined(separator: "\n"), summary: summary.joined(separator: "\n"), lines: lines)
+        return (entry, document)
     }
 
     /// At most `radius` characters on each side of the first match.
@@ -357,12 +609,16 @@ struct MeetingFields: Decodable {
             var email: String?
             var isSelf: Bool?
             var organizer: Bool?
+            var response: String?
         }
 
         var title: String?
         var providerName: String?
         var code: String?
+        var url: String?
         var calendarEventId: String?
+        var scheduledStart: UTCStamp?
+        var scheduledEnd: UTCStamp?
         var participants: [Participant]?
     }
 
