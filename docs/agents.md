@@ -133,7 +133,10 @@ The next agent starts with `read_work` or `list_action_items --status open` and 
 Each entry records the MCP client name as its author.
 Two agents can write to one session at once: a lock file serializes the changes.
 
-Annotate does not record the URL or the app on screen. The agent reads them from the screenshot or the frame and passes them in.
+Annotate records the front app, window title and browser URL (`Moment.screen` and `screens` in `session.json`).
+`read_moment`, `read_timeline` and the export show them as "On screen".
+`add_action_item` fills every screen field that the agent leaves out from the screen recorded at that time. The agent adds `screen_name`, and can override any field.
+Older sessions have no screen data. Then the agent reads the app and URL from the screenshot or the frame.
 
 ### Connect a client
 

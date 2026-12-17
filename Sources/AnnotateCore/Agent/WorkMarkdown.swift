@@ -101,7 +101,9 @@ public enum AgentTimeline {
         public var moments: [MomentRef]
         public var said: [AgentBundle.Line]
         public var items: [ItemRef]
-        public var isEmpty: Bool { moments.isEmpty && said.isEmpty && items.isEmpty }
+        /// The screen in front at the start of the minute, then each change in it.
+        public var screens: [ScreenChange]
+        public var isEmpty: Bool { moments.isEmpty && said.isEmpty && items.isEmpty && screens.allSatisfy { $0.at < start } }
     }
 
     /// Buckets of `bucketMs` from the session start. Empty buckets are dropped unless `includeEmpty`.
@@ -132,7 +134,8 @@ public enum AgentTimeline {
             let video = s.videoPosition(of: max(start, m.recordings.first?.startedAt ?? start))
             let b = Bucket(start: start, clock: String(start.rfc3339.dropFirst(11).prefix(5)) + "Z",
                            videoOffsetMs: video.map { max(0, $0.offsetMs) }, recording: video?.file,
-                           moments: moments, said: said, items: items)
+                           moments: moments, said: said, items: items,
+                           screens: s.screenChanges(from: start, to: end))
             if includeEmpty || !b.isEmpty { out.append(b) }
         }
         return out
@@ -142,6 +145,7 @@ public enum AgentTimeline {
         var out: [String] = []
         for b in buckets {
             out.append("## \(b.clock)\(b.videoOffsetMs.map { " · video \(SessionMarkdown.clock($0))" } ?? "")")
+            for sc in b.screens { out.append("- On screen from \(AgentTime.clock(sc.at)): \(sc.screen.summary)") }
             if b.isEmpty { out.append("Nothing happened."); out.append(""); continue }
             for mo in b.moments {
                 out.append("- Moment \(mo.number) at \(mo.clock): \(mo.shapes.isEmpty ? mo.ink : "\(mo.shapes), \(mo.ink)")")

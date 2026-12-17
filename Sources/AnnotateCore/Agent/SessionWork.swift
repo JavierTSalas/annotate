@@ -17,20 +17,28 @@ public struct SessionWork: Codable, Sendable, Equatable {
     public struct Screen: Codable, Sendable, Equatable {
         /// The app, for example `Google Chrome` or `Figma`.
         public var app: String?
+        /// For example `com.google.Chrome`.
+        public var bundleId: String?
         /// The window or tab title.
         public var window: String?
         public var url: String?
         /// A short name for the screen, for example `Billing settings`. Items group by it.
         public var name: String?
 
-        public init(app: String? = nil, window: String? = nil, url: String? = nil, name: String? = nil) {
+        public init(app: String? = nil, bundleId: String? = nil, window: String? = nil, url: String? = nil, name: String? = nil) {
             self.app = app
+            self.bundleId = bundleId
             self.window = window
             self.url = url
             self.name = name
         }
 
-        public var isEmpty: Bool { app == nil && window == nil && url == nil && name == nil }
+        public var isEmpty: Bool { app == nil && bundleId == nil && window == nil && url == nil && name == nil }
+
+        /// The screen Annotate recorded, with no name.
+        public init(_ context: ScreenContext) {
+            self.init(app: context.app, bundleId: context.bundleId, window: context.window, url: context.url)
+        }
 
         /// The key that groups items by screen: name, else URL without query, else app and window.
         public var groupKey: String {
@@ -256,12 +264,25 @@ public enum WorkStore {
                 title: title, detail: new.detail, status: new.status, at: at,
                 videoOffsetMs: video?.offsetMs, recording: video?.file,
                 moment: moment?.id, screenshot: moment.flatMap { $0.screenshot },
-                screen: new.screen?.isEmpty == false ? new.screen : nil,
+                screen: WorkStore.screen(given: new.screen, recorded: s.screen(at: at)),
                 themes: SessionWork.cleanThemes(new.themes), priority: new.priority, owner: new.owner,
                 createdAt: now, updatedAt: now, createdBy: new.by, notes: [])
             w.items.append(item)
             return item
         }.1
+    }
+
+    /// The screen of a new item: the fields the agent gave, and the recorded
+    /// screen for every field it left out.
+    static func screen(given: SessionWork.Screen?, recorded: ScreenContext?) -> SessionWork.Screen? {
+        var out = given ?? .init()
+        if let r = recorded {
+            out.app = out.app ?? r.app
+            out.bundleId = out.bundleId ?? r.bundleId
+            out.window = out.window ?? r.window
+            out.url = out.url ?? r.url
+        }
+        return out.isEmpty ? nil : out
     }
 
     public struct ItemChange: Sendable {

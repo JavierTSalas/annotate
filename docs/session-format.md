@@ -110,7 +110,7 @@ An item:
 | `at` | When it came up in the meeting, UTC |
 | `video_offset_ms`, `recording` | `at` minus the start of the recording that covers it |
 | `moment`, `screenshot` | The moment it came from, and its screenshot path. Absent when the item has no moment. |
-| `screen` | `app`, `window`, `url`, `name`. Every field is optional. Items group by `name`, else the URL without its query, else app and window. |
+| `screen` | `app`, `bundle_id`, `window`, `url`, `name`. Every field is optional. Fields the agent leaves out come from the screen recorded at `at`. Items group by `name`, else the URL without its query, else app and window. |
 | `themes` | Lowercase tags to group by |
 | `priority`, `owner` | Free text |
 | `created_at`, `updated_at`, `created_by` | Bookkeeping. `created_by` is the MCP client name. |

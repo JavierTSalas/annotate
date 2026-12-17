@@ -210,7 +210,7 @@ public final class MCPServer: Sendable {
 
     static let writeTools: [JSONValue] = [
         tool("add_action_item", "Add an action item",
-             "Record one thing to fix or follow up, tied to a time or a moment and a screen. Returns its id (A1, A2, ...). A moment gives the time and the screenshot.",
+             "Record one thing to fix or follow up, tied to a time or a moment and a screen. Returns its id (A1, A2, ...). A moment gives the time and the screenshot. Screen fields you leave out come from what Annotate recorded at that time (app, window, URL).",
              screenProps.merging([
                 "session": sessionArg,
                 "title": ["type": "string", "description": "What to do, as one short imperative sentence."],
@@ -345,6 +345,7 @@ public final class MCPServer: Sendable {
         var lines = ["Moment \(entry.number) of \(s.manifest.moments.count) in \(s.manifest.id)",
                      "Drawn \(entry.startedAt.rfc3339) to \(entry.endedAt.rfc3339) (\(entry.mode.rawValue) mode)"]
         if let v = entry.videoClock, let r = entry.recording { lines.append("Video: \(v) into \(r)") }
+        if let sc = entry.screen { lines.append("On screen: \(sc.summary)") }
         lines.append("Ink: \(entry.ink)")
         if !entry.shapes.isEmpty { lines.append("Shapes: \(entry.shapes)") }
         if let img = entry.image { lines.append("Screenshot: \(img.file)") }

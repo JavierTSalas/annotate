@@ -168,4 +168,55 @@ final class AgentWorkTests: XCTestCase {
         let refused = JSONValue.parse(ro.handle(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"set_summary","arguments":{"session":"weekly","text":"x"}}}"#)!)
         XCTAssertEqual(refused?["error"]?["code"], -32602)
     }
+
+    // MARK: Recorded screen
+
+    /// Adds the screen data that the app records to the simulated session.
+    private func addScreens() throws -> AgentSession {
+        let folder = try session().folder
+        var m = try SessionStore.load(folder: folder)
+        let chrome = ScreenContext(app: "Google Chrome", bundleId: "com.google.Chrome", window: "Forecast - Sheets",
+                                   url: "https://docs.google.com/spreadsheets/d/f")
+        m.screens = [ScreenChange(at: UTCStamp("2026-12-17T04:49:00.500Z")!, ScreenContext(app: "Slides", window: "Q3")),
+                     ScreenChange(at: UTCStamp("2026-12-17T04:49:04.000Z")!, chrome),
+                     ScreenChange(at: UTCStamp("2026-12-17T04:50:05.000Z")!, ScreenContext(app: "Figma", window: "Billing"))]
+        m.moments[1].screen = ScreenContext(app: "Google Chrome", window: "Costs - Sheets", url: "https://docs.google.com/spreadsheets/d/c")
+        try AnnotateJSON.encoder().encode(m).write(to: folder.appendingPathComponent(SessionStore.manifestName))
+        return try session()
+    }
+
+    func testRecordedScreenFillsItemsTimelineAndExport() throws {
+        let s = try addScreens()
+        XCTAssertEqual(s.screen(at: try s.resolve("04:49:02"))?.app, "Slides")
+        XCTAssertEqual(s.screen(at: try s.resolve("04:49:05"))?.url, "https://docs.google.com/spreadsheets/d/f")
+        XCTAssertEqual(s.screen(at: try s.resolve("04:49:24"))?.window, "Costs - Sheets") // the moment wins
+        XCTAssertNil(s.screen(at: try s.resolve("04:48:59")))
+
+        var n = WorkStore.NewItem(title: "Explain the jump")
+        n.moment = "1"
+        n.screen = .init(name: "Forecast sheet")
+        let a1 = try WorkStore.add(n, to: s)
+        XCTAssertEqual(a1.screen, .init(app: "Google Chrome", bundleId: "com.google.Chrome", window: "Forecast - Sheets",
+                                        url: "https://docs.google.com/spreadsheets/d/f", name: "Forecast sheet"))
+        var n2 = WorkStore.NewItem(title: "Costs")
+        n2.moment = "2"
+        n2.screen = .init(url: "https://example.com/override")
+        XCTAssertEqual(try WorkStore.add(n2, to: s).screen?.url, "https://example.com/override")
+
+        let rows = AgentTimeline.build(s, work: WorkStore.load(s))
+        XCTAssertEqual(rows.map(\.clock), ["04:49Z", "04:50Z"])
+        XCTAssertEqual(rows[0].screens.map { $0.app }, ["Slides", "Google Chrome"])
+        XCTAssertEqual(rows[1].screens.map { $0.app }, ["Google Chrome", "Figma"])
+        XCTAssertTrue(AgentTimeline.markdown(rows).contains("- On screen from 04:50:05Z: Figma · Billing"))
+
+        let b = try AgentExport.bundle(s)
+        XCTAssertEqual(b.moments[0].screen?.bundleId, "com.google.Chrome")
+        XCTAssertEqual(b.moments[1].screen?.window, "Costs - Sheets")
+        XCTAssertTrue(AgentExport.markdown(b).contains("- On screen: Google Chrome · Forecast - Sheets · https://docs.google.com/spreadsheets/d/f"))
+
+        let server = MCPServer(root: root)
+        let msg: JSONValue = ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                              "params": ["name": "read_moment", "arguments": ["session": "weekly", "moment": "2"]]]
+        XCTAssertTrue(server.handle(msg.text())!.contains("On screen: Google Chrome · Costs - Sheets"))
+    }
 }
