@@ -34,12 +34,15 @@ COMMIT="$(annotate_git_commit)"
 [[ -n "$VERSION" ]] || die "cannot read AnnotateVersion.current"
 
 ARCH_FLAGS=()
-for a in "${ARCHS[@]}"; do ARCH_FLAGS+=(--arch "$a"); done
+# ${a[@]+"${a[@]}"}: macOS bash 3.2 rejects an empty array under set -u.
+for a in ${ARCHS[@]+"${ARCHS[@]}"}; do ARCH_FLAGS+=(--arch "$a"); done
 
-log "Build $APP_NAME $VERSION ($BUILD), $CONFIG, ${ARCHS[*]:-native}"
+ARCH_LABEL="${ARCHS[*]+${ARCHS[*]}}"
+[[ -n "$ARCH_LABEL" ]] || ARCH_LABEL=native
+log "Build $APP_NAME $VERSION ($BUILD), $CONFIG, $ARCH_LABEL"
 cd "$ROOT"
-swift build -c "$CONFIG" "${ARCH_FLAGS[@]}"
-BIN="$(swift build -c "$CONFIG" "${ARCH_FLAGS[@]}" --show-bin-path)"
+swift build -c "$CONFIG" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+BIN="$(swift build -c "$CONFIG" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 [[ -x "$BIN/AnnotateApp" ]] || die "missing $BIN/AnnotateApp"
 [[ -x "$BIN/annotate" ]] || die "missing $BIN/annotate"
 

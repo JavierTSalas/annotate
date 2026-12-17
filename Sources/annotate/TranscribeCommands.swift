@@ -91,7 +91,9 @@ struct Transcribe: AsyncParsableCommand {
             if json { return try printJSON(report) }
             for t in report.tracks {
                 let state = t.skippedAsSilent ? "silent, skipped" : "\(t.segments) lines"
-                print("Track \(t.index) (\(t.source), \(t.speaker.rawValue)): \(state)")
+                print(String(format: "Track %d (%@, %@): %@. Starts at %.2f s, %.1f s long, peak %.3f",
+                             t.index, t.source, t.speaker.rawValue, state,
+                             Double(t.startOffsetMs) / 1000, Double(t.audioMs) / 1000, t.peak))
             }
             print(String(format: "Transcript: %d lines, %.1f min of audio in %.1f s (%.3fx real time)",
                          report.segments, Double(report.audioMs) / 60_000, Double(report.elapsedMs) / 1000,
