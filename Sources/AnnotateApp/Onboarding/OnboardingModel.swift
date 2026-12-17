@@ -62,6 +62,15 @@ final class OnboardingModel {
     /// The window closed. The saved step makes onboarding resume at the next start.
     func windowClosed() {
         if watching { permissions.endWatching(); watching = false }
+        LiveApp.setPen(false)
+        // A closed window means "not now". Do not show it again at each start.
+        // Settings > General > Onboarding shows it again.
+        guard !finishing, !restarting else { return }
+        store.update {
+            $0.onboardingCompleted = true
+            $0.onboardingStep = nil
+        }
+        Onboarding.log.info("Onboarding closed at step \(self.step.rawValue, privacy: .public)")
     }
 
     private func stepChanged(from old: OnboardingStep) {
@@ -149,8 +158,8 @@ final class OnboardingModel {
 
     func allowBrowsers() {
         Task { @MainActor in
-            await browsers.requestAll()
-            guard step == .context, browsers.allGranted else { return }
+            await browsers.request(browsers.primaryTargets)
+            guard step == .context, browsers.primaryGranted else { return }
             try? await Task.sleep(for: .milliseconds(600))
             if step == .context { flow.update(permissions.facts) }
         }

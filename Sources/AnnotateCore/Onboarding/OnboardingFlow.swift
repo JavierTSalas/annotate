@@ -21,7 +21,7 @@ public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
         case .hotkey: return "Your hotkey"
         case .screenRecording: return "Allow Screen Recording"
         case .microphone: return "Allow Microphone"
-        case .context: return "Know where each moment was"
+        case .context: return "Save where you were"
         case .drive: return "Connect Google Drive"
         case .meetTip: return "One tip for Meet"
         }

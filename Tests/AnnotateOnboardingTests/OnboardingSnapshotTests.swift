@@ -65,6 +65,31 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertEqual(store.settings.hotkey, "ctrl+opt+k")
     }
 
+    func testHotkeyTryoutStates() {
+        XCTAssertEqual(HotkeyTryout.state(down: false, wheel: false, pen: false, tried: false), .idle)
+        XCTAssertEqual(HotkeyTryout.state(down: true, wheel: false, pen: true, tried: true), .pressed)
+        XCTAssertEqual(HotkeyTryout.state(down: true, wheel: true, pen: true, tried: true), .wheel)
+        XCTAssertEqual(HotkeyTryout.state(down: false, wheel: false, pen: true, tried: true), .penOn)
+        XCTAssertEqual(HotkeyTryout.state(down: false, wheel: false, pen: false, tried: true), .penOff)
+        let tryout = HotkeyTryout()
+        XCTAssertEqual(tryout.lit(for: .default), [false, false, false], "one flag for each key cap")
+    }
+
+    func testBrowserCheckDoesNotAsk() {
+        // `ask: false` must return at once and show nothing, also for an app that is not installed.
+        let status = BrowserAutomation.check(bundleID: "com.example.not-installed", ask: false)
+        XCTAssertNotEqual(status, .granted)
+    }
+
+    func testClosingTheWindowDoesNotShowOnboardingAgain() throws {
+        let model = OnboardingModel(flow: OnboardingFlow(start: .hotkey))
+        model.started()
+        XCTAssertFalse(model.store.settings.onboardingCompleted)
+        model.windowClosed()
+        XCTAssertTrue(model.store.settings.onboardingCompleted)
+        XCTAssertNil(OnboardingFlow.resume(settings: model.store.settings, facts: .init()))
+    }
+
     // MARK: Helpers
 
     private func render<V: View>(_ view: V, size: CGSize?, appearance: NSAppearance.Name = .darkAqua) throws -> Data {

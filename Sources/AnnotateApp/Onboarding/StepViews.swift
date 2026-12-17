@@ -9,7 +9,7 @@ struct DrawStep: View {
     let model: OnboardingModel
 
     var body: some View {
-        StepLayout(title: "Draw something.", text: "Hold the mouse button and draw. \(fadeText)", model: model) {
+        StepLayout(title: "Draw something.", text: "Press and drag a circle round the sun. \(fadeText)", model: model) {
             Playground(model: model)
         } buttons: {
             ZStack(alignment: .trailing) {
@@ -56,6 +56,11 @@ struct Playground: View {
             ZStack(alignment: .topLeading) {
                 BrandTokens.paper
                 Landscape(sun: sun)
+                if strokes.isEmpty && live.isEmpty {
+                    SunHint(color: BrandTokens.ink(model.store.settings))
+                        .position(sun)
+                        .transition(.opacity)
+                }
                 Canvas { context, _ in
                     let settings = model.store.settings
                     let ink = BrandTokens.ink(settings)
@@ -151,6 +156,25 @@ struct Playground: View {
     }
 }
 
+/// A dashed ring that breathes round the sun, to show where to draw. It goes at the first stroke.
+private struct SunHint: View {
+    let color: Color
+    @State private var breathe = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Circle()
+            .strokeBorder(color.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 7]))
+            .frame(width: 76, height: 76)
+            .scaleEffect(breathe ? 1.08 : 0.96)
+            .opacity(breathe ? 0.95 : 0.5)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: breathe)
+            .onAppear { breathe = true }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct Landscape: View {
     let sun: CGPoint
 
@@ -175,7 +199,13 @@ private struct Landscape: View {
 
 // MARK: 2. Hotkey
 
-/// Feedback for the hotkey inside the onboarding window: each key lights as it goes down.
+/// Feedback for the hotkey step: each key lights as it goes down, and each
+/// thing the person tries gets a check.
+///
+/// In the app it follows the real hotkey: the real pen, the real wheel. The
+/// global hotkey takes the chord before any window sees it, so this class
+/// reads the state of the driver 60 times a second while the step shows.
+/// Without the app (tests) it reads key events of its own window.
 @MainActor @Observable
 final class HotkeyTryout {
     enum State { case idle, pressed, wheel, penOn, penOff }
@@ -184,28 +214,77 @@ final class HotkeyTryout {
     private(set) var held: HotkeyChord.Modifiers = []
     /// The chord key is down now.
     private(set) var keyDown = false
+    private(set) var didTap = false
+    private(set) var didHold = false
+    private(set) var didStop = false
+    /// True when the real hotkey drives this step.
+    private(set) var isLive = false
 
     @ObservationIgnored private var monitor: Any?
+    @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var pressID = 0
+    @ObservationIgnored private var wasPenOn = false
+
+    var allDone: Bool { didTap && didHold && didStop }
 
     func start(chord: HotkeyChord, holdMs: Int) {
         stop()
+        if LiveApp.model != nil { startLive() } else { startLocal(chord: chord, holdMs: holdMs) }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        timer?.invalidate()
+        timer = nil
+        held = []
+        keyDown = false
+    }
+
+    // MARK: Live
+
+    private func startLive() {
+        isLive = true
+        wasPenOn = LiveApp.penOn
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func poll() {
+        guard let model = LiveApp.model else { return }
+        let mods = HotkeyChord.Modifiers(NSEvent.modifierFlags)
+        if mods != held { held = mods }
+        let down: Bool = model.hotkeyDriver.isKeyDown
+        let wheel: Bool = model.hotkeyDriver.isWheelOpen
+        let pen: Bool = model.controller.penOn
+        if down != keyDown { keyDown = down }
+        if down && !didTap { didTap = true }
+        if wheel && !didHold { didHold = true }
+        if wasPenOn && !pen && !didStop { didStop = true }
+        wasPenOn = pen
+        let next: State = Self.state(down: down, wheel: wheel, pen: pen, tried: didTap)
+        if next != state { state = next }
+    }
+
+    static func state(down: Bool, wheel: Bool, pen: Bool, tried: Bool) -> State {
+        if wheel { return .wheel }
+        if down { return .pressed }
+        if pen { return .penOn }
+        return tried ? .penOff : .idle
+    }
+
+    // MARK: Local
+
+    private func startLocal(chord: HotkeyChord, holdMs: Int) {
+        isLive = false
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             let press = KeyPress(event)
             let consumed = MainActor.assumeIsolated { self?.handle(press, chord: chord, holdMs: holdMs) ?? false }
             return consumed ? nil : event
         }
-        NotificationCenter.default.post(name: .annotateOnboardingWantsHotkey, object: nil, userInfo: ["active": true])
-    }
-
-    func stop() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            NotificationCenter.default.post(name: .annotateOnboardingWantsHotkey, object: nil, userInfo: ["active": false])
-        }
-        monitor = nil
-        held = []
-        keyDown = false
     }
 
     /// Returns true when the event is used up.
@@ -214,18 +293,26 @@ final class HotkeyTryout {
             held = event.modifiers
             return false
         }
-        if event.kind == .down, event.keyCode == 53 { state = .penOff; return true }
+        if event.kind == .down, event.keyCode == 53 {
+            if state == .penOn { didStop = true }
+            state = .penOff
+            return true
+        }
         guard event.keyCode == chord.macKeyCode else { return false }
         if event.kind == .down {
             guard event.modifiers == chord.modifiers else { return false }
             keyDown = true
             if event.isRepeat { return true }
             state = .pressed
+            didTap = true
             pressID += 1
             let id = pressID
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(holdMs))
-                if self.pressID == id, self.state == .pressed { self.state = .wheel }
+                if self.pressID == id, self.state == .pressed {
+                    self.state = .wheel
+                    self.didHold = true
+                }
             }
         } else {
             keyDown = false
@@ -239,16 +326,10 @@ final class HotkeyTryout {
     func lit(for chord: HotkeyChord) -> [Bool] {
         var flags: [Bool] = []
         let order: [HotkeyChord.Modifiers] = [.control, .option, .shift, .command]
-        for m in order where chord.modifiers.contains(m) { flags.append(held.contains(m)) }
+        for m in order where chord.modifiers.contains(m) { flags.append(held.contains(m) || keyDown) }
         flags.append(keyDown)
         return flags
     }
-}
-
-extension Notification.Name {
-    /// Posted while the hotkey step of onboarding listens for the hotkey (`userInfo["active"]`).
-    /// The global hotkey should pause, so that the press reaches the step and the pen stays off.
-    static let annotateOnboardingWantsHotkey = Notification.Name("AnnotateOnboardingWantsHotkey")
 }
 
 struct HotkeyStep: View {
@@ -260,7 +341,7 @@ struct HotkeyStep: View {
     private var chord: HotkeyChord { (try? HotkeyChord(parsing: model.store.settings.hotkey)) ?? .default }
 
     var body: some View {
-        StepLayout(title: "Your hotkey", text: "Tap to draw. Hold for the wheel. Press Esc to stop.",
+        StepLayout(title: "Your hotkey", text: "Press it now. It works anywhere, in any app.",
                    note: recorder.error ?? saved, model: model) {
             ZStack {
                 BrandTokens.ground
@@ -281,37 +362,41 @@ struct HotkeyStep: View {
                 .disabled(recorder.isRecording)
         }
         .onAppear(perform: startTryout)
-        .onDisappear { tryout.stop(); recorder.stop() }
+        .onDisappear(perform: leave)
     }
 
     private var tryoutCard: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 28) {
-                Button { startRecording() } label: {
-                    KeyCaps(symbols: chord.symbols, lit: tryout.lit(for: chord))
-                }
-                .buttonStyle(.plain)
-                .help("Click to change the shortcut")
-                ZStack {
-                    if tryout.state == .wheel {
-                        WheelPreview().transition(.scale(scale: 0.9).combined(with: .opacity))
-                    } else {
-                        legend.transition(.opacity)
-                    }
-                }
-                .frame(width: 120, height: 120)
-                .animation(.timingCurve(0.2, 0.9, 0.25, 1, duration: 0.12), value: tryout.state == .wheel)
+        VStack(spacing: 16) {
+            HStack(spacing: 32) {
+                capsButton
+                HotkeyChecklist(tryout: tryout)
             }
             Text(statusText)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(tryout.state == .idle ? BrandTokens.textTertiary : BrandTokens.coralHover)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(tryout.state == .idle ? BrandTokens.textSecondary : BrandTokens.coralHover)
+                .contentTransition(.opacity)
+                .animation(BrandTokens.easeOut, value: tryout.state)
         }
+    }
+
+    /// The key caps. A click starts the recorder.
+    private var capsButton: some View {
+        Button { startRecording() } label: {
+            VStack(spacing: 8) {
+                KeyCaps(symbols: chord.symbols, lit: tryout.lit(for: chord))
+                Text("Click to change").font(.system(size: 11)).foregroundStyle(BrandTokens.textTertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Click, then press the shortcut you want")
+        .accessibilityLabel("Hotkey \(chord.displayString). Click to change.")
     }
 
     private var recordingCard: some View {
         VStack(spacing: 14) {
             KeyCaps(symbols: heldSymbols, lit: heldSymbols.map { $0 != "?" }, waiting: true)
-            Text("Press the new shortcut. Esc cancels.")
+            Text("Press the shortcut you want. Esc cancels.")
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(BrandTokens.textSecondary)
         }
     }
@@ -322,10 +407,11 @@ struct HotkeyStep: View {
 
     private func startRecording() {
         tryout.stop()
+        LiveApp.setPen(false)
         saved = nil
         recorder.start { new in
             model.store.update { $0.hotkey = new.description }
-            saved = "Saved. \(new.displayString) is your hotkey. Settings shows it too."
+            saved = "Saved. \(new.displayString) is your hotkey now."
             startTryout()
         }
     }
@@ -335,68 +421,59 @@ struct HotkeyStep: View {
         startTryout()
     }
 
+    /// The pen must not stay live when the step goes: it would cover the next step.
+    private func leave() {
+        tryout.stop()
+        recorder.stop()
+        LiveApp.setPen(false)
+    }
+
     private var heldSymbols: [String] {
         let mods = HotkeyChord(modifiers: recorder.heldModifiers, key: "a").symbols.dropLast()
         return Array(mods) + ["?"]
     }
 
-    private var legend: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            legendRow("Tap", "pen on")
-            legendRow("Hold", "wheel")
-            legendRow("Esc", "pen off")
-        }
-        .font(.system(size: 13))
-    }
-
-    private func legendRow(_ key: String, _ text: String) -> some View {
-        Text("\(Text(key).fontWeight(.semibold).foregroundStyle(BrandTokens.text)) \(text)")
-            .foregroundStyle(BrandTokens.textSecondary)
-    }
-
     private var statusText: String {
         switch tryout.state {
-        case .idle: return "Try it now: press \(chord.displayString). Click the keys to change them."
+        case .idle: return "Try it: press \(chord.displayString)."
         case .pressed: return "Pen on."
-        case .wheel: return "Wheel open. Release to choose."
-        case .penOn: return "Pen on. Press Esc to stop."
-        case .penOff: return "Pen off."
+        case .wheel: return "The wheel. Move to a tool and release."
+        case .penOn: return tryout.isLive ? "Pen on. Draw anywhere. Press Esc to stop." : "Pen on. Press Esc to stop."
+        case .penOff: return tryout.allDone ? "That is all of it. You are ready." : "Pen off. Now hold \(chord.displayString) for the wheel."
         }
     }
 }
 
-/// A small copy of the wheel: Pencil at the top, then clockwise Redo, Clear all, Eraser, Undo.
-struct WheelPreview: View {
-    static let items: [(String, String)] = [("pencil.tip", "Pencil"), ("arrow.uturn.forward", "Redo"),
-                                            ("trash", "Clear all"), ("eraser", "Eraser"), ("arrow.uturn.backward", "Undo")]
+/// Tap, hold, Esc: each row gets a check when the person has tried it.
+private struct HotkeyChecklist: View {
+    let tryout: HotkeyTryout
 
     var body: some View {
-        GeometryReader { geo in
-            let size = min(geo.size.width, geo.size.height)
-            let r = size * 0.36
-            ZStack {
-                Circle().fill(BrandTokens.raised.opacity(0.86))
-                    .overlay(Circle().strokeBorder(BrandTokens.hairline))
-                Circle().fill(BrandTokens.ground).frame(width: size * 0.3, height: size * 0.3)
-                ForEach(Array(Self.items.enumerated()), id: \.offset) { i, item in
-                    Image(systemName: item.0)
-                        .font(.system(size: size * 0.12, weight: .semibold))
-                        .foregroundStyle(i == 0 ? BrandTokens.coral : BrandTokens.text)
-                        .position(Self.point(index: i, size: size, radius: r))
-                        .accessibilityLabel(item.1)
-                }
-            }
-            .frame(width: size, height: size)
+        VStack(alignment: .leading, spacing: 10) {
+            HotkeyChecklistRow(key: "Tap", text: "pen on", done: tryout.didTap)
+            HotkeyChecklistRow(key: "Hold", text: "the wheel", done: tryout.didHold)
+            HotkeyChecklistRow(key: "Esc", text: "pen off", done: tryout.didStop)
         }
     }
+}
 
-    /// The center of a segment icon. Pencil at the top, then clockwise.
-    static func point(index: Int, size: CGFloat, radius: CGFloat) -> CGPoint {
-        let fraction: Double = Double(index) / Double(items.count)
-        let angle: Double = -Double.pi / 2 + fraction * 2 * Double.pi
-        let x: CGFloat = size / 2 + radius * CGFloat(cos(angle))
-        let y: CGFloat = size / 2 + radius * CGFloat(sin(angle))
-        return CGPoint(x: x, y: y)
+private struct HotkeyChecklistRow: View {
+    let key: String
+    let text: String
+    let done: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(done ? BrandTokens.coral : BrandTokens.textTertiary)
+                .scaleEffect(done ? 1 : 0.9)
+                .animation(.spring(response: 0.25, dampingFraction: 0.6), value: done)
+            Text(key).font(.system(size: 13, weight: .semibold)).foregroundStyle(BrandTokens.text)
+            Text(text).font(.system(size: 13)).foregroundStyle(BrandTokens.textSecondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(key): \(text). \(done ? "Done" : "Not tried yet")")
     }
 }
 
@@ -619,10 +696,14 @@ struct DriveStep: View {
 struct MeetTipStep: View {
     let model: OnboardingModel
 
+    private var hotkey: String {
+        ((try? HotkeyChord(parsing: model.store.settings.hotkey)) ?? .default).displayString
+    }
+
     var body: some View {
         StepLayout(title: "One tip for Meet",
                    text: "Share your entire screen. Meet hides ink in a window or tab share. When a call starts, Annotate offers to record.",
-                   model: model) {
+                   note: "Annotate lives in your menu bar. Press \(hotkey) at any time.", model: model) {
             ZStack {
                 BrandTokens.ground
                 HStack(spacing: 14) {

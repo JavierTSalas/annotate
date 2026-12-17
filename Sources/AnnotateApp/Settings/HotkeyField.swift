@@ -50,6 +50,8 @@ final class HotkeyRecorder {
         error = nil
         heldModifiers = []
         isRecording = true
+        // The global hotkey would take its own chord before this recorder sees it.
+        LiveApp.pauseHotkey()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             let press = KeyPress(event)
             let consumed = MainActor.assumeIsolated { self?.handle(press) ?? false }
@@ -58,10 +60,12 @@ final class HotkeyRecorder {
     }
 
     func stop() {
+        guard monitor != nil || isRecording else { return }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         isRecording = false
         heldModifiers = []
+        LiveApp.resumeHotkey()
     }
 
     /// Returns true when the event is used up.
@@ -80,6 +84,9 @@ final class HotkeyRecorder {
             try chord.validate()
             onChord?(chord)
             stop()
+            if !LiveApp.resumeHotkey() {
+                error = "Another app uses \(chord.displayString). Choose another shortcut."
+            }
         } catch let e as HotkeyChord.ParseError {
             error = e.description
         } catch {}

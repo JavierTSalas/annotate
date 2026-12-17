@@ -134,7 +134,7 @@ final class PermissionGuideModel {
             now = s == .granted || s == .needsRestart
         case .browsers:
             BrowserAutomation.shared.refresh()
-            now = BrowserAutomation.shared.allGranted
+            now = BrowserAutomation.shared.primaryGranted && !BrowserAutomation.shared.anyDenied
         }
         guard now, !granted else { return }
         granted = true
@@ -149,7 +149,7 @@ final class PermissionGuideModel {
         let pane = "System Settings > Privacy & Security > \(target.title)"
         switch target {
         case .browsers:
-            return ["Open \(pane).", "Under Annotate, turn on Safari and Google Chrome."]
+            return ["Open \(pane).", "Find Annotate in the list.", "Turn on each browser under it."]
         case .system:
             return ["Open \(pane).", "Turn on Annotate.", "Not in the list? Drag the icon below into it."]
         }

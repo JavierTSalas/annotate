@@ -4,10 +4,11 @@ import CoreServices
 import Observation
 import os
 
-/// The Automation permission for each browser. With it, a moment saves the page URL.
+/// The Automation permission for each browser. With it, a moment saves the page address.
 ///
-/// macOS asks once for each browser, and only while that browser runs.
-/// The app name and the window title need no Automation permission.
+/// macOS asks once for each browser, and only while that browser runs. The
+/// app name and the window title need no Automation permission. This class
+/// asks only when the person presses a button: never during a meeting.
 @MainActor @Observable
 final class BrowserAutomation {
     static let shared = BrowserAutomation()
@@ -28,26 +29,29 @@ final class BrowserAutomation {
         var label: String {
             switch self {
             case .granted: return "Allowed"
-            case .notAsked: return "Not asked"
             case .denied: return "Not allowed"
-            case .notRunning: return "Not asked"
+            case .notAsked, .notRunning: return "Not asked"
             }
         }
     }
 
+    /// The browsers that the moment probe reads.
     static let known: [Browser] = [
         Browser(bundleID: "com.apple.Safari", name: "Safari"),
-        Browser(bundleID: "com.google.Chrome", name: "Google Chrome"),
-        Browser(bundleID: "com.microsoft.edgemac", name: "Microsoft Edge"),
+        Browser(bundleID: "com.google.Chrome", name: "Chrome"),
+        Browser(bundleID: "com.microsoft.edgemac", name: "Edge"),
         Browser(bundleID: "com.brave.Browser", name: "Brave"),
         Browser(bundleID: "company.thebrowser.Browser", name: "Arc"),
         Browser(bundleID: "com.vivaldi.Vivaldi", name: "Vivaldi"),
     ]
 
-    /// The installed browsers, Safari first.
+    /// The installed browsers, in the order of `known`.
     private(set) var installed: [Browser] = []
     private(set) var statuses: [String: Status] = [:]
-    private(set) var asking = false
+    /// The browser that macOS asks about now.
+    private(set) var asking: String?
+    /// Bundle ids of the running browsers and of the default browser.
+    private(set) var primaryIDs: Set<String> = []
 
     @ObservationIgnored private let log = Logger(subsystem: "com.annotate.app", category: "permissions")
 
@@ -55,43 +59,72 @@ final class BrowserAutomation {
 
     func status(_ browser: Browser) -> Status { statuses[browser.bundleID] ?? .notRunning }
 
-    /// True when every installed browser allows Automation.
-    var allGranted: Bool { installed.allSatisfy { status($0) == .granted } }
+    /// The browsers to ask about first: the default browser and each browser that runs now.
+    /// Annotate does not open every installed browser only to ask.
+    var primaryTargets: [Browser] { installed.filter { primaryIDs.contains($0.bundleID) } }
 
-    /// Checks without a prompt. Runs off the main thread, because the check can wait for the browser.
+    /// True when the default browser and the running browsers allow Automation.
+    var primaryGranted: Bool {
+        let targets = primaryTargets
+        return !targets.isEmpty && targets.allSatisfy { status($0) == .granted }
+    }
+
+    var anyDenied: Bool { installed.contains { status($0) == .denied } }
+
+    /// Checks without a prompt. The check runs off the main thread, because it can wait for the browser.
     func refresh() {
-        installed = Self.known.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil }
-        let ids = installed.map(\.bundleID)
+        let workspace = NSWorkspace.shared
+        let found = Self.known.filter { workspace.urlForApplication(withBundleIdentifier: $0.bundleID) != nil }
+        if found != installed { installed = found }
+
+        var primary = Set<String>()
+        for browser in found where Self.isRunning(browser.bundleID) { primary.insert(browser.bundleID) }
+        if let url = URL(string: "https://example.com"), let app = workspace.urlForApplication(toOpen: url),
+           let id = Bundle(url: app)?.bundleIdentifier, found.contains(where: { $0.bundleID == id }) {
+            primary.insert(id)
+        }
+        if primary.isEmpty, let first = found.first { primary.insert(first.bundleID) }
+        if primary != primaryIDs { primaryIDs = primary }
+
+        let ids = found.map(\.bundleID)
         Task.detached(priority: .userInitiated) {
             var result: [String: Status] = [:]
-            for id in ids { result[id] = Self.check(bundleID: id, ask: false) }
-            await MainActor.run { BrowserAutomation.shared.apply(result) }
+            for id in ids { result[id] = BrowserAutomation.check(bundleID: id, ask: false) }
+            let checked = result
+            await MainActor.run { BrowserAutomation.shared.apply(checked) }
         }
     }
 
     private func apply(_ result: [String: Status]) {
-        if result != statuses { statuses = result }
+        guard asking == nil, result != statuses else { return }
+        statuses = result
     }
 
-    /// Asks macOS for each installed browser that has not answered. Starts a browser in the
-    /// background when it does not run, because macOS asks only for a running app.
-    func requestAll() async {
-        guard !asking else { return }
-        asking = true
-        defer { asking = false }
-        for browser in installed where status(browser) != .granted {
+    /// Asks macOS for each of these browsers that has not answered yet. A closed browser opens
+    /// hidden first, because macOS asks only about a running app. A refused browser needs
+    /// System Settings: the guide opens once for all of them.
+    func request(_ browsers: [Browser]) async {
+        guard asking == nil else { return }
+        var needsSettings = false
+        for browser in browsers where status(browser) != .granted {
             if status(browser) == .denied {
-                PermissionGuide.show(.browsers)
+                needsSettings = true
                 continue
             }
-            if NSRunningApplication.runningApplications(withBundleIdentifier: browser.bundleID).isEmpty {
-                await launchInBackground(browser)
-            }
+            asking = browser.bundleID
+            if !Self.isRunning(browser.bundleID) { await launchHidden(browser) }
             let id = browser.bundleID
-            let result = await Task.detached(priority: .userInitiated) { Self.check(bundleID: id, ask: true) }.value
+            let result = await Task.detached(priority: .userInitiated) {
+                BrowserAutomation.check(bundleID: id, ask: true)
+            }.value
             statuses[id] = result
+            if result == .denied { needsSettings = true }
             log.info("Automation for \(id, privacy: .public): \(result.label, privacy: .public)")
         }
+        asking = nil
+        // The macOS prompt took the focus. Give it back to our window.
+        NSApp.activate()
+        if needsSettings { PermissionGuide.show(.browsers) }
     }
 
     func openSystemSettings() {
@@ -105,11 +138,16 @@ final class BrowserAutomation {
         return NSWorkspace.shared.icon(forFile: url.path)
     }
 
-    private func launchInBackground(_ browser: Browser) async {
+    private static func isRunning(_ bundleID: String) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    }
+
+    private func launchHidden(_ browser: Browser) async {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleID) else { return }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = false
         config.hides = true
+        config.addsToRecentItems = false
         _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
         // Give the browser a moment to accept Apple events.
         try? await Task.sleep(for: .milliseconds(800))
@@ -118,17 +156,19 @@ final class BrowserAutomation {
     /// `AEDeterminePermissionToAutomateTarget`. With `ask`, macOS shows its prompt once.
     nonisolated static func check(bundleID: String, ask: Bool) -> Status {
         var address = AEAddressDesc()
-        var bytes = Array(bundleID.utf8)
-        let created = AECreateDesc(DescType(typeApplicationBundleID), &bytes, bytes.count, &address)
-        guard created == noErr else { return .notAsked }
+        let bytes = Array(bundleID.utf8)
+        let created = bytes.withUnsafeBytes { buffer in
+            AECreateDesc(DescType(typeApplicationBundleID), buffer.baseAddress, buffer.count, &address)
+        }
+        guard created == OSErr(noErr) else { return .notAsked }
         defer { AEDisposeDesc(&address) }
         let status = AEDeterminePermissionToAutomateTarget(&address, AEEventClass(typeWildCard),
                                                            AEEventID(typeWildCard), ask)
-        switch status {
-        case noErr: return .granted
-        case OSStatus(errAEEventNotPermitted): return .denied
-        case OSStatus(errAEEventWouldRequireUserConsent): return .notAsked
-        case OSStatus(procNotFound): return .notRunning
+        switch Int(status) {
+        case Int(noErr): return .granted
+        case errAEEventNotPermitted: return .denied
+        case errAEEventWouldRequireUserConsent: return .notAsked
+        case procNotFound: return .notRunning
         default: return .notAsked
         }
     }

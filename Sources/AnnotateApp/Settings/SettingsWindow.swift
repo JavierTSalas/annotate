@@ -72,5 +72,6 @@ enum SettingsWindow {
         w.center()
         window = w
         self.tabs = tabs
+        WindowLift.track(w)
     }
 }

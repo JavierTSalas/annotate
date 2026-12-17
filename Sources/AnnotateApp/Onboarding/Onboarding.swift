@@ -54,8 +54,6 @@ enum Onboarding {
         // The first click works at once, also while another app is active.
         w.contentView = FirstClickHostingView(rootView: OnboardingView(model: model))
         w.setContentSize(NSSize(width: 560, height: 520))
-        // Above normal windows and the playground, so Next is always reachable.
-        w.level = .floating
         w.title = "Welcome to Annotate"
         w.titlebarAppearsTransparent = true
         w.appearance = NSAppearance(named: .darkAqua)
@@ -74,6 +72,8 @@ enum Onboarding {
         }
         window = w
         self.model = model
+        // Stays clickable while the pen is live, for example in the hotkey step.
+        WindowLift.track(w)
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
         model.started()
