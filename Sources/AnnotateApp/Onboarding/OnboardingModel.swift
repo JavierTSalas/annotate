@@ -20,6 +20,8 @@ final class OnboardingModel {
     @ObservationIgnored private var shownAt = Date()
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var finishing = false
+    /// The app quits. Its windows close then, and that is not a "not now" of the person.
+    @ObservationIgnored private var quitting = false
     @ObservationIgnored private var settingsObserver: (any NSObjectProtocol)?
 
     let store = SettingsStore.shared
@@ -75,9 +77,10 @@ final class OnboardingModel {
         stopObservingSystemSettings()
         permissions.stopSystemAudioCheck()
         LiveApp.setPen(false)
-        // A closed window means "not now". Do not show it again at each start.
+        // A window that the person closed means "not now". Do not show it again at each start.
         // Settings > General > Onboarding shows it again.
-        guard !finishing, !restarting else { return }
+        // A quit of the app closes the window too. Then the step stays, and the next start resumes there.
+        guard !finishing, !restarting, !quitting else { return }
         store.update {
             $0.onboardingCompleted = true
             $0.onboardingStep = nil
@@ -180,6 +183,14 @@ final class OnboardingModel {
             try? await Task.sleep(for: .milliseconds(1_200))
             if self.step == .systemAudio { self.flow.update(self.permissions.facts) }
         }
+    }
+
+    /// The app quits while onboarding shows: an update, a restart of the Mac, or Quit in the menu.
+    /// Keeps the step for the next start. Before this, a quit counted as a closed window, and a
+    /// person who was in the middle of onboarding did not get it back.
+    func appWillQuit() {
+        quitting = true
+        persist()
     }
 
     /// The app restarts, for example to run from Applications. Keeps the step for the next start.

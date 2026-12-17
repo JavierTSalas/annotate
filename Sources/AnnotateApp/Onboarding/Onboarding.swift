@@ -52,6 +52,9 @@ enum Onboarding {
     /// The app is about to quit and start again. Onboarding resumes at its step.
     static func prepareForRestart() { model?.prepareForRestart() }
 
+    /// The app quits while onboarding shows, for example for an update. The next start resumes at its step.
+    static func appWillQuit() { model?.appWillQuit() }
+
     /// Comes back in front, for example after a sign-in in the browser.
     static func bringToFront() {
         guard let window else { return }
