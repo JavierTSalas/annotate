@@ -145,6 +145,12 @@ endpoint) are not agents: they get one request and have no access to the Mac.
   Nothing downloads without that click: not at first start, not at the first recording, not in a test.
   The download shows progress and bytes, can be cancelled and started again, and does not block the
   next steps. Settings has the same control: state, Download, Remove model.
+- **Decision (17 Dec): Parakeet when its model is on the Mac, Apple as the fallback.** The person read
+  the first numbers and wrote: "Use whichever one you think is better." On simulated software talk Parakeet
+  had 13.6% wrong words against 20.0% (10.0% with the dictionary), noisy 17.1% against 29.3%, and it was
+  about 3 times faster. Everyday talk was equal (1.1%). Open: person names ("Dana" came out as "Ainer");
+  test the dictionary for names. Settings shows which engine is in use and lets the person change it.
+  An old session gets a new transcript only on the person's click.
 - Compare both on the person's real sessions (read only): word error on 3 sessions against a hand check of
   20 dictionary terms, speed, memory. Put the numbers in the report; recommend a default.
 - Re-transcribe: "Transcribe again with <engine>" on a session; the old transcript is kept as a version.
