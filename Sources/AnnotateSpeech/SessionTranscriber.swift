@@ -251,7 +251,7 @@ public struct OnDeviceTranscriber: AudioTranscribing {
     /// Transcribes one audio track of a media file.
     public func transcribe(media: URL, audioTrackIndex: Int, speaker: Speaker,
                            recordingStartedAt: UTCStamp,
-                           workName: String? = nil) async throws -> (segments: [TranscriptSegment], audio: ExtractedAudio) {
+                           workName: String? = nil) async throws -> (segments: [TranscriptSegment], audio: ExtractedAudio, unsure: Set<String>) {
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("annotate-speech-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -259,7 +259,7 @@ public struct OnDeviceTranscriber: AudioTranscribing {
 
         let audio = try await extractor.extract(from: media, audioTrackIndex: audioTrackIndex,
                                                 to: work.appendingPathComponent(workName ?? "track\(audioTrackIndex).caf"))
-        if audio.isSilent { return ([], audio) }
+        if audio.isSilent { return ([], audio, []) }
         let phrases: [RecognizedPhrase]
         let regions = SpeechRegions.find(envelope: audio.envelope, frameMs: audio.envelopeFrameMs)
         if SpeechRegions.worthSplitting(regions, durationSeconds: Double(audio.durationMs) / 1000) {
@@ -279,7 +279,18 @@ public struct OnDeviceTranscriber: AudioTranscribing {
         let segments = builder.segments(from: phrases, speaker: speaker, recordingStartedAt: recordingStartedAt,
                                         trackOffsetMs: audio.startOffsetMs, envelope: audio.envelope,
                                         envelopeFrameMs: audio.envelopeFrameMs)
-        return (segments, audio)
+        return (segments, audio, Self.unsureWords(phrases))
+    }
+
+    /// The words that the recognizer gave a low confidence, lowercase.
+    static func unsureWords(_ phrases: [RecognizedPhrase]) -> Set<String> {
+        var out = Set<String>()
+        for token in phrases.lazy.flatMap(\.tokens) {
+            guard let c = token.confidence, c < DictionaryLearner.unsureBelow else { continue }
+            let word = token.text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).lowercased()
+            if word.contains(where: \.isLetter) { out.insert(word) }
+        }
+        return out
     }
 
     // MARK: Sessions
@@ -304,6 +315,7 @@ public struct OnDeviceTranscriber: AudioTranscribing {
         var mine: [TranscriptSegment] = []
         var theirs: [TranscriptSegment] = []
         var tracks: [TranscriptionReport.Track] = []
+        var unsure = Set<String>()
         for recording in recordings {
             let media = folder.appendingPathComponent(recording.file)
             for choice in TrackPlan.choices(for: recording) {
@@ -324,6 +336,7 @@ public struct OnDeviceTranscriber: AudioTranscribing {
                                         segments: result.segments.count, skippedAsSilent: result.audio.isSilent))
                     // A silent track falls back to the next one of the same side.
                     if result.audio.isSilent, n < choice.tracks.count - 1 { continue }
+                    unsure.formUnion(result.unsure)
                     if choice.speaker == .me { mine += result.segments } else { theirs += result.segments }
                     break
                 }
@@ -339,6 +352,12 @@ public struct OnDeviceTranscriber: AudioTranscribing {
             _ = try? dictionary.update { d in for (term, times) in used { d.markUsed(term, times: times, now: now) } }
         }
         try SessionStore.attachTranscript(merged, folder: folder)
+        if let dictionary, !unsure.isEmpty {
+            let people = (manifest.meeting?.participants ?? []).filter { $0.isSelf != true }.compactMap(\.name)
+            _ = try? DictionaryLearner.learnFromSpeech(lines: merged.map { $0.originalText ?? $0.text }, unsure: unsure,
+                                                       session: manifest.id, people: people, demo: manifest.demo == true,
+                                                       in: dictionary, isKnownWord: { EnglishWords.contains($0) })
+        }
         if releaseRawAudio { RawAudio.release(folder: folder, recordings: recordings) }
         let audioMs = tracks.map(\.audioMs).reduce(0, +)
         var report = TranscriptionReport(folder: folder.path, tracks: tracks, segments: merged.count, audioMs: audioMs,

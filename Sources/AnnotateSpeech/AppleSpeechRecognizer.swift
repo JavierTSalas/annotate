@@ -42,7 +42,7 @@ public struct AppleSpeechRecognizer: SpeechRecognizing {
 
     static func makeTranscriber(_ locale: Locale) -> SpeechTranscriber {
         SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [],
-                          attributeOptions: [.audioTimeRange])
+                          attributeOptions: [.audioTimeRange, .transcriptionConfidence])
     }
 
     /// Downloads the speech model for the locale when it is not installed.
@@ -170,7 +170,7 @@ public struct AppleSpeechRecognizer: SpeechRecognizing {
             let piece = String(result.text[run.range].characters)
             if let range = run.audioTimeRange, range.start.isNumeric, range.end.isNumeric {
                 tokens.append(RecognizedToken(text: untimedPrefix + piece, start: range.start.seconds,
-                                              end: range.end.seconds))
+                                              end: range.end.seconds, confidence: run.transcriptionConfidence.map { Float($0) }))
                 untimedPrefix = ""
             } else if tokens.isEmpty {
                 untimedPrefix += piece

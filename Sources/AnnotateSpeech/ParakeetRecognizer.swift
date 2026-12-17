@@ -14,10 +14,13 @@ public struct ParakeetRecognizer: SpeechRecognizing {
     public var vocabulary: [DictionaryTerm]
     public var model: ParakeetModel
 
-    /// How much a word of the dictionary gains on each piece. The default of FluidAudio, 4.5, pulls
-    /// other words in too ("Claude Code" became "Cloud Code"). 2 kept the gain and did no harm
-    /// in a test with three voices, with and without noise.
-    static let boost: Float = 2
+    /// What the recognizer gets for the dictionary: see `RecognizerVocabulary` for the lift of
+    /// each term and the parts of names.
+    static func customTerms(_ vocabulary: [DictionaryTerm]) -> [CustomVocabularyTerm] {
+        RecognizerVocabulary.entries(vocabulary, isKnownWord: { EnglishWords.contains($0) }).map {
+            CustomVocabularyTerm(text: $0.text, weight: $0.weight, aliases: $0.aliases.isEmpty ? nil : $0.aliases)
+        }
+    }
 
     public init(vocabulary: [DictionaryTerm] = [], model: ParakeetModel = ParakeetModel()) {
         self.vocabulary = vocabulary
@@ -48,7 +51,7 @@ public struct ParakeetRecognizer: SpeechRecognizing {
         guard Double(file.length) / file.processingFormat.sampleRate >= 0.3 else { return [] }
         // The right spelling only. A misheard form would gain too, and the model would write it
         // more often. `TranscriptFixer` puts those right after the recognizer.
-        let terms = vocabulary.map { CustomVocabularyTerm(text: $0.text, weight: Self.boost) }
+        let terms = Self.customTerms(vocabulary)
         let words = try await ParakeetEngine.shared.transcribe(audioFile, folder: model.folder, terms: terms, locale: identifier, progress: progress)
         progress?(.transcribing(fraction: 1))
         return Self.phrases(words)
@@ -62,7 +65,9 @@ public struct ParakeetRecognizer: SpeechRecognizing {
         var words: [RecognizedToken] = []
         for t in tokens {
             if let w = words.last, !t.text.hasPrefix(" ") {
-                words[words.count - 1] = RecognizedToken(text: w.text + t.text, start: w.start, end: max(w.end, t.end))
+                // A word is as sure as its least sure piece.
+                let sure = [w.confidence, t.confidence].compactMap { $0 }.min()
+                words[words.count - 1] = RecognizedToken(text: w.text + t.text, start: w.start, end: max(w.end, t.end), confidence: sure)
             } else {
                 words.append(t)
             }
@@ -111,7 +116,7 @@ actor ParakeetEngine {
             return (result.tokenTimings ?? []).compactMap { t in
                 let text = t.token.replacingOccurrences(of: "\u{2581}", with: " ")
                 guard !text.isEmpty, !["<blank>", "<pad>", "<unk>"].contains(text) else { return nil }
-                return RecognizedToken(text: text, start: t.startTime, end: max(t.startTime, t.endTime))
+                return RecognizedToken(text: text, start: t.startTime, end: max(t.startTime, t.endTime), confidence: t.confidence)
             }
         }
         queue = Task { _ = try? await run.value }
