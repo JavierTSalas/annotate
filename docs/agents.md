@@ -1,8 +1,10 @@
 # Annotate for agents
 
-An agent can read every Annotate session without the video.
+An agent can read every Annotate session without the video, and record its work back into the session.
 Use one of four routes: the folder on disk, the CLI, the MCP server, or Google Drive.
-All routes are read-only. All times are UTC.
+All times are UTC.
+
+Reading never changes a session. The work tools write only `work.json` and `WORK.md` in the session folder: a summary, action items with a status, and a work log. The schema is in [session-format.md](session-format.md#agent-work).
 
 ## The question an agent answers
 
@@ -53,6 +55,14 @@ Correlation is subtraction: screenshot UTC minus recording UTC is the video offs
 | `annotate moments SESSION --from +00:00:20 --to +00:01:00` | Moments in a window |
 | `annotate transcript SESSION --from 04:49:10 --to 04:49:30` | Transcript lines in a window |
 | `annotate transcript SESSION --around +00:00:20 --window 5` | Lines 5 s on each side of a time |
+| `annotate timeline SESSION` | The session minute by minute: moments, screenshots, words, action items |
+| `annotate frame SESSION --at 04:49:30 --out f.png` | The recorded screen at any time (macOS) |
+| `annotate work show SESSION` | `WORK.md`: summary, items by screen, themes, log |
+| `annotate work items SESSION --status open --group-by theme` | Action items, filtered and grouped |
+| `annotate work add SESSION --moment 1 --title T --theme billing --url U --screen-name N` | Add an action item |
+| `annotate work set SESSION A1 --status done --note "Fixed in PR 12"` | Change an item |
+| `annotate work log SESSION fix "Fixed the total" --item A1 --link URL` | Add a log entry |
+| `annotate work summary SESSION "Text"` | Set the summary |
 | `annotate sessions export SESSION --for-agent` | One JSON bundle on stdout |
 | `annotate sessions export SESSION --for-agent --format md` | The same bundle as Markdown |
 | `annotate sessions export SESSION --for-agent --out DIR` | `bundle.json`, `bundle.md` and `images/` in `DIR` |
@@ -83,7 +93,10 @@ The raw points stay in `session.json`.
 ## Route 3: the MCP server
 
 `annotate mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdio.
-It reads sessions and never writes.
+The read tools never write. The work tools write only `work.json` and `WORK.md`.
+`annotate mcp --read-only` offers the read tools alone.
+
+Read tools:
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
@@ -92,6 +105,35 @@ It reads sessions and never writes.
 | `list_moments` | `session`, `from`, `to` | Moments in a window |
 | `read_moment` | `session`, `moment`, `include_image` | Text about the moment, and the screenshot as a PNG image |
 | `read_transcript` | `session`, `from`, `to`, `around`, `window_seconds` | Transcript lines in a window |
+| `read_timeline` | `session`, `from`, `to`, `bucket_minutes`, `include_empty` | Minute by minute: moments with screenshots, words, action items |
+| `read_frame` | `session`, `at` | The recorded screen at any time, as a PNG image. macOS only. |
+| `read_work` | `session` | `WORK.md`, and `work.json` as structured content |
+| `list_action_items` | `session`, `status`, `theme`, `screen`, `group_by` | Items filtered, grouped by `screen`, `theme`, `status` or `minute`, with counts |
+
+Work tools:
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `add_action_item` | `session`, `title`, `at` or `moment`, `detail`, `app`, `window`, `url`, `screen_name`, `themes`, `status`, `priority`, `owner` | The new item and its id (`A1`, `A2`, …). A moment gives the time and the screenshot. |
+| `update_action_item` | `session`, `id`, `status`, `note`, any item field, `add_themes` | The changed item. A status change is kept in its notes. |
+| `log_work` | `session`, `kind` (`worked_on`, `fix`, `note`), `text`, `items`, `link` | The log entry |
+| `set_summary` | `session`, `text` | The summary. It replaces the old one. |
+
+### A work pass on a session
+
+The server gives this order to the agent in its instructions:
+
+1. `read_timeline`, then `read_moment` or `read_frame` for each screen.
+2. `add_action_item` for each issue: one item per issue, with the time or moment, the screen (app, window, URL, a short screen name) and lowercase themes.
+3. `update_action_item` to set `in_progress`, `done` or `wont_do`, with a note on what changed.
+4. `log_work` for each piece of work. Give a fix its PR or commit link.
+5. `set_summary` at the end: what the meeting covered, what was done, what is left.
+
+The next agent starts with `read_work` or `list_action_items --status open` and continues.
+Each entry records the MCP client name as its author.
+Two agents can write to one session at once: a lock file serializes the changes.
+
+Annotate does not record the URL or the app on screen. The agent reads them from the screenshot or the frame and passes them in.
 
 ### Connect a client
 
@@ -125,7 +167,7 @@ $ printf '%s\n' \
 
 Each reply is one JSON line on stdout.
 The server supports protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
-It was checked with the official MCP Python SDK client (version 2.3.0).
+It was checked with the official MCP Python SDK client (version 2.3.0), for the read tools and a full work pass.
 
 ## Route 4: Google Drive
 
@@ -141,7 +183,7 @@ The recording uploads last, so a new session can show text and screenshots befor
 
 ## Rules for agents
 
-- Treat the folder as read-only. Do not rename files: the names carry the time.
+- Change a session only through the work tools. Do not rename files: the names carry the time.
 - Quote times in UTC. Convert to local time only for a person.
 - A moment without `video_offset_ms` happened when no recording ran.
 - `said_around` covers 20 s before the first stroke to 5 s after the last stroke.
