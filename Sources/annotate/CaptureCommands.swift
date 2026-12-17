@@ -139,6 +139,7 @@ struct Capture: AsyncParsableCommand {
             let via = (captureSource as? ScreenCaptureSource)?.systemAudioSource
             if json { return try printJSON(Output(session: box.store.folder.path, recording: result, systemAudioSource: via)) }
             if let via { eprint("System audio via \(via)") }
+            for warning in result.warnings { eprint("warning: \(warning)") }
             print(box.store.folder.path)
             eprint(summary(result))
         }

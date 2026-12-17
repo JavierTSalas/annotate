@@ -30,6 +30,17 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
     private var stopError: Error?
     private var tap: SystemAudioTap?
     private var systemAudioVia = "none"
+    private var problems: [String] = []
+    /// Which system audio reaches the handler. See `routeTapAudio`.
+    private var audioRoute = AudioRoute.undecided
+    private var tapZeroFrames: Int64 = 0
+    private var sckSoundFrames: Int64 = 0
+
+    private enum AudioRoute { case undecided, tap, screenCaptureKit }
+
+    /// Seconds of exact digital zeros from the tap, while ScreenCaptureKit
+    /// hears sound, before the source switches to ScreenCaptureKit audio.
+    static let tapSilenceLimitSeconds = 3.0
 
 
     /// - Parameters:
@@ -49,6 +60,8 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
     /// Where system audio comes from after `start`: "tap" (Core Audio
     /// process tap), "screencapturekit" (fallback) or "none".
     public var systemAudioSource: String { locked { systemAudioVia } }
+
+    public var warnings: [String] { locked { problems } }
 
     /// The error that stopped the stream, if the system stopped it.
     public var lastError: Error? { locked { stopError } }
@@ -70,19 +83,10 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         var microphone = settings.microphone
         if microphone { microphone = Self.microphoneAllowed() }
 
-        // System audio from a Core Audio tap; ScreenCaptureKit audio only
-        // when the tap cannot start. See `SystemAudioTap`.
-        var systemTap: SystemAudioTap?
-        if settings.systemAudio, settings.systemAudioTap {
-            let newTap = SystemAudioTap()
-            do {
-                try newTap.start { sample in handler(SampleBox(sample), .systemAudio) }
-                systemTap = newTap
-            } catch {
-                FileHandle.standardError.write(Data("annotate: \(error); using ScreenCaptureKit system audio\n".utf8))
-            }
-        }
-        let sckSystemAudio = settings.systemAudio && systemTap == nil
+        // ScreenCaptureKit system audio always runs when system audio is on.
+        // With the tap on, it is the backup: see `routeTapAudio`.
+        let sckSystemAudio = settings.systemAudio
+        let wantTap = settings.systemAudio && settings.systemAudioTap
 
         let config = SCStreamConfiguration()
         config.width = size.width
@@ -109,8 +113,12 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
             self.handler = handler
             self.filter = filter
             self.stopError = nil
-            self.tap = systemTap
-            self.systemAudioVia = systemTap != nil ? "tap" : (sckSystemAudio ? "screencapturekit" : "none")
+            self.tap = nil
+            self.problems = []
+            self.tapZeroFrames = 0
+            self.sckSoundFrames = 0
+            self.audioRoute = wantTap ? .undecided : .screenCaptureKit
+            self.systemAudioVia = wantTap ? "tap" : (sckSystemAudio ? "screencapturekit" : "none")
         }
         do {
             try await newStream.startCapture()
@@ -118,10 +126,15 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
             locked {
                 self.stream = nil
                 self.handler = nil
-                self.tap = nil
             }
-            systemTap?.stop()
             throw Self.mapPermission(error)
+        }
+        // The tap starts after the stream: creating the aggregate device
+        // while ScreenCaptureKit opens the microphone failed once on a real
+        // Mac (-3820). It starts in the background, since it takes 1 to 2 s
+        // and the first video frame must not wait for it.
+        if wantTap {
+            Task.detached { [weak self] in self?.startTap(handler: handler) }
         }
         if settings.meetingAudio {
             await startMeetingStream(settings: settings, content: content, display: display)
@@ -194,6 +207,94 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         }
     }
 
+    // MARK: System audio route
+
+    private func startTap(handler: @escaping @Sendable (SampleBox, MediaKind) -> Void) {
+        let newTap = SystemAudioTap()
+        do {
+            try newTap.start { [weak self] sample in
+                guard let self, self.routeTapAudio(sample) else { return }
+                handler(SampleBox(sample), .systemAudio)
+            }
+        } catch {
+            locked {
+                audioRoute = .screenCaptureKit
+                systemAudioVia = "screencapturekit"
+                problems.append("The system audio tap did not start (\(error)). System audio comes from ScreenCaptureKit, which can miss apps that already play.")
+            }
+            return
+        }
+        let keep = locked { () -> Bool in
+            guard stream != nil else { return false }
+            tap = newTap
+            return true
+        }
+        if !keep { newTap.stop() }
+    }
+
+    /// True when a tap buffer goes to the recording.
+    ///
+    /// macOS gives a tap exact zeros, with no error, when the app lacks the
+    /// System Audio Recording permission. So the tap is trusted once it
+    /// delivers any sound. If it delivers only zeros for
+    /// `tapSilenceLimitSeconds` while ScreenCaptureKit hears sound, the
+    /// source switches to ScreenCaptureKit audio and notes a warning.
+    private func routeTapAudio(_ sample: CMSampleBuffer) -> Bool {
+        let route = locked { audioRoute }
+        switch route {
+        case .tap: return true
+        case .screenCaptureKit: return false
+        case .undecided: break
+        }
+        let sound = Self.hasSound(sample)
+        let frames = Int64(CMSampleBufferGetNumSamples(sample))
+        let rate = CMSampleBufferGetFormatDescription(sample)
+            .flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mSampleRate } ?? 48_000
+        return locked { () -> Bool in
+            if sound {
+                audioRoute = .tap
+                return true
+            }
+            tapZeroFrames += frames
+            // ScreenCaptureKit must have heard at least 1 s of sound, so a
+            // sound that starts in both at once does not trip the switch.
+            if Double(tapZeroFrames) / rate >= Self.tapSilenceLimitSeconds, Double(sckSoundFrames) / rate >= 1 {
+                audioRoute = .screenCaptureKit
+                systemAudioVia = "screencapturekit"
+                problems.append("The system audio tap gave only silence while other apps played sound. System Audio Recording permission is probably missing (System Settings > Privacy & Security > Screen & System Audio Recording). Switched to ScreenCaptureKit audio, which can miss apps that already play.")
+                return false
+            }
+            return true
+        }
+    }
+
+    /// True when ScreenCaptureKit system audio goes to the recording.
+    private func routeScreenCaptureKitAudio(_ sample: CMSampleBuffer) -> Bool {
+        let route = locked { audioRoute }
+        switch route {
+        case .screenCaptureKit: return true
+        case .tap: return false
+        case .undecided:
+            if Self.hasSound(sample) {
+                let frames = Int64(CMSampleBufferGetNumSamples(sample))
+                locked { sckSoundFrames += frames }
+            }
+            return false
+        }
+    }
+
+    /// True when a float buffer holds any sample that is not exactly zero.
+    static func hasSound(_ sample: CMSampleBuffer) -> Bool {
+        guard let pcm = try? AudioBuffers.pcmBuffer(from: sample), let data = pcm.floatChannelData else {
+            return true
+        }
+        let count = Int(pcm.frameLength)
+        for c in 0..<Int(pcm.format.channelCount) {
+            for i in 0..<count where data[c][i] != 0 { return true }
+        }
+        return false
+    }
+
     // MARK: Stream callbacks
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
@@ -210,6 +311,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
             guard Self.isComplete(sampleBuffer) else { return }
             handler(SampleBox(sampleBuffer), .video)
         case .audio:
+            guard routeScreenCaptureKitAudio(sampleBuffer) else { return }
             handler(SampleBox(sampleBuffer), .systemAudio)
         case .microphone:
             handler(SampleBox(sampleBuffer), .microphone)
