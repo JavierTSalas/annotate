@@ -89,8 +89,9 @@ final class InkRenderingTests: XCTestCase {
 
         // The eraser dims what it touches, then removes it at pen-up.
         controller.setTool(.eraser)
+        // Mouse events arrive about every 0.01 of the display.
         controller.beginStroke(InkPoint(x: 0.5, y: 0.25), display: 1)
-        controller.continueStroke(InkPoint(x: 0.5, y: 0.35))
+        for i in 1...10 { controller.continueStroke(InkPoint(x: 0.5, y: 0.25 + 0.01 * Double(i))) }
         px = try renderCanvas(canvas)
         let dimmed = px.rgba(200, 75)
         XCTAssertGreaterThan(dimmed.a, 0)

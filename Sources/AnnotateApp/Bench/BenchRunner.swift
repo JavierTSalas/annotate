@@ -38,6 +38,14 @@ struct BenchRunner {
         if controller.penOn { controller.setPen(false) }
 
         // 1. Hotkey to pen live, and the bar slide start in the same frame.
+        // Two untimed cycles first: the first pen-on of a process loads
+        // cursors, the bar material and layer backing stores.
+        for _ in 0..<2 {
+            driver.simulateKeyDown(at: center)
+            driver.simulateKeyUp(at: center)
+            controller.setPen(false)
+            CATransaction.flush()
+        }
         var hotkey: [Double] = [], slide: [Double] = []
         for _ in 0..<n {
             let t0 = Self.now()

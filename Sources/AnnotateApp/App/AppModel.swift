@@ -62,10 +62,25 @@ final class AppModel {
 
     /// Registers the hotkey. Call once the app has finished launching.
     func start() {
+        prewarm()
         hotkeyRegistered = hotkeyDriver.start()
         if !hotkeyRegistered {
             NSLog("Annotate: another app holds \(hotkeyDriver.comboDisplay). The menu bar item still works.")
         }
+    }
+
+    /// Loads what the first pen-on would load, so the first hotkey press is
+    /// as fast as the next ones. Nothing shows on screen.
+    private func prewarm() {
+        let height = NSScreen.main?.frame.height ?? 900
+        _ = PenCursor.cursor(tool: .pencil, eraserDiameter: 0)
+        _ = PenCursor.cursor(tool: .eraser, eraserDiameter: controller.engine.config.eraserRadius * 2 * height)
+        _ = MarkIcon.image(filled: true)
+        _ = MarkIcon.image(filled: false)
+        wheel.contentView?.layoutSubtreeIfNeeded()
+        wheel.contentView?.displayIfNeeded()
+        for window in overlays.windows.values { window.canvas.render() }
+        CATransaction.flush()
     }
 
     /// Closes the open moment and the session. Call before quit.
