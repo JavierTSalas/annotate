@@ -100,7 +100,8 @@ final class StatusPanelTests: XCTestCase {
         live.moments = 4
         for (name, model) in [("idle", idle), ("recording", live)] {
             for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
-                let view = host(model, appearance: appearance)
+                // An open-settings action, so the footer shows both buttons.
+                let view = host(model, StatusPanelActions(openSettings: {}), appearance: appearance)
                 let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
                 view.cacheDisplay(in: view.bounds, to: rep)
                 let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))

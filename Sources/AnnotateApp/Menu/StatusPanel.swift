@@ -116,12 +116,14 @@ struct StatusPanelView: View {
                     .foregroundStyle(model.penOn ? Palette.coralText : Palette.textSecondary)
                     .frame(width: 18)
                 Text("Pen").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
-                if !model.hotkey.isEmpty { KeyHint(model.hotkey) }
+                if !model.hotkey.isEmpty {
+                    Text(model.hotkey).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.textSecondary)
+                        .padding(.horizontal, 6).frame(height: 20)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.raised))
+                        .accessibilityHidden(true)
+                }
                 Spacer(minLength: 4)
-                Toggle("Pen", isOn: Binding(get: { model.penOn }, set: { _ in actions.togglePen() }))
-                    .toggleStyle(.switch).controlSize(.small).tint(Palette.coral).labelsHidden()
-                    .accessibilityLabel("Pen")
-                    .accessibilityHint(model.hotkey.isEmpty ? "" : "Shortcut \(model.hotkey)")
+                PenSwitch(on: model.penOn, hotkey: model.hotkey, action: actions.togglePen)
             }
             ModeSwitch(mode: model.mode, choose: actions.setMode)
         }
@@ -133,10 +135,10 @@ struct StatusPanelView: View {
     private var footer: some View {
         HStack(spacing: 4) {
             if let open = actions.openSettings {
-                FooterButton(title: "Settings", symbol: "gearshape", keys: "⌘,", action: open)
+                FooterButton(title: "Settings", symbol: "gearshape", keys: "⌘,", key: ",", action: open)
             }
             Spacer(minLength: 4)
-            FooterButton(title: "Quit", symbol: "power", keys: "⌘Q", action: actions.quit)
+            FooterButton(title: "Quit", symbol: "power", keys: "⌘Q", key: "q", action: actions.quit)
         }
         .padding(.horizontal, 8).frame(height: 40)
     }
@@ -217,6 +219,8 @@ private struct FooterButton: View {
     let title: String
     let symbol: String
     let keys: String
+    /// With ⌘, while the panel is the key window.
+    let key: KeyEquivalent
     let action: () -> Void
     @State private var hover = false
 
@@ -233,7 +237,38 @@ private struct FooterButton: View {
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
+        .keyboardShortcut(key, modifiers: .command)
         .help("\(title) (\(keys))")
         .accessibilityLabel(title == "Quit" ? "Quit Annotate" : title)
+    }
+}
+
+/// The pen switch. Its own track, so that on is coral in every window, key or not.
+private struct PenSwitch: View {
+    let on: Bool
+    let hotkey: String
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            Capsule()
+                .fill(on ? Palette.coral : Palette.raised)
+                .overlay(Capsule().strokeBorder(on ? Color.clear : Palette.stroke))
+                .frame(width: 34, height: 20)
+                .overlay(alignment: on ? .trailing : .leading) {
+                    Circle().fill(Color.white)
+                        .shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
+                        .frame(width: 16, height: 16).padding(2)
+                }
+                .animation(reduceMotion ? nil : BrandTokens.easeOut, value: on)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+        .help(hotkey.isEmpty ? "Pen" : "Pen (\(hotkey))")
+        .accessibilityLabel("Pen")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityHint(hotkey.isEmpty ? "" : "Shortcut \(hotkey)")
     }
 }
