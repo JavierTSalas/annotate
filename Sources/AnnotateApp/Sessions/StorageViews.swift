@@ -6,8 +6,8 @@ import SwiftUI
 /// Space on this Mac, what is in Drive only, and the actions to free or fetch.
 struct StorageView: View {
     let model: StorageModel
-    /// Room for the window buttons and the sidebar button, when the sidebar is hidden.
-    var leading: AnyView = AnyView(EmptyView())
+    /// Room for the window buttons, when the sidebar is folded.
+    var leading: CGFloat = 0
     let onOpenSession: (String) -> Void
     @State private var filter: Filter = .all
 
@@ -15,13 +15,13 @@ struct StorageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HeaderRow {
-                leading
-                Text("Storage").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
+            HeaderRow(line: false) {
+                Color.clear.frame(width: leading, height: 1)
                 Spacer()
                 if model.status == .loading { ProgressView().controlSize(.small) }
             }
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
+                PageTitle("Storage", detail: "What your sessions take on this Mac, and what is in Google Drive.")
                 summary
                 policy
                 if let notice = model.notice {
@@ -32,12 +32,9 @@ struct StorageView: View {
                     Label(message, systemImage: "exclamationmark.triangle").font(.system(size: 12))
                         .foregroundStyle(Palette.coralText)
                 }
-                Picker("Show", selection: $filter) {
-                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 460)
+                SegmentedSwitch(options: Filter.allCases.map { ($0, $0.rawValue, nil, nil) }, selection: $filter)
             }
-            .padding(16)
+            .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 16)
             Rectangle().fill(Palette.hairline).frame(height: 1)
             list
         }
@@ -69,12 +66,12 @@ struct StorageView: View {
                 Button { model.syncAll() } label: {
                     Label(model.unsynced.isEmpty ? "Sync now" : "Sync \(model.unsynced.count) now", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .buttonStyle(QuietSmallButton())
+                .buttonStyle(QuietButton())
                 .disabled(model.busy["sync"] != nil)
                 Button { model.freeUpAll() } label: {
                     Label(free > 0 ? "Free up \(StorageModel.bytes(free))" : "Free up space", systemImage: "icloud.and.arrow.up")
                 }
-                .buttonStyle(CoralSmallButton())
+                .buttonStyle(CoralButton())
                 .disabled(free == 0 || model.busy["*"] != nil)
                 .help("Moves recordings and large files of synced sessions older than \(model.keepDays) days to Drive. Text, transcripts and screenshots stay.")
             }
@@ -229,11 +226,11 @@ struct StorageRow: View {
                 }
             }
         } else if s.offloadedBytes > 0 {
-            Button("Download", action: onDownload).buttonStyle(QuietSmallButton())
+            Button("Download", action: onDownload).buttonStyle(QuietButton())
                 .help("Bring \(StorageModel.bytes(s.offloadedBytes)) back from Drive")
         } else if s.syncState == .done && s.files.contains(where: { $0.kind == .recording || $0.kind == .large }) {
             Button(s.reclaimableBytes > 0 ? "Free \(StorageModel.bytes(s.reclaimableBytes))" : "Free up", action: onFree)
-                .buttonStyle(QuietSmallButton())
+                .buttonStyle(QuietButton())
                 .help(s.isOld ? "Move the recording to Drive" : "Move the recording to Drive now, before \(keepDays) days")
         }
     }
@@ -254,34 +251,5 @@ struct StorageRow: View {
         case .screenshot: return "Screenshots"
         case .text: return "Text and transcript"
         }
-    }
-}
-
-struct QuietSmallButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            .padding(.horizontal, 10).frame(height: 28)
-            .foregroundStyle(Palette.text)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(configuration.isPressed ? Palette.raised : Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Palette.stroke))
-            .opacity(enabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed ? BrandTokens.pressScale : 1)
-            .animation(.easeOut(duration: BrandTokens.pressDuration), value: configuration.isPressed)
-    }
-}
-
-struct CoralSmallButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            .padding(.horizontal, 12).frame(height: 28)
-            .foregroundStyle(BrandTokens.onCoral)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(configuration.isPressed ? BrandTokens.coralPress : BrandTokens.coral))
-            .opacity(enabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed ? BrandTokens.pressScale : 1)
-            .animation(.easeOut(duration: BrandTokens.pressDuration), value: configuration.isPressed)
     }
 }

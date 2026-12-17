@@ -254,6 +254,30 @@ public final class SearchIndex: @unchecked Sendable {
         }
     }
 
+    /// The lines of every session that have all words, best first, and how many there are.
+    public func lines(_ query: SearchQuery, kinds: [SearchDocument.Kind], limit: Int) throws
+        -> (lines: [(key: String, line: SearchDocument.Line)], total: Int) {
+        guard !query.terms.isEmpty else { return ([], 0) }
+        let text = query.terms.map { SearchQuery.fts($0) }.joined(separator: " AND ")
+        let allowed = kinds.map { String($0.rawValue) }.joined(separator: ",")
+        return try locked {
+            let found = try rows("""
+            SELECT l.text, l.kind, l.offset_ms, s.key FROM (SELECT rowid AS r, text, kind, offset_ms, rank FROM lines
+            WHERE lines MATCH ? AND kind IN (\(allowed)) ORDER BY rank LIMIT ?) l JOIN sessions s ON s.n = l.r / \(Self.span)
+            ORDER BY l.rank
+            """, [.text(text), .int(Int64(limit))]) { s in
+                (Self.text(s, 3), SearchDocument.Line(
+                    kind: .init(rawValue: Int(sqlite3_column_int64(s, 1))) ?? .transcript,
+                    offsetMs: sqlite3_column_type(s, 2) == SQLITE_NULL ? nil : sqlite3_column_int64(s, 2), text: Self.text(s, 0)))
+            }
+            // A count past the limit costs a second look, so it stops at 500.
+            let total = found.count < limit ? found.count : try rows(
+                "SELECT count(*) FROM (SELECT 1 FROM lines WHERE lines MATCH ? AND kind IN (\(allowed)) LIMIT 500)",
+                [.text(text)]) { Int(sqlite3_column_int64($0, 0)) }.first ?? found.count
+            return (found.map { (key: $0.0, line: $0.1) }, total)
+        }
+    }
+
     /// Corrects words that no session has, for example `rumage` to `rummage`. Nil when nothing changes.
     public func corrected(_ query: SearchQuery) throws -> SearchQuery? {
         var out = query, changed = false

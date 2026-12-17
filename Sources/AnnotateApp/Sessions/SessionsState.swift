@@ -1,0 +1,271 @@
+import AnnotateCore
+import AppKit
+import Observation
+import SwiftUI
+
+/// What the window shows: the page, the open session, the search panel, and the sheets.
+@MainActor
+@Observable
+final class SessionsState {
+    enum Focus: Hashable { case search, transcript }
+    enum Page: Hashable {
+        case library, calendar, storage
+        case settings(SettingsWindow.Pane)
+    }
+    enum Sheet: Identifiable { case agents; var id: Int { hashValue } }
+
+    let library: LibraryModel
+    let insights: InsightsWorker
+    let calendar: CalendarModel
+    let storage: StorageModel
+    let settings: SettingsStore
+    let search: GlobalSearch
+    let agents: AgentConnection
+    var page: Page = .library
+    /// False folds the sidebar to a rail of icons.
+    var showSidebar = true
+    var showTranscript = true
+    /// The open session. It fills the window.
+    private(set) var review: ReviewModel?
+    /// A meeting with no recording, opened from the list.
+    var invite: CalendarItem?
+    private(set) var loadingId: String?
+    var focus: Focus?
+    var sheet: Sheet?
+    /// The guide that shows a new person around. Nil when closed.
+    var guide: Guide?
+    /// Where the buttons are that the guide points at.
+    var guideTargets: [GuideTarget: CGRect] = [:]
+    /// A short message at the bottom, for example after a move to the Trash.
+    private(set) var toast: Toast?
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+
+    struct Toast: Equatable {
+        var text: String
+        var undo: [TrashedSession] = []
+    }
+
+    init(library: LibraryModel, settings: SettingsStore = .shared, calendarAccess: (any CalendarAccess)? = GoogleCalendarAccess(),
+         storageBackend: (any StorageBackend)? = nil, agendaURL: URL? = nil, background: Bool = true) {
+        self.library = library
+        self.settings = settings
+        insights = InsightsWorker(library: library, settings: settings)
+        insights.enabled = background
+        calendar = CalendarModel(library: library, access: calendarAccess, agendaURL: agendaURL)
+        storage = StorageModel(backend: storageBackend ?? DriveStorageBackend(settings: settings.settings, root: library.library.root),
+                               settings: settings, root: library.library.root)
+        search = GlobalSearch(library: library)
+        agents = AgentConnection()
+        library.hideShorterThanMs = Int64(settings.settings.hideShorterThanSeconds) * 1000
+        storage.onChange = { [weak self] in self?.filesMoved() }
+        library.onRefresh = { [weak self] in self?.refreshed() }
+        search.run = { [weak self] in self?.perform($0) }
+    }
+
+    var isSessionOpen: Bool { review != nil }
+
+    /// New names or sync state reach the open review, and the background work starts.
+    private func refreshed() {
+        insights.kick()
+        calendar.rejoin()
+        PosterStore.shared.warm(library.visible.map(\.entry))
+        guard let review, let fresh = library.library.entries.first(where: { $0.id == review.entry.id }), fresh != review.entry else { return }
+        // A transcript that landed, or a recording that came back, needs a new read of the files.
+        let reload = fresh.hasTranscript != review.entry.hasTranscript || fresh.hasRecording != review.entry.hasRecording
+        review.entry = fresh
+        if reload { Task { await self.reopen(fresh) } }
+    }
+
+    /// Files moved to or from Drive: read the folder and the open session again.
+    private func filesMoved() {
+        Task {
+            await library.refresh()
+            if let entry = review?.entry { await reopen(library.entry(entry.id) ?? entry) }
+        }
+    }
+
+    private func reopen(_ entry: LibraryEntry) async {
+        let at = review?.currentMs ?? 0
+        await load(entry)
+        if at > 0 { review?.seek(toMs: at) }
+    }
+
+    // MARK: Open and close
+
+    /// Opens a row of the list: a session, or a meeting of the calendar.
+    func open(id: String, atMs ms: Int64? = nil) async {
+        if let entry = library.entry(id) {
+            library.selection = id
+            library.seekWhenOpen(id, ms: ms)
+            invite = nil
+            await open(entry)
+        } else if let item = library.invite(id) {
+            library.selection = id
+            invite = item
+        }
+    }
+
+    /// Opens a session over the whole window. What is on screen stays until the next one is ready.
+    func open(_ entry: LibraryEntry?) async {
+        guard let entry else { return }
+        if review?.entry.id == entry.id {
+            if let ms = library.takePendingSeek(for: entry.id) { review?.seek(toMs: ms) }
+            return
+        }
+        await load(entry)
+        if let ms = library.takePendingSeek(for: entry.id) { review?.seek(toMs: ms) }
+    }
+
+    private func load(_ entry: LibraryEntry) async {
+        loadingId = entry.id
+        let folder = entry.folder
+        async let poster = PosterStore.shared.image(entry)
+        let loaded = await Task.detached(priority: .userInitiated) { try? SessionReview(folder: folder) }.value
+        _ = await poster
+        let shots = loaded?.markers.compactMap(\.screenshot) ?? []
+        // With no recording, the first drawing is the stage: it is there when the page opens.
+        if loaded?.recordingURL == nil, let first = shots.first { _ = await ThumbnailCache.shared.image(first) }
+        ThumbnailCache.shared.warm(shots)
+        guard loadingId == entry.id else { return }
+        loadingId = nil
+        review?.close()
+        review = loaded.map { ReviewModel(review: $0, entry: entry, stream: storage.stream(entry.folder, $0)) }
+    }
+
+    /// Back to the list. The row of the session stays selected.
+    func closeSession() {
+        loadingId = nil
+        review?.close()
+        review = nil
+        focus = nil
+    }
+
+    /// The session before or after the open one.
+    func step(_ delta: Int) {
+        guard let id = review?.entry.id, let next = library.neighbour(of: id, by: delta) else { return }
+        library.selection = next.id
+        Task { await open(next) }
+    }
+
+    func show(_ page: Page) {
+        if review != nil { closeSession() }
+        invite = nil
+        self.page = page
+    }
+
+    func endGuide() {
+        guide = nil
+        UserDefaults.standard.set(true, forKey: Guide.seenKey)
+    }
+
+    /// Picks a sidebar scope and shows the list.
+    func show(scope: LibraryOrganizer.Scope) {
+        library.query = ""
+        library.organizer.scope = scope
+        show(.library)
+    }
+
+    func openFromCalendar(_ id: String) { Task { await open(id: id) } }
+
+    func openSearch() {
+        search.open()
+        focus = .search
+    }
+
+    func closeSearch() {
+        search.close()
+        focus = nil
+    }
+
+    // MARK: Search results
+
+    private func perform(_ target: GlobalSearch.Target) {
+        closeSearch()
+        switch target {
+        case .session(let id, let ms): Task { await open(id: id, atMs: ms) }
+        case .invite(let id): show(.library); Task { await open(id: id) }
+        case .person(let name): library.meetingsOnly = false; show(scope: .person(name))
+        case .showAll(let query):
+            show(.library)
+            library.organizer.scope = .all
+            library.meetingsOnly = false
+            library.query = query
+        case .settings(let pane): show(.settings(pane))
+        case .action(let action): perform(action)
+        }
+    }
+
+    func perform(_ action: GlobalSearch.Action) {
+        switch action {
+        case .record: RecordingStatus.shared.toggle?()
+        case .calendar: show(.calendar)
+        case .storage: show(.storage)
+        case .meetings: show(scope: .all); library.meetingsOnly = true
+        case .light: settings.update { $0.appearance = .light }
+        case .dark: settings.update { $0.appearance = .dark }
+        case .automatic: settings.update { $0.appearance = .system }
+        case .connectAgent: sheet = .agents
+        case .guide: guide = Guide()
+        }
+    }
+
+    // MARK: Short clips and the Trash
+
+    func setHideShorterThan(_ seconds: Int) {
+        settings.update { $0.hideShorterThanSeconds = seconds }
+        library.hideShorterThanMs = Int64(seconds) * 1000
+    }
+
+    struct TrashedSession: Equatable, Sendable {
+        var original: URL
+        var inTrash: URL
+    }
+
+    /// Moves sessions to the Trash of the Mac. Copies in Drive stay. "Undo" puts them back.
+    func moveToTrash(_ entries: [LibraryEntry]) {
+        let live = RecordingStatus.shared.folder?.lastPathComponent
+        let folders = entries.map(\.folder).filter { $0.lastPathComponent != live }
+        guard !folders.isEmpty else { return }
+        if let open = review?.entry.folder, folders.contains(open) { closeSession() }
+        Task {
+            let moved = await Task.detached(priority: .userInitiated) { () -> [TrashedSession] in
+                folders.compactMap { folder in
+                    var out: NSURL?
+                    guard (try? FileManager.default.trashItem(at: folder, resultingItemURL: &out)) != nil, let out = out as URL? else { return nil }
+                    return TrashedSession(original: folder, inTrash: out)
+                }
+            }.value
+            await library.refresh()
+            let n = moved.count
+            say(n == 1 ? "Moved 1 session to the Trash" : "Moved \(n) sessions to the Trash", undo: moved)
+        }
+    }
+
+    func putBack(_ sessions: [TrashedSession]) {
+        toast = nil
+        Task {
+            for s in sessions { try? FileManager.default.moveItem(at: s.inTrash, to: s.original) }
+            await library.refresh()
+        }
+    }
+
+    func say(_ text: String, undo: [TrashedSession] = []) {
+        toast = Toast(text: text, undo: undo)
+        toastTask?.cancel()
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(undo.isEmpty ? 2.2 : 8))
+            if !Task.isCancelled { toast = nil }
+        }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+
+    /// The name that the person types wins over every other one.
+    func rename(_ entry: LibraryEntry, to title: String) {
+        let folder = entry.folder
+        Task {
+            await Task.detached(priority: .userInitiated) { _ = try? SessionStore.rename(folder: folder, to: title) }.value
+            await library.refresh()
+        }
+    }
+}

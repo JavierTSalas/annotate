@@ -101,6 +101,15 @@ public enum SessionTitle {
         "my", "your", "our", "their", "its", "it's", "i", "we", "you", "they", "it", "from", "by", "as", "if", "when", "which", "want", "need", "because",
     ]
 
+    /// The last resort: `Thursday 6:24 AM recording`.
+    public static func byTime(_ start: UTCStamp, recording: Bool, timeZone: TimeZone = .current, locale: Locale = .current) -> String {
+        let f = DateFormatter()
+        f.locale = locale
+        f.timeZone = timeZone
+        f.setLocalizedDateFormatFromTemplate("EEEE jmm")
+        return f.string(from: start.date).replacingOccurrences(of: ",", with: "") + (recording ? " recording" : " notes")
+    }
+
     /// Where the session happened, from the screens it saw: the window that was
     /// in front the longest, for example `Rummage in Google Chrome`.
     public static func context(screens: [ScreenChange], moments: [Moment], end: UTCStamp?) -> String? {

@@ -1,11 +1,13 @@
 import AnnotateCore
 import AppKit
+import AVFoundation
 
-/// Three sessions that look like real meetings, for the Sessions window tests
-/// and its snapshots: a long call with people, moments and a transcript; a
-/// short call; and ink with no recording and no transcript.
+/// Five sessions that look like real ones, for the tests of the window and its
+/// snapshots: a long call with people, moments and a transcript; a second call;
+/// a spoken recording with no name; ink with no recording; and a clip of a few seconds.
 enum SessionsDemo {
-    static func write(into root: URL, now: Date = Date()) throws {
+    static func write(into root: URL, now: Date = Date()) async throws {
+        let film = try await video()
         let today = UTCStamp(date: now.addingTimeInterval(-2 * 3600))
         try session(root: root, start: today, title: "Q4 forecast review", minutes: 32, moments: 4, lines: 70,
                     people: [("Dana Ruiz", "dana@example.com", true), ("Lee Park", "lee@example.com", false),
@@ -15,6 +17,65 @@ enum SessionsDemo {
                     minutes: 18, moments: 1, lines: 30, people: [("Ari Cole", "ari@example.com", true)], special: nil)
         try session(root: root, start: UTCStamp(date: now.addingTimeInterval(-5 * 86400)), title: nil,
                     minutes: 4, moments: 1, lines: 0, people: [], special: nil, recording: false)
+        try session(root: root, start: UTCStamp(date: now.addingTimeInterval(-50 * 3600)), title: nil,
+                    minutes: 9, moments: 0, lines: 16, people: [], special: nil)
+        try session(root: root, start: UTCStamp(date: now.addingTimeInterval(-3 * 3600)), title: nil,
+                    minutes: 0, moments: 0, lines: 0, people: [], special: nil, seconds: 8)
+        // Each recording is a real file, so that the player and the pictures work.
+        for entry in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            guard let manifest = try? SessionStore.load(folder: entry) else { continue }
+            for r in manifest.recordings {
+                let file = entry.appendingPathComponent(r.file)
+                try? FileManager.default.removeItem(at: file)
+                try FileManager.default.copyItem(at: film, to: file)
+            }
+        }
+    }
+
+    nonisolated(unsafe) private static var film: URL?
+
+    /// A small film of two seconds, made once for each test run.
+    static func video() async throws -> URL {
+        if let film, FileManager.default.fileExists(atPath: film.path) { return film }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-film-\(UUID().uuidString).mp4")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 400,
+        ])
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 400,
+        ])
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+        writer.startSession(atSourceTime: .zero)
+        for frame in 0..<20 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 640, 400, kCVPixelFormatType_32BGRA, nil, &buffer)
+            guard let buffer else { throw CocoaError(.fileWriteUnknown) }
+            CVPixelBufferLockBaseAddress(buffer, [])
+            if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: 640, height: 400, bitsPerComponent: 8,
+                                   bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+                ctx.setFillColor(CGColor(srgbRed: 0.93, green: 0.94, blue: 0.96, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 0, width: 640, height: 400))
+                ctx.setFillColor(CGColor(srgbRed: 0.16, green: 0.18, blue: 0.24, alpha: 1))
+                ctx.fill(CGRect(x: 0, y: 370, width: 640, height: 30))
+                for i in 0..<8 {
+                    ctx.setFillColor(CGColor(srgbRed: 0.31, green: 0.45, blue: 0.85, alpha: 1))
+                    ctx.fill(CGRect(x: 60 + i * 66, y: 50, width: 40, height: 60 + (i * 47 + frame * 4) % 220))
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10))
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime: CMTime(value: 20, timescale: 10))
+        await writer.finishWriting()
+        if writer.status != .completed { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+        film = url
+        return url
     }
 
     /// A large library: `count` sessions over the last months, with a few people,
@@ -44,13 +105,13 @@ enum SessionsDemo {
     ]
 
     private static func session(root: URL, start: UTCStamp, title: String?, minutes: Int, moments: Int, lines: Int,
-                                people: [(String?, String, Bool)], special: String?, recording: Bool = true) throws {
+                                people: [(String?, String, Bool)], special: String?, recording: Bool = true, seconds: Int = 0) throws {
         let id = SessionManifest.folderName(startedAt: start, title: title)
         let folder = root.appendingPathComponent(id, isDirectory: true)
         let fm = FileManager.default
         try fm.createDirectory(at: folder.appendingPathComponent("moments"), withIntermediateDirectories: true)
         let recStart = start.advanced(byMilliseconds: 1_000)
-        let lengthMs = Int64(minutes) * 60_000
+        let lengthMs = Int64(minutes) * 60_000 + Int64(seconds) * 1_000
         var recordings: [Recording] = []
         if recording {
             let file = Recording.fileName(startedAt: recStart)

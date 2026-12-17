@@ -16,7 +16,7 @@ struct LibraryOrganizer: Equatable {
             case .today: return "Today"
             case .week: return "Last 7 days"
             case .moments: return "With moments"
-            case .notSynced: return "Not in Drive"
+            case .notSynced: return "Only on this Mac"
             case .person(let name): return name
             case .topic(let name): return name
             }
@@ -50,8 +50,13 @@ struct LibraryOrganizer: Equatable {
     var sort: Sort = .newest
 
     /// The hits in scope, in order.
-    func apply(_ hits: [LibraryHit], pinned: Set<String>, now: Date = Date(), calendar: Calendar = .current) -> [LibraryHit] {
+    func apply(_ hits: [LibraryHit], pinned: Set<String>, byRelevance: Bool = false, now: Date = Date(),
+               calendar: Calendar = .current) -> [LibraryHit] {
         let kept = hits.filter { Self.matches(scope, $0.entry, pinned: pinned, now: now, calendar: calendar) }
+        // The best match first, until the person picks another order.
+        if byRelevance && sort == .newest {
+            return kept.sorted { $0.score != $1.score ? $0.score > $1.score : $0.entry.startedAt > $1.entry.startedAt }
+        }
         switch sort {
         case .newest: return kept.sorted { $0.entry.startedAt > $1.entry.startedAt }
         case .oldest: return kept.sorted { $0.entry.startedAt < $1.entry.startedAt }
@@ -73,14 +78,14 @@ struct LibraryOrganizer: Equatable {
         case .week: return now.timeIntervalSince(e.startedAt.date) < 7 * 86_400
         case .moments: return e.moments > 0
         case .notSynced: return e.sync.state != .synced
-        case .person(let name): return e.people.contains { $0.label == name }
+        case .person(let name): return e.people.contains { $0.shortLabel == name }
         case .topic(let name): return (e.insights?.topics ?? []).contains(name) || (e.insights?.tags ?? []).contains(name)
         }
     }
 
     /// People by the number of sessions with them, then by name.
     static func people(_ entries: [LibraryEntry], limit: Int = 8) -> [(name: String, count: Int)] {
-        ranked(entries.flatMap { Set($0.people.map(\.label)) }, limit: limit)
+        ranked(entries.flatMap { Set($0.people.map(\.shortLabel)) }, limit: limit)
     }
 
     /// Topics and tags by the number of sessions, then by name.
