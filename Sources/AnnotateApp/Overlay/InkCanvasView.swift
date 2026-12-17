@@ -25,8 +25,23 @@ final class InkCanvasView: NSView {
     private let liveInk = CAShapeLayer()
     private let glow = CAShapeLayer()
 
-    /// Paths of committed strokes by id, for the current size.
-    private var pathCache: [Int: CGPath] = [:]
+    /// Paths of committed strokes by id, for the current size. Each entry
+    /// keeps a fingerprint of its points, so a reused id never shows an old
+    /// shape. Ids that are no longer alive are dropped on every render.
+    private struct CachedPath {
+        let path: CGPath
+        let count: Int
+        let first: InkPoint?
+        let last: InkPoint?
+
+        func matches(_ points: [InkPoint]) -> Bool {
+            count == points.count && first == points.first && last == points.last
+        }
+    }
+
+    private var pathCache: [Int: CachedPath] = [:]
+    /// The number of cached stroke paths, read by tests.
+    var cachedPathCount: Int { pathCache.count }
     private var cacheSize: CGSize = .zero
     private var tracking: NSTrackingArea?
     private(set) var renderCount = 0
@@ -132,6 +147,7 @@ final class InkCanvasView: NSView {
         defer { CATransaction.commit() }
         guard let controller, holdsInk, size.width > 0 else {
             for shape in [committedHalo, committedInk, dimmedHalo, dimmedInk, liveHalo, liveInk] { shape.path = nil }
+            pathCache.removeAll()
             return
         }
         let strokes = controller.strokes
@@ -141,15 +157,16 @@ final class InkCanvasView: NSView {
         for stroke in strokes {
             alive.insert(stroke.id)
             let path: CGPath
-            if let cached = pathCache[stroke.id] {
-                path = cached
+            if let cached = pathCache[stroke.id], cached.matches(stroke.points) {
+                path = cached.path
             } else {
                 path = InkPath.make(stroke.points, in: size, yUp: true)
-                pathCache[stroke.id] = path
+                pathCache[stroke.id] = CachedPath(path: path, count: stroke.points.count,
+                                                  first: stroke.points.first, last: stroke.points.last)
             }
             (erasing.contains(stroke.id) ? dimmed : kept).addPath(path)
         }
-        if pathCache.count > alive.count * 2 + 64 {
+        if pathCache.count != alive.count {
             pathCache = pathCache.filter { alive.contains($0.key) }
         }
         committedHalo.path = kept

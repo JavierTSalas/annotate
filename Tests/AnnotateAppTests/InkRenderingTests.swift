@@ -102,6 +102,30 @@ final class InkRenderingTests: XCTestCase {
         XCTAssertEqual(controller.strokes.count, 1)
     }
 
+    func testCanvasShowsOnlyNewStrokesAfterAModeChange() throws {
+        // A mode change starts a new document. Old shapes must never come back,
+        // even when a stroke id is used again.
+        let (controller, _, clock) = makeController()
+        let canvas = InkCanvasView(frame: NSRect(x: 0, y: 0, width: 400, height: 250), displayID: 1)
+        canvas.controller = controller
+        controller.observe { _ in canvas.render() }
+        controller.setPen(true, display: 1)
+        controller.setMode(.playground, display: 1)
+        controller.drawLine(y: 0.3, clock: clock)
+        XCTAssertTrue(try renderCanvas(canvas).isCoral(200, 75))
+
+        controller.setMode(.whiteboard, display: 1)
+        controller.drawLine(y: 0.8, clock: clock)
+        let px = try renderCanvas(canvas)
+        XCTAssertTrue(px.isCoral(200, 200), "new stroke: \(px.rgba(200, 200))")
+        XCTAssertFalse(px.isCoral(200, 75), "old stroke: \(px.rgba(200, 75))")
+        XCTAssertEqual(canvas.cachedPathCount, controller.strokes.count)
+
+        controller.clearAll()
+        canvas.render()
+        XCTAssertEqual(canvas.cachedPathCount, 0, "no cached paths after clear all")
+    }
+
     func testCanvasOfAnotherDisplayShowsNothing() throws {
         let (controller, _, clock) = makeController()
         let other = InkCanvasView(frame: NSRect(x: 0, y: 0, width: 200, height: 100), displayID: 2)
