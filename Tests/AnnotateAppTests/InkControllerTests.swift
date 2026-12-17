@@ -93,3 +93,30 @@ final class InkControllerTests: XCTestCase {
         XCTAssertEqual(controller.tool, .eraser)
     }
 }
+
+@MainActor
+final class ScreenContextAppTests: XCTestCase {
+    func testMomentKeepsTheScreenAtPenUp() async throws {
+        let (controller, session, clock) = makeController()
+        let screen = ScreenContext(app: "Google Chrome", bundleId: "com.google.Chrome", window: "Plan",
+                                   url: "https://example.com/plan")
+        session.screenAtFrame = { screen }
+        controller.setPen(true, display: 1)
+        controller.drawLine(y: 0.3, clock: clock)
+        clock.now += 3_000
+        controller.tick()
+        await session.drain()
+        let folder = try XCTUnwrap(session.folder)
+        let manifest = try SessionStore.load(folder: folder)
+        XCTAssertEqual(manifest.moments.first?.screen, screen)
+        await session.end()
+    }
+
+    func testProbeKnowsTheBrowsersAndReadsTheWindowList() {
+        XCTAssertTrue(ScreenProbe.isBrowser("com.google.Chrome"))
+        XCTAssertTrue(ScreenProbe.isBrowser("com.apple.Safari"))
+        XCTAssertFalse(ScreenProbe.isBrowser("com.apple.finder"))
+        // No window of a process that does not exist.
+        XCTAssertNil(ScreenProbe.windowTitle(pid: 999_999))
+    }
+}
