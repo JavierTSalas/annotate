@@ -13,6 +13,26 @@ extension HotkeyChord.Modifiers {
     }
 }
 
+/// The parts of a key event that the hotkey views need. `NSEvent` is not `Sendable`.
+struct KeyPress: Sendable {
+    enum Kind: Sendable { case down, up, flags }
+    var kind: Kind
+    var keyCode: UInt16
+    var modifiers: HotkeyChord.Modifiers
+    var isRepeat: Bool
+
+    init(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown: kind = .down
+        case .keyUp: kind = .up
+        default: kind = .flags
+        }
+        keyCode = event.keyCode
+        modifiers = HotkeyChord.Modifiers(event.modifierFlags)
+        isRepeat = kind == .down && event.isARepeat
+    }
+}
+
 /// Records the next chord that the person types, in this app only.
 @MainActor @Observable
 final class HotkeyRecorder {
@@ -31,7 +51,9 @@ final class HotkeyRecorder {
         heldModifiers = []
         isRecording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
-            MainActor.assumeIsolated { self?.handle(event) ?? event }
+            let press = KeyPress(event)
+            let consumed = MainActor.assumeIsolated { self?.handle(press) ?? false }
+            return consumed ? nil : event
         }
     }
 
@@ -42,16 +64,17 @@ final class HotkeyRecorder {
         heldModifiers = []
     }
 
-    private func handle(_ event: NSEvent) -> NSEvent? {
-        let mods = HotkeyChord.Modifiers(event.modifierFlags)
-        if event.type == .flagsChanged {
+    /// Returns true when the event is used up.
+    private func handle(_ event: KeyPress) -> Bool {
+        let mods = event.modifiers
+        if event.kind == .flags {
             heldModifiers = mods
-            return nil
+            return true
         }
-        if event.keyCode == 53, mods.isEmpty { stop(); return nil } // Esc cancels.
+        if event.keyCode == 53, mods.isEmpty { stop(); return true } // Esc cancels.
         guard let chord = HotkeyChord(macKeyCode: event.keyCode, modifiers: mods) else {
             error = "Annotate cannot use that key. Try a letter or a digit."
-            return nil
+            return true
         }
         do {
             try chord.validate()
@@ -60,7 +83,7 @@ final class HotkeyRecorder {
         } catch let e as HotkeyChord.ParseError {
             error = e.description
         } catch {}
-        return nil
+        return true
     }
 }
 

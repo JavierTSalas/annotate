@@ -167,7 +167,9 @@ final class HotkeyTryout {
     func start(chord: HotkeyChord, holdMs: Int) {
         stop()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
-            MainActor.assumeIsolated { self?.handle(event, chord: chord, holdMs: holdMs) ?? event }
+            let press = KeyPress(event)
+            let consumed = MainActor.assumeIsolated { self?.handle(press, chord: chord, holdMs: holdMs) ?? false }
+            return consumed ? nil : event
         }
     }
 
@@ -176,13 +178,13 @@ final class HotkeyTryout {
         monitor = nil
     }
 
-    private func handle(_ event: NSEvent, chord: HotkeyChord, holdMs: Int) -> NSEvent? {
-        let mods = HotkeyChord.Modifiers(event.modifierFlags)
-        if event.type == .keyDown, event.keyCode == 53 { state = .penOff; return nil }
-        guard event.keyCode == chord.macKeyCode else { return event }
-        if event.type == .keyDown {
-            guard mods == chord.modifiers else { return event }
-            if event.isARepeat { return nil }
+    /// Returns true when the event is used up.
+    private func handle(_ event: KeyPress, chord: HotkeyChord, holdMs: Int) -> Bool {
+        if event.kind == .down, event.keyCode == 53 { state = .penOff; return true }
+        guard event.keyCode == chord.macKeyCode else { return false }
+        if event.kind == .down {
+            guard event.modifiers == chord.modifiers else { return false }
+            if event.isRepeat { return true }
             state = .pressed
             pressID += 1
             let id = pressID
@@ -191,10 +193,10 @@ final class HotkeyTryout {
                 if self.pressID == id, self.state == .pressed { self.state = .wheel }
             }
         } else {
-            guard state == .pressed || state == .wheel else { return event }
+            guard state == .pressed || state == .wheel else { return false }
             state = .penOn
         }
-        return nil
+        return true
     }
 }
 
@@ -274,8 +276,8 @@ struct HotkeyStep: View {
     }
 
     private func legendRow(_ key: String, _ text: String) -> some View {
-        (Text(key).fontWeight(.semibold).foregroundStyle(BrandTokens.text)
-            + Text(" \(text)").foregroundStyle(BrandTokens.textSecondary))
+        Text("\(Text(key).fontWeight(.semibold).foregroundStyle(BrandTokens.text)) \(text)")
+            .foregroundStyle(BrandTokens.textSecondary)
     }
 
     private var statusText: String {

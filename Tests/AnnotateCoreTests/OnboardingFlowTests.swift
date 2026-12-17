@@ -44,7 +44,7 @@ final class OnboardingFlowTests: XCTestCase {
 
     func testResumeAfterRestart() {
         var settings = AnnotateSettings()
-        var flow = OnboardingFlow(start: .screenRecording)
+        let flow = OnboardingFlow(start: .screenRecording)
         flow.save(into: &settings)
         XCTAssertEqual(settings.onboardingStep, .screenRecording)
 
