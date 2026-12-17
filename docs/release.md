@@ -1,7 +1,7 @@
 # Build, sign and release
 
 Result: `dist/Annotate.app` and `dist/Annotate-<version>-<build>.zip`.
-CI builds both on each push. The latest build is the
+CI builds both when started by hand (Actions tab, Release, "Run workflow"). The latest build is the
 [nightly prerelease](https://github.com/JavierTSalas/annotate/releases/tag/nightly).
 
 ## Install a build
@@ -126,11 +126,11 @@ No workflow change is needed.
 
 `.github/workflows/release.yml` on `macos-26`:
 
+It runs only by hand. Pushes and pull requests do not start it.
+
 | Event | Result |
 | --- | --- |
-| Pull request | Build, verify, zip as a workflow artifact (14 days) |
-| Push to the base branch or `master` | Same, then replace the `nightly` prerelease |
-| Manual run | Same as push |
+| Manual run | Build, verify, zip as a workflow artifact (14 days), then replace the `nightly` prerelease |
 
 `verify.sh` fails the run on: a bad plist, a missing usage string, `LSUIElement` not false (the Dock icon),
 a signature that does not verify, no hardened runtime, a CLI that does not run, or an app that crashes at launch.
