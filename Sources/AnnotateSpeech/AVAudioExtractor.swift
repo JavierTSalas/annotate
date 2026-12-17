@@ -36,6 +36,26 @@ public struct AVAudioExtractor: AudioExtracting {
         return try read(asset: asset, track: tracks[audioTrackIndex - 1], to: output)
     }
 
+    public func slice(_ audio: URL, from start: Double, to end: Double, output: URL) throws -> URL {
+        let source = try AVAudioFile(forReading: audio)
+        let rate = source.processingFormat.sampleRate
+        let first = max(0, AVAudioFramePosition(start * rate))
+        let last = min(source.length, AVAudioFramePosition((end * rate).rounded(.up)))
+        guard last > first,
+              let buffer = AVAudioPCMBuffer(pcmFormat: source.processingFormat,
+                                            frameCapacity: AVAudioFrameCount(last - first)) else {
+            throw TranscriptionError.unreadableAudio("Empty range \(start)...\(end) s.")
+        }
+        source.framePosition = first
+        try source.read(into: buffer, frameCount: AVAudioFrameCount(last - first))
+        let out = try AVAudioFile(forWriting: output, settings: source.processingFormat.settings,
+                                  commonFormat: source.processingFormat.commonFormat,
+                                  interleaved: source.processingFormat.isInterleaved)
+        try out.write(from: buffer)
+        out.close()
+        return output
+    }
+
     private func read(asset: AVURLAsset, track: AVAssetTrack, to output: URL) throws -> ExtractedAudio {
         let reader: AVAssetReader
         do {
