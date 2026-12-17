@@ -14,11 +14,12 @@ Annotate is a macOS app. Windows is out of scope.
 4. **Do not re-implement the rules.** Expiry, moment grouping, undo, UTC names and the session folder are in AnnotateCore. If a rule is wrong, change AnnotateCore and its tests.
 5. **Spikes first.** Each workstream starts with its spikes. Write the result in `docs/spikes/<number>-<name>.md`: question, method, result, decision. If a spike fails, stop and report two options and a recommendation.
 6. **Every function has a CLI command and a test.** `swift test` must pass on Linux (AnnotateCore) and on macOS (all targets).
-7. **A real Mac.** Hosted CI cannot grant Screen Recording or Microphone permission. Put the capture hardware behind a protocol and test with a synthetic source in CI. For steps that need a real Mac, ask the person for a remote session in `/Users/jsalas/Projects`.
+7. **A real Mac.** Hosted CI cannot grant Screen Recording or Microphone permission. Put the capture hardware behind a protocol and test with a synthetic source in CI. One test session runs on the person's Mac, and the foundation thread owns it. Do not start your own. Send the foundation thread a recipe: exact commands, the permissions that are necessary, and the pass criteria.
 8. **Target.** macOS 26 or later. Swift 6 language mode. No warnings.
 9. **Licenses.** MIT, Apache 2.0 and BSD are acceptable. No GPL and no AGPL. List each dependency in `docs/third-party.md`.
 10. **One clock.** Use `MonotonicClock.nowMs()` for every timestamp. Convert to UTC only through the `ClockAnchor` of the session.
 11. **Budget.** Every interaction completes in less than 300 ms. The targets are in the design doc, section "Performance budget".
+12. **CLI commands.** `Sources/annotate/main.swift` has one slot for each workstream in `rootSubcommands()` and `sessionsSubcommands()`. Change only the `list +=` line under your own heading, and define your commands in your own file. Do not change the entry point at the end of the file: `Annotate.main()` fails on Linux for an async root command.
 
 ## Seams
 
