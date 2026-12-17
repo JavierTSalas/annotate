@@ -35,6 +35,10 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     /// The folder that holds the sessions. Nil means `~/Movies/Annotate`.
     public var sessionsRoot: String?
     public var syncMode: SyncMode = .off
+    /// What happens when a meeting call starts: nothing, an offer to record, or a recording.
+    public var meetingRecording: MeetingRecordingPolicy = .offer
+    /// Look up the calendar event of a meeting, for its title and invitees.
+    public var meetingCalendarLookup: Bool = true
     /// BCP 47 locale for the transcript, for example `en-US`. Nil means the system locale.
     public var transcriptLocale: String?
     public var transcribeAfterRecording: Bool = true
@@ -57,6 +61,10 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         framesPerSecond = try c.decodeIfPresent(Int.self, forKey: .framesPerSecond) ?? d.framesPerSecond
         sessionsRoot = try c.decodeIfPresent(String.self, forKey: .sessionsRoot)
         syncMode = try c.decodeIfPresent(SyncMode.self, forKey: .syncMode) ?? d.syncMode
+        meetingRecording = (try? c.decodeIfPresent(MeetingRecordingPolicy.self, forKey: .meetingRecording))
+            ?? d.meetingRecording
+        meetingCalendarLookup = try c.decodeIfPresent(Bool.self, forKey: .meetingCalendarLookup)
+            ?? d.meetingCalendarLookup
         transcriptLocale = try c.decodeIfPresent(String.self, forKey: .transcriptLocale)
         transcribeAfterRecording = try c.decodeIfPresent(Bool.self, forKey: .transcribeAfterRecording)
             ?? d.transcribeAfterRecording

@@ -75,10 +75,16 @@ A recording has three audio tracks. Track 1 is the mix of both sides, because ma
 
 Microphone lines that repeat a system line at the same time are echo from the speakers. Annotate drops them.
 
+## Meeting
+
+`meeting` is optional. It holds the call that the session recorded: `provider` (`google_meet`), `provider_name`, `title`, `code`, `url`, `app` (bundle id), `started_at`, `ended_at`, and from the calendar event `calendar_event_id`, `scheduled_start`, `scheduled_end` and `participants`.
+A participant has `name`, `email`, `source` (`calendar`, `app` or `manual`), `organizer`, `response` and `is_self`. Calendar participants are invitees, not attendance.
+See [meetings.md](meetings.md).
+
 ## Events
 
 `events.jsonl` has one JSON object on each line: `type`, `at`, and one of `session`, `recording` or `moment`.
-The types are `session_started`, `recording_started`, `recording_stopped`, `moment` and `session_ended`.
+The types are `session_started`, `recording_started`, `recording_stopped`, `moment`, `meeting` and `session_ended`. A `meeting` line holds the whole `meeting` object; the last one wins.
 Each line reaches the disk when it happens. After a crash, `annotate sessions rebuild FOLDER` restores `session.json` and `SESSION.md` from this log.
 
 ## Rules that `annotate sessions verify` checks

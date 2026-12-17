@@ -47,6 +47,9 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     // K. Meeting review: `Sources/annotate/ReviewCommands.swift`
     list += []
 
+    // L. Meetings: `Sources/annotate/MeetingCommands.swift`
+    list += [Meetings.self]
+
     return list
 }
 

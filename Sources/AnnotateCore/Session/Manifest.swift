@@ -193,11 +193,16 @@ public struct SessionManifest: Codable, Sendable, Equatable {
     public var moments: [Moment]
     /// Path of `transcript.json` inside the session folder, when it exists.
     public var transcript: String?
+    /// The meeting that the session recorded: provider, title, code,
+    /// invitees. Absent when no meeting was detected.
+    public var meeting: MeetingInfo?
 
     public init(schemaVersion: Int = AnnotateVersion.schema, id: String, title: String? = nil,
                 startedAt: UTCStamp, endedAt: UTCStamp? = nil, app: AppInfo = .current,
                 expiryMs: Int64 = 60_000, momentGapMs: Int64 = 2_500,
-                recordings: [Recording] = [], moments: [Moment] = [], transcript: String? = nil) {
+                recordings: [Recording] = [], moments: [Moment] = [], transcript: String? = nil,
+                meeting: MeetingInfo? = nil) {
+        self.meeting = meeting
         self.schemaVersion = schemaVersion
         self.id = id
         self.title = title

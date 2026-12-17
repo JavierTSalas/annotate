@@ -44,3 +44,16 @@ public protocol SessionSyncing: Sendable {
     /// Returns a link to the synced folder when the destination has one.
     func sync(sessionFolder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL?
 }
+
+/// Meetings layer: what the Mac shows now, windows, tabs and microphone use.
+/// The macOS implementation is `SystemMeetingSignalSource` in AnnotateMeetings.
+public protocol MeetingSignalSource: Sendable {
+    func snapshot() async -> MeetingSnapshot
+}
+
+/// Adds facts to a detected meeting, such as the calendar title and the
+/// invitees. `GoogleCalendarEnricher` is one implementation.
+public protocol MeetingEnriching: Sendable {
+    /// - Parameter at: the time of the call, to find the calendar event.
+    func enrich(_ meeting: MeetingInfo, at: UTCStamp) async throws -> MeetingInfo
+}
