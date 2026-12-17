@@ -20,6 +20,7 @@ extension AnnotateSettings {
         case transcribeAfterRecording = "transcribe_after_recording"
         case onboardingCompleted = "onboarding_completed"
         case onboardingStep = "onboarding_step"
+        case sessionInsightsModel = "session_insights_model"
 
         /// One line for `annotate settings show` and `--help`.
         public var help: String {
@@ -40,6 +41,7 @@ extension AnnotateSettings {
             case .transcribeAfterRecording: return "Transcribe when a recording stops: true or false."
             case .onboardingCompleted: return "false shows onboarding at the next start."
             case .onboardingStep: return "The onboarding step to resume after a restart. 'none' clears it."
+            case .sessionInsightsModel: return "Session titles, topics and tags through Claude Code on this Mac: off, haiku or sonnet."
             }
         }
     }
@@ -73,6 +75,7 @@ extension AnnotateSettings {
         case .transcribeAfterRecording: return String(transcribeAfterRecording)
         case .onboardingCompleted: return String(onboardingCompleted)
         case .onboardingStep: return onboardingStep?.rawValue ?? "none"
+        case .sessionInsightsModel: return sessionInsightsModel.rawValue
         }
     }
 
@@ -138,6 +141,11 @@ extension AnnotateSettings {
                 throw fail("use one of \(OnboardingStep.allCases.map(\.rawValue).joined(separator: ", ")) or none")
             }
             onboardingStep = step
+        case .sessionInsightsModel:
+            guard let model = InsightsModel(rawValue: raw.lowercased()) else {
+                throw fail("use one of \(InsightsModel.allCases.map(\.rawValue).joined(separator: ", "))")
+            }
+            sessionInsightsModel = model
         }
     }
 

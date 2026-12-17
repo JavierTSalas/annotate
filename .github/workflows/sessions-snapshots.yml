@@ -1,0 +1,29 @@
+name: Sessions window snapshots
+
+# Renders the Sessions window offscreen on macOS and keeps the PNGs as a
+# build artifact, so the UI can be reviewed without a Mac. Workstream L.
+on:
+  push:
+    paths:
+      - "Sources/AnnotateApp/Sessions/**"
+      - "Sources/AnnotateCore/Library/**"
+      - "Tests/AnnotateAppTests/SessionsWindowTests.swift"
+      - "Tests/AnnotateAppTests/SessionsDemo.swift"
+      - ".github/workflows/sessions-snapshots.yml"
+  workflow_dispatch:
+
+jobs:
+  snapshots:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render
+        env:
+          ANNOTATE_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
+        run: swift test --filter SessionsWindowTests 2>&1 | cat
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sessions-snapshots
+          path: ${{ runner.temp }}/snapshots
+          if-no-files-found: warn

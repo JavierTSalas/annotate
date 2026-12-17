@@ -88,3 +88,66 @@ extension Sessions {
         }
     }
 }
+
+extension Sessions {
+    struct Insights: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Make search insights of sessions with Claude Code on this Mac: title, summary, topics, tags, chapters.",
+            discussion: """
+            Runs `claude -p` with no tools and saves insights.json in each session folder. The transcript goes to \
+            the model of your Claude Code login. --model defaults to the session_insights_model setting. \
+            Set ANNOTATE_CLAUDE_PATH when claude is not on the PATH.
+            """)
+        @Argument(help: "Session folders. With --all, every session that needs insights.") var sessions: [String] = []
+        @Flag(help: "Every session under --root whose insights are missing or stale.") var all = false
+        @Option(help: "The folder that holds the sessions. Default: ~/Movies/Annotate") var root: String?
+        @Option(help: "haiku or sonnet. Default: the setting.") var model: String?
+        @Flag(help: "Print the prompt and the claude command. Send nothing.") var dryRun = false
+        @Flag(help: "Make insights again even when they are current.") var force = false
+
+        func run() async throws {
+            let settings = (try? AnnotateSettings.load()) ?? AnnotateSettings()
+            let chosen = try model.map {
+                guard let m = InsightsModel(rawValue: $0.lowercased()), m != .off else {
+                    throw ValidationError("Use --model haiku or --model sonnet.")
+                }
+                return m
+            } ?? settings.sessionInsightsModel
+            var folders = sessions.map(folderURL)
+            if all {
+                let rootURL = root.map(folderURL) ?? settings.sessionsRootURL
+                let library = SessionLibrary(root: rootURL, syncQueueURL: nil)
+                folders += library.refresh().filter { force || $0.needsInsights }.map(\.folder)
+            }
+            if !force && !all { folders = folders.filter { InsightsMaker.needsInsights(folder: $0) || dryRun } }
+            if folders.isEmpty { print("No session needs insights."); return }
+            if dryRun {
+                for folder in folders {
+                    print("# \(folder.lastPathComponent)")
+                    print(try InsightsMaker.prompt(folder: folder).prompt)
+                }
+                let exe = ClaudeLocator.find()?.path ?? "claude"
+                let runner = ClaudeCodeRunner(executable: URL(fileURLWithPath: exe), model: chosen == .off ? .haiku : chosen)
+                print("Command: \(exe) \(runner.arguments.map { $0.contains(" ") || $0.contains("{") ? "'\($0)'" : $0 }.joined(separator: " "))")
+                return
+            }
+            guard chosen != .off else { throw ClaudeCodeRunner.Failure.off }
+            guard let exe = ClaudeLocator.find() else {
+                throw ValidationError("Claude Code (claude) was not found. Install it, or set ANNOTATE_CLAUDE_PATH.")
+            }
+            let runner = ClaudeCodeRunner(executable: exe, model: chosen)
+            var failed = 0
+            for folder in folders {
+                let start = Date()
+                do {
+                    let i = try await InsightsMaker.make(folder: folder, runner: runner)
+                    print("\(folder.lastPathComponent): \(i.title ?? "-") · \(i.tags.joined(separator: ", ")) (\(Int(Date().timeIntervalSince(start))) s)")
+                } catch {
+                    failed += 1
+                    print("\(folder.lastPathComponent): \(error)")
+                }
+            }
+            if failed > 0 { throw ExitCode(1) }
+        }
+    }
+}

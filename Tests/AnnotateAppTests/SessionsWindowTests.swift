@@ -13,6 +13,8 @@ final class SessionsWindowTests: XCTestCase {
 
     override func setUp() async throws {
         root = tempFolder()
+        // Keep the real settings file untouched. Smart search stays off.
+        setenv("ANNOTATE_SETTINGS_FILE", root.appendingPathComponent("settings.json").path, 1)
         try SessionsDemo.write(into: root)
     }
 

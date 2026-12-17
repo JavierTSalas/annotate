@@ -4,6 +4,7 @@ import SwiftUI
 /// The sidebar: search, then every session grouped by day.
 struct LibrarySidebar: View {
     @Bindable var model: LibraryModel
+    let insights: InsightsWorker
     @FocusState.Binding var searchFocused: Bool
 
     private var groups: [(day: String, hits: [LibraryHit])] {
@@ -46,6 +47,8 @@ struct LibrarySidebar: View {
                     .padding(.bottom, 12)
                 }
             }
+            Rectangle().fill(BrandTokens.hairline).frame(height: 1)
+            InsightsFooter(worker: insights)
         }
         .background(BrandTokens.surface)
     }
@@ -98,6 +101,9 @@ struct LibraryRow: View {
             }
             .font(.system(size: 11))
             .foregroundStyle(BrandTokens.textSecondary)
+            if hit.snippet == nil || hit.place == .title, let summary = e.insights?.summary {
+                Text(summary).font(.system(size: 11)).foregroundStyle(BrandTokens.textTertiary).lineLimit(2)
+            }
             if let snippet = hit.snippet, hit.place != .title {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let ms = hit.offsetMs {
@@ -152,5 +158,56 @@ struct SearchField: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(BrandTokens.ground))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .strokeBorder(focused.wrappedValue ? BrandTokens.coral.opacity(0.7) : BrandTokens.hairline))
+    }
+}
+
+/// Smart search: the model menu and what the worker does now.
+struct InsightsFooter: View {
+    let worker: InsightsWorker
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if case .running = worker.status {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: worker.model == .off ? "sparkles" : "sparkles")
+                        .foregroundStyle(worker.model == .off ? BrandTokens.textTertiary : BrandTokens.text)
+                }
+            }
+            .frame(width: 14)
+            Text(worker.statusText)
+                .font(.system(size: 11))
+                .foregroundStyle(isFailure ? BrandTokens.coralHover : BrandTokens.textSecondary)
+                .lineLimit(2)
+                .help(worker.statusText)
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(InsightsModel.allCases, id: \.self) { m in
+                    Button {
+                        worker.setModel(m)
+                    } label: {
+                        if m == worker.model { Label(m.label, systemImage: "checkmark") } else { Text(m.label) }
+                    }
+                }
+                Divider()
+                Text("Claude Code on this Mac reads each transcript and writes insights.json: title, summary, topics, tags, chapters.")
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Smart search model")
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 40)
+    }
+
+    private var isFailure: Bool {
+        switch worker.status {
+        case .failed, .missingClaude: return true
+        default: return false
+        }
     }
 }

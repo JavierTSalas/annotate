@@ -63,7 +63,7 @@ func sessionsSubcommands() -> [ParsableCommand.Type] {
     list += [Sessions.Render.self]
 
     // L. Sessions app: `Sources/annotate/LibraryCommands.swift`
-    list += [Sessions.Library.self, Sessions.Review.self]
+    list += [Sessions.Library.self, Sessions.Review.self, Sessions.Insights.self]
 
     return list
 }

@@ -114,12 +114,23 @@ final class SessionsState {
     enum Focus: Hashable { case library, transcript }
 
     let library: LibraryModel
+    let insights: InsightsWorker
     private(set) var review: ReviewModel?
     private(set) var loadingId: String?
     var focus: Focus?
 
-    init(library: LibraryModel) {
+    init(library: LibraryModel, settings: SettingsStore = .shared) {
         self.library = library
+        insights = InsightsWorker(library: library, settings: settings)
+        library.onRefresh = { [weak self] in self?.refreshed() }
+    }
+
+    /// New insights or sync state reach the open review, and insights start.
+    private func refreshed() {
+        insights.kick()
+        if let review, let fresh = library.library.entries.first(where: { $0.id == review.entry.id }), fresh != review.entry {
+            review.entry = fresh
+        }
     }
 
     /// Opens the selected session. The file reads run off the main thread.
@@ -147,7 +158,7 @@ struct SessionsRootView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            LibrarySidebar(model: state.library, searchFocused: $libraryFocused)
+            LibrarySidebar(model: state.library, insights: state.insights, searchFocused: $libraryFocused)
                 .frame(width: 300)
                 .padding(.top, 28)
                 .background(BrandTokens.surface)
@@ -170,7 +181,7 @@ struct SessionsRootView: View {
 
     @ViewBuilder private var detail: some View {
         if let review = state.review {
-            ReviewView(model: review, transcriptSearchFocused: $transcriptFocused)
+            ReviewView(model: review, insights: state.insights, transcriptSearchFocused: $transcriptFocused)
                 .id(review.entry.id)
                 .transition(.opacity)
         } else if state.loadingId != nil {

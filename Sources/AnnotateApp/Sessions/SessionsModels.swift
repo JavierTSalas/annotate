@@ -21,6 +21,8 @@ final class LibraryModel {
     }
 
     @ObservationIgnored private var generation = 0
+    /// Runs after each refresh, for example to start insights.
+    @ObservationIgnored var onRefresh: (() -> Void)?
     @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
     @ObservationIgnored private var timer: Timer?
 
@@ -44,6 +46,7 @@ final class LibraryModel {
         }.value
         guard mine == generation else { return }
         apply(result)
+        onRefresh?()
     }
 
     private func search() async {
@@ -109,7 +112,8 @@ final class LibraryModel {
 @Observable
 final class ReviewModel {
     let review: SessionReview
-    let entry: LibraryEntry
+    /// The library row: updated when the sync state or the insights change.
+    var entry: LibraryEntry
     let player: AVPlayer?
     private(set) var currentMs: Int64 = 0
     private(set) var isPlaying = false

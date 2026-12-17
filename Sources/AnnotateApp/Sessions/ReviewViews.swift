@@ -5,14 +5,18 @@ import SwiftUI
 /// The review of one session: header, video, speaker timeline, moments, transcript.
 struct ReviewView: View {
     @Bindable var model: ReviewModel
+    let insights: InsightsWorker
     @FocusState.Binding var transcriptSearchFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
-                ReviewHeader(model: model)
+                ReviewHeader(model: model, insights: insights)
                 PlayerArea(model: model)
                 SpeakerTimeline(model: model)
+                if let chapters = model.entry.insights?.chapters, !chapters.isEmpty {
+                    ChapterStrip(model: model, chapters: chapters)
+                }
                 MomentStrip(model: model)
             }
             .padding(20)
@@ -29,6 +33,7 @@ struct ReviewView: View {
 
 struct ReviewHeader: View {
     let model: ReviewModel
+    let insights: InsightsWorker
 
     private var e: LibraryEntry { model.entry }
 
@@ -61,6 +66,9 @@ struct ReviewHeader: View {
                 }
                 Spacer(minLength: 0)
                 TalkShareBar(share: model.review.talkShare).frame(width: 220)
+            }
+            if let ins = e.insights {
+                InsightsBlock(insights: ins, onRedo: insights.model == .off ? nil : { insights.redo(e) })
             }
         }
     }
@@ -589,5 +597,94 @@ struct TranscriptLine: View {
             }
         }
         return s
+    }
+}
+
+/// The summary, topics, tags and action items that Claude Code made.
+struct InsightsBlock: View {
+    let insights: SessionInsights
+    let onRedo: (() -> Void)?
+    @State private var showActions = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let summary = insights.summary {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "sparkles").font(.system(size: 11)).foregroundStyle(BrandTokens.textTertiary)
+                    Text(summary).font(.system(size: 13)).foregroundStyle(BrandTokens.textSecondary)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 6) {
+                ForEach(insights.topics.prefix(4), id: \.self) { Chip(text: $0, strong: true) }
+                ForEach(insights.tags.prefix(5), id: \.self) { Chip(text: "#" + $0, strong: false) }
+                Spacer(minLength: 0)
+                if !insights.actionItems.isEmpty {
+                    Button { showActions.toggle() } label: {
+                        Label("\(insights.actionItems.count) follow-ups", systemImage: "checklist")
+                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(BrandTokens.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showActions, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(insights.actionItems, id: \.self) { Label($0, systemImage: "circle").font(.system(size: 12)) }
+                        }
+                        .padding(12).frame(width: 320, alignment: .leading)
+                    }
+                }
+                if let onRedo {
+                    Button(action: onRedo) { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.plain).foregroundStyle(BrandTokens.textTertiary)
+                        .help("Make the insights again with \(insights.model)")
+                }
+            }
+        }
+    }
+}
+
+struct Chip: View {
+    let text: String
+    let strong: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: strong ? .semibold : .regular))
+            .foregroundStyle(strong ? BrandTokens.text : BrandTokens.textSecondary)
+            .lineLimit(1)
+            .padding(.horizontal, 8).frame(height: 22)
+            .background(Capsule().fill(strong ? BrandTokens.raised : BrandTokens.surface))
+            .overlay(Capsule().strokeBorder(BrandTokens.hairline))
+    }
+}
+
+/// The chapters of the session. Click to seek.
+struct ChapterStrip: View {
+    let model: ReviewModel
+    let chapters: [SessionInsights.Chapter]
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(Array(chapters.enumerated()), id: \.offset) { i, c in
+                    let active = isActive(i)
+                    Button { model.seek(toMs: c.offsetMs) } label: {
+                        HStack(spacing: 6) {
+                            Text(SessionsStyle.clock(c.offsetMs)).font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(BrandTokens.textTertiary)
+                            Text(c.title).font(.system(size: 12, weight: active ? .semibold : .regular))
+                                .foregroundStyle(active ? BrandTokens.text : BrandTokens.textSecondary)
+                        }
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .background(Capsule().fill(active ? BrandTokens.raised : BrandTokens.surface))
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func isActive(_ i: Int) -> Bool {
+        model.currentMs >= chapters[i].offsetMs && (i + 1 == chapters.count || model.currentMs < chapters[i + 1].offsetMs)
     }
 }
