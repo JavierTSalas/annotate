@@ -56,6 +56,9 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     // N. Agent demo: `Sources/annotate/DemoCommands.swift`
     list += [DemoCommand.self]
 
+    // O. Cues: `Sources/annotate/CueCommands.swift`
+    list += [CuesCommand.self]
+
     return list
 }
 
