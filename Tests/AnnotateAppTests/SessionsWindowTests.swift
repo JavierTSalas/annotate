@@ -67,6 +67,24 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertNil(state.review, "no session opens by itself")
     }
 
+    /// A read of the folder that a newer read or a search overtakes still brings the counts up to date.
+    func testAnOvertakenRefreshStillBringsTheListUpToDate() async throws {
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
+        for _ in 0..<10 {
+            await library.refresh()
+            let before = library.allEntries.count
+            XCTAssertEqual(library.count(.all), before)
+            let gone = try XCTUnwrap(library.allEntries.last).folder, away = tempFolder().appendingPathComponent(gone.lastPathComponent)
+            try FileManager.default.moveItem(at: gone, to: away)
+            let first = Task { await library.refresh() }, second = Task { await library.refresh() }
+            await first.value
+            XCTAssertEqual(library.count(.all), before - 1, "the first read ended with old counts")
+            XCTAssertEqual(library.hits.count, before - 1)
+            await second.value
+            try FileManager.default.moveItem(at: away, to: gone)
+        }
+    }
+
     func testAClickShowsOneSessionAndNothingElse() async throws {
         let state = await libraryState()
         try snap(state, "library")

@@ -55,6 +55,8 @@ final class LibraryModel {
     @ObservationIgnored private(set) var pendingSearch: Task<Void, Never>?
 
     @ObservationIgnored private var generation = 0
+    /// The newest read or search whose result shows. An older one never replaces it.
+    @ObservationIgnored private var shown = 0
     /// Runs after each refresh, for example to write names.
     @ObservationIgnored var onRefresh: (() -> Void)?
     @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
@@ -284,10 +286,10 @@ final class LibraryModel {
             library.refresh()
             return library.find(q)
         }.value
-        guard mine == generation else { return }
+        // Also when a newer read is under way: the folder was read after the call, so this is news.
         rebuildCounts()
         rebuildSidebarLists()
-        apply(result)
+        if q == query { show(result, of: mine) } else { await search() }
         rebuildVisible()
         onRefresh?()
     }
@@ -298,7 +300,12 @@ final class LibraryModel {
         let mine = generation
         let q = query
         let result = await Task.detached(priority: .userInitiated) { library.find(q) }.value
-        guard mine == generation else { return }
+        if q == query { show(result, of: mine) }
+    }
+
+    private func show(_ result: LibraryResult, of number: Int) {
+        guard number > shown else { return }
+        shown = number
         apply(result)
     }
 
