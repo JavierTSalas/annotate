@@ -11,6 +11,8 @@ final class OnboardingModel {
 
     /// Screen Recording was found and the app is about to restart.
     private(set) var restarting = false
+    /// The restart did not finish in 3 s, or did not start. The step offers "Restart Now".
+    private(set) var restartIsSlow = false
     private(set) var driveStatus: String?
     private(set) var connectingDrive = false
 
@@ -33,7 +35,7 @@ final class OnboardingModel {
 
     func started() {
         shownAt = Date()
-        Onboarding.log.info("Onboarding shown at step \(self.step.rawValue, privacy: .public)")
+        Onboarding.log.notice("Onboarding shown at step \(self.step.rawValue, privacy: .public)")
         persist()
         updateWatching()
         observeSystemSettings()
@@ -79,7 +81,7 @@ final class OnboardingModel {
             $0.onboardingCompleted = true
             $0.onboardingStep = nil
         }
-        Onboarding.log.info("Onboarding closed at step \(self.step.rawValue, privacy: .public)")
+        Onboarding.log.notice("Onboarding closed at step \(self.step.rawValue, privacy: .public)")
     }
 
     private func stepChanged(from old: OnboardingStep) {
@@ -108,6 +110,11 @@ final class OnboardingModel {
             permissions.beginWatching()
             watching = true
             observePermissions()
+            // A grant can be there before the observation starts. Look one time now.
+            // Later, because this runs inside a change of `flow`.
+            Task { @MainActor in
+                if self.watching { self.permissionsChanged() }
+            }
         } else if !needs && watching {
             permissions.endWatching()
             watching = false
@@ -212,10 +219,23 @@ final class OnboardingModel {
         guard !restarting else { return }
         restarting = true
         persist() // Resume at this step. The grant moves the flow past it after the restart.
+        Onboarding.log.notice("Screen Recording found at step \(self.step.rawValue, privacy: .public). Annotate restarts.")
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1_200))
-            self.permissions.relaunch()
+            let started = self.permissions.relaunch()
+            if !started { Onboarding.log.error("The restart did not start") }
+            // Still here after 3 s: the quit is slow. The step offers "Restart Now".
+            try? await Task.sleep(for: .seconds(started ? 3 : 0))
+            self.restartIsSlow = true
         }
+    }
+
+    /// "Restart Now": starts the new copy and ends this one, also when the quit hangs.
+    func restartNow() {
+        restarting = true
+        persist()
+        Onboarding.log.notice("Restart Now pressed at step \(self.step.rawValue, privacy: .public)")
+        if !permissions.relaunch(force: true) { restartIsSlow = true }
     }
 
     // MARK: Browsers

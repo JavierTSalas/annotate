@@ -160,7 +160,7 @@ final class PermissionCenter {
             screen = screenRecording == .needsRestart ? .needsRestart : .denied
         }
         if screen != screenRecording {
-            log.info("Screen Recording: \(screen.label, privacy: .public)")
+            log.notice("Screen Recording: \(screen.label, privacy: .public)")
             screenRecording = screen
         }
 
@@ -206,7 +206,7 @@ final class PermissionCenter {
         guard !registeredForScreenRecording, AppLocation.isBundled, !CGPreflightScreenCaptureAccess() else { return }
         registeredForScreenRecording = true
         _ = CGRequestScreenCaptureAccess()
-        log.info("Asked macOS to list Annotate for Screen Recording")
+        log.notice("Asked macOS to list Annotate for Screen Recording")
     }
 
     /// A recording did not start. When Screen Recording is missing, shows how to allow it.
@@ -347,27 +347,49 @@ final class PermissionCenter {
 
     /// Starts a new copy of Annotate after this one quits, then quits.
     /// - Parameter app: the bundle to start. Nil starts this one again.
-    func relaunch(from app: URL? = nil) {
+    /// - Parameter force: end this process after 2 s also when the quit hangs. Not while a recording runs.
+    /// - Returns: false when the helper that starts the new copy did not start. Then nothing quits.
+    @discardableResult
+    func relaunch(from app: URL? = nil, force: Bool = false) -> Bool {
         let pid = ProcessInfo.processInfo.processIdentifier
         let bundle = app ?? Bundle.main.bundleURL
         let target: String
         if bundle.pathExtension == "app" {
-            target = "/usr/bin/open \(Self.quoted(bundle.path))"
+            // `-n` starts a new copy also when macOS still lists the old one.
+            target = "/usr/bin/open -n \(Self.quoted(bundle.path))"
         } else if let exe = Bundle.main.executableURL {
             target = "\(Self.quoted(exe.path)) >/dev/null 2>&1 &"
         } else {
-            return
+            log.error("Restart failed: no app to start")
+            return false
         }
-        let script = "while /bin/kill -0 \(pid) 2>/dev/null; do /bin/sleep 0.1; done; \(target)"
+        // The helper waits for this process to end, lets macOS forget it, and starts the new copy.
+        let script = "while /bin/kill -0 \(pid) 2>/dev/null; do /bin/sleep 0.1; done; /bin/sleep 0.3; \(target)"
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
         task.arguments = ["-c", script]
         do {
             try task.run()
-            log.info("Restarting for a permission")
-            NSApp.terminate(nil)
         } catch {
             log.error("Restart failed: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        guard task.isRunning else {
+            log.error("Restart failed: the helper ended at once")
+            return false
+        }
+        log.notice("Restarting. Helper \(task.processIdentifier) waits for \(pid), force \(force)")
+        let recording: Bool = LiveApp.model?.session.isRecording ?? false
+        if force, !recording { Self.exitIfQuitHangs(after: 2) }
+        NSApp.terminate(nil)
+        return true
+    }
+
+    /// Ends the process from another thread, in case the quit waits for a stuck task.
+    private nonisolated static func exitIfQuitHangs(after seconds: Double) {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) {
+            NSLog("Annotate: the quit for a restart did not finish in time. The app ends now.")
+            exit(0)
         }
     }
 

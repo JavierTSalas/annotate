@@ -148,15 +148,16 @@ struct OnboardingCommand: ParsableCommand {
 
         func run() throws {
             let s = try file.load()
-            let facts = OnboardingFacts(screenRecordingGranted: Probe.screenRecording == "granted",
-                                        microphoneGranted: Probe.microphone == "granted")
-            let flow = OnboardingFlow.resume(settings: s, facts: facts)
+            // The step that the app saved. This command does not use its own permissions:
+            // in a terminal they are the permissions of the terminal, not of Annotate.
+            let step: OnboardingStep? = s.onboardingCompleted ? nil : (s.onboardingStep ?? .draw)
             if json {
-                return try printJSON(Output(completed: s.onboardingCompleted, resumeStep: flow?.step.rawValue,
-                                            resumeNumber: flow?.step.number))
+                return try printJSON(Output(completed: s.onboardingCompleted, resumeStep: step?.rawValue,
+                                            resumeNumber: step?.number))
             }
-            if let flow {
-                print("Not complete. Next start shows step \(flow.step.number) of \(OnboardingStep.count): \(flow.step.title)")
+            if let step {
+                print("Not complete. Saved step: \(step.number) of \(OnboardingStep.count), \(step.title)")
+                print("At the next start the app passes over a step whose permission is granted.")
             } else {
                 print("Complete.")
             }

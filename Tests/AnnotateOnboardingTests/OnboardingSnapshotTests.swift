@@ -91,6 +91,21 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertNil(OnboardingFlow.resume(settings: model.store.settings, facts: .init()))
     }
 
+    // MARK: Screen Recording step
+
+    func testRestartingShowsOnlyWhenTheRestartRuns() {
+        // The state alone must not say "Restarting…": the person waited 5 minutes on that label.
+        XCTAssertEqual(ScreenRecordingCopy.status(.needsRestart, restarting: false, asked: true),
+                       "Access found. Restart Annotate to use it.")
+        XCTAssertEqual(ScreenRecordingCopy.status(.needsRestart, restarting: true, asked: true),
+                       "Access found. Restarting…")
+        XCTAssertEqual(ScreenRecordingCopy.status(.granted, restarting: false, asked: false), "Access found.")
+        XCTAssertTrue(ScreenRecordingCopy.status(.denied, restarting: false, asked: true).contains("top list"))
+        let model = OnboardingModel(flow: OnboardingFlow(start: .screenRecording))
+        XCTAssertFalse(model.restarting)
+        XCTAssertFalse(model.restartIsSlow)
+    }
+
     // MARK: Permission guide
 
     func testAppInstallerRules() throws {

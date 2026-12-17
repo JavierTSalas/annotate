@@ -53,10 +53,9 @@ enum Onboarding {
     }
 
     private static func present(_ flow: OnboardingFlow) {
-        if let window, let model {
+        if window != nil, let model {
             model.flow = flow
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate()
+            bringToFront()
             return
         }
         let model = OnboardingModel(flow: flow)
@@ -85,8 +84,12 @@ enum Onboarding {
         self.model = model
         // Stays clickable while the pen is live, for example in the hotkey step.
         WindowLift.track(w)
-        NSApp.activate()
-        w.makeKeyAndOrderFront(nil)
+        bringToFront()
         model.started()
+        // A menu bar app that starts from `open`, or after a restart, can come up behind other windows.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            bringToFront()
+        }
     }
 }
