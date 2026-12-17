@@ -13,4 +13,6 @@ enum AppHooks {
     /// Runs after launch with the wired app, for example to start the meeting
     /// monitor. Each workstream appends its own starter.
     static var launchHandlers: [(AppModel) -> Void] = []
+    /// Runs when the app is asked to quit, before its windows close.
+    static var quitHandlers: [() -> Void] = []
 }

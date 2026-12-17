@@ -81,7 +81,7 @@ private struct StartSoundRow: View {
             CueShape(cue: .start).frame(height: 22).clipped()
             VStack(alignment: .leading, spacing: 0) {
                 Text("Start sound").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(BrandTokens.text)
-                Text("D to A, \(CueTiming.durationMs(.start)) ms").font(.system(size: 11.5)).foregroundStyle(BrandTokens.textSecondary)
+                Text(Cue.start.inWords).font(.system(size: 11.5)).foregroundStyle(BrandTokens.textSecondary)
             }
             Spacer(minLength: 8)
             CuePreviewButton(cue: .start).buttonStyle(QuietButtonStyle())

@@ -14,8 +14,15 @@ struct SystemAudioStep: View {
     private var state: SystemAudioState { model.permissions.systemAudio }
 
     var body: some View {
+        // The hint changes after some seconds of silence, so the step looks at the clock.
+        TimelineView(.periodic(from: .now, by: 1)) { clock in
+            layout(note: SystemAudioCopy.note(state, silentFor: model.permissions.systemAudioSilence(at: clock.date)))
+        }
+    }
+
+    private func layout(note: SystemAudioCopy.Note?) -> some View {
         StepLayout(title: "Allow System Audio", text: SystemAudioCopy.text(state),
-                   note: SystemAudioCopy.note(state), model: model) {
+                   note: note?.text, noteIsQuiet: note?.isHint ?? false, model: model) {
             SystemAudioPicture(state: state, level: model.permissions.systemAudioLevel)
         } buttons: {
             SystemAudioButtons(model: model, state: state)
@@ -41,10 +48,21 @@ enum SystemAudioCopy {
         }
     }
 
-    static func note(_ state: SystemAudioState) -> String? {
+    /// The line under the text. A hint shows in the quiet colour: a quiet Mac is not a fault.
+    struct Note: Equatable {
+        var text: String
+        var isHint: Bool
+    }
+
+    /// After this many seconds without a sound, the hint names System Settings.
+    static let silenceLimit: TimeInterval = 10
+
+    static func note(_ state: SystemAudioState, silentFor seconds: TimeInterval = 0) -> Note? {
         switch state {
-        case .listening: return "No bars with a sound? Open System Settings."
-        case .heard: return "Access works."
+        case .listening:
+            return Note(text: seconds >= silenceLimit ? "No bars with a sound? Open System Settings." : "Quiet now. Play any sound to check.",
+                        isHint: true)
+        case .heard: return Note(text: "Access works.", isHint: false)
         case .unknown, .failed: return nil
         }
     }

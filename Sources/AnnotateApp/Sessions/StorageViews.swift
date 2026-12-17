@@ -8,6 +8,7 @@ struct StorageView: View {
     let model: StorageModel
     let onOpenSession: (String) -> Void
     @State private var filter: Filter = .all
+    @State private var narrow = false
 
     enum Filter: String, CaseIterable { case all = "All", reclaimable = "Can free", inDrive = "In Drive only", unsynced = "Not synced" }
 
@@ -32,10 +33,12 @@ struct StorageView: View {
                 }
                 SegmentedSwitch(options: Filter.allCases.map { ($0, $0.rawValue, nil, nil) }, selection: $filter)
             }
-            .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 16)
+            .padding(.top, 8).padding(.bottom, 16)
+            .pageColumn()
             Rectangle().fill(Palette.hairline).frame(height: 1)
             list
         }
+        .watchNarrow($narrow)
         .background(Palette.ground, ignoresSafeAreaEdges: [])
         .whileShown { await model.load() }
     }
@@ -55,23 +58,29 @@ struct StorageView: View {
                 }
             }
             .frame(height: 8)
-            HStack(spacing: 24) {
-                stat("On this Mac", StorageModel.bytes(local), SessionsStyle.me)
-                stat("Can free now", StorageModel.bytes(free), BrandTokens.coral)
-                stat("In Drive only", StorageModel.bytes(drive), SessionsStyle.others)
-                if let disk = model.freeDiskBytes { stat("Free on disk", StorageModel.bytes(disk), Palette.textTertiary) }
-                Spacer()
-                Button { model.syncAll() } label: {
-                    Label(model.unsynced.isEmpty ? "Sync now" : "Sync \(model.unsynced.count) now", systemImage: "arrow.triangle.2.circlepath")
+            let line = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(spacing: 24))
+            line {
+                HStack(spacing: 24) {
+                    stat("On this Mac", StorageModel.bytes(local), SessionsStyle.me)
+                    stat("Can free now", StorageModel.bytes(free), BrandTokens.coral)
+                    stat("In Drive only", StorageModel.bytes(drive), SessionsStyle.others)
+                    if let disk = model.freeDiskBytes { stat("Free on disk", StorageModel.bytes(disk), Palette.textTertiary) }
                 }
-                .buttonStyle(QuietButton())
-                .disabled(model.busy["sync"] != nil)
-                Button { model.freeUpAll() } label: {
-                    Label(free > 0 ? "Free up \(StorageModel.bytes(free))" : "Free up space", systemImage: "icloud.and.arrow.up")
+                if !narrow { Spacer(minLength: 0) }
+                HStack(spacing: 10) {
+                    Button { model.syncAll() } label: {
+                        Label(model.unsynced.isEmpty ? "Sync now" : "Sync \(model.unsynced.count) now", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(QuietButton())
+                    .disabled(model.busy["sync"] != nil)
+                    Button { model.freeUpAll() } label: {
+                        Label(free > 0 ? "Free up \(StorageModel.bytes(free))" : "Free up space", systemImage: "icloud.and.arrow.up")
+                    }
+                    .buttonStyle(CoralButton())
+                    .disabled(free == 0 || model.busy["*"] != nil)
+                    .help("Moves recordings and large files of synced sessions older than \(model.keepDays) days to Drive. Text, transcripts and screenshots stay.")
                 }
-                .buttonStyle(CoralButton())
-                .disabled(free == 0 || model.busy["*"] != nil)
-                .help("Moves recordings and large files of synced sessions older than \(model.keepDays) days to Drive. Text, transcripts and screenshots stay.")
+                .fixedSize()
             }
         }
     }
@@ -84,19 +93,23 @@ struct StorageView: View {
             }
             Text(value).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text).monospacedDigit()
         }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
 
     private var policy: some View {
-        HStack(spacing: 10) {
-            Text("Keep recordings on this Mac for").foregroundStyle(Palette.textSecondary)
-            ChoiceMenu("Keep recordings on this Mac for", selection: Binding(get: { model.keepDays }, set: { model.setKeepDays($0) })) {
-                ForEach(StorageModel.keepChoices, id: \.self) { d in Text(d == 365 ? "1 year" : "\(d) days").tag(d) }
-                if !StorageModel.keepChoices.contains(model.keepDays) { Text("\(model.keepDays) days").tag(model.keepDays) }
+        let line = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 18))
+        return line {
+            HStack(spacing: 10) {
+                Text("Keep recordings on this Mac for").foregroundStyle(Palette.textSecondary)
+                ChoiceMenu("Keep recordings on this Mac for", selection: Binding(get: { model.keepDays }, set: { model.setKeepDays($0) })) {
+                    ForEach(StorageModel.keepChoices, id: \.self) { d in Text(d == 365 ? "1 year" : "\(d) days").tag(d) }
+                    if !StorageModel.keepChoices.contains(model.keepDays) { Text("\(model.keepDays) days").tag(model.keepDays) }
+                }
             }
             Toggle("Move older ones to Drive automatically", isOn: Binding(get: { model.autoOffload },
                                                                             set: { model.setAutoOffload($0) }))
-                .toggleStyle(InlineToggleStyle()).foregroundStyle(Palette.textSecondary).padding(.leading, 8)
-            Spacer()
+                .toggleStyle(InlineToggleStyle()).foregroundStyle(Palette.textSecondary)
         }
         .font(.system(size: 13))
     }
@@ -109,7 +122,7 @@ struct StorageView: View {
         case .all: return all
         case .reclaimable: return all.filter { $0.reclaimableBytes > 0 }
         case .inDrive: return all.filter { $0.offloadedBytes > 0 }
-        case .unsynced: return all.filter { $0.syncState == nil || $0.syncState == .failed }
+        case .unsynced: return all.filter { ($0.syncState == nil && $0.offloadedBytes == 0) || $0.syncState == .failed }
         }
     }
 
@@ -121,14 +134,15 @@ struct StorageView: View {
                         .font(.system(size: 13)).foregroundStyle(Palette.textSecondary).padding(30)
                 }
                 ForEach(rows, id: \.sessionId) { s in
-                    StorageRow(storage: s, keepDays: model.keepDays, progress: model.busy[s.sessionId],
+                    StorageRow(storage: s, keepDays: model.keepDays, narrow: narrow, progress: model.busy[s.sessionId],
                                onOpen: { onOpenSession(s.sessionId) },
                                onFree: { model.freeUp(s, force: !s.isOld) },
                                onDownload: { model.download(s) },
                                onCancel: { model.cancelDownload(s.sessionId) })
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.vertical, 8)
+            .pageColumn(innerPadding: 12)
         }
         .fills()
     }
@@ -137,6 +151,8 @@ struct StorageView: View {
 struct StorageRow: View {
     let storage: SessionStorage
     let keepDays: Int
+    /// With little width, what the files are goes, and the state of the sync stands beside the day.
+    var narrow = false
     let progress: Double?
     let onOpen: () -> Void
     let onFree: () -> Void
@@ -153,8 +169,9 @@ struct StorageRow: View {
                 HStack(spacing: 6) {
                     Text(s.startedAt.date.formatted(.dateTime.month(.abbreviated).day().year()))
                     Text("·")
-                    Text(s.ageDays == 0 ? "today" : "\(s.ageDays) days ago")
-                    if s.isOld { Chip(text: "Over \(keepDays) days", strong: false).fixedSize() }
+                    Text(SessionsStyle.daysAgo(s.startedAt))
+                    if narrow { syncBadge }
+                    if s.isOld, !narrow { Chip(text: "Over \(keepDays) days", strong: false).fixedSize() }
                 }
                 .lineLimit(1)
                 .font(.system(size: 11)).foregroundStyle(Palette.textSecondary)
@@ -162,8 +179,10 @@ struct StorageRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture(perform: onOpen)
-            kinds.frame(width: 200, alignment: .leading)
-            syncBadge.frame(width: 120, alignment: .leading)
+            if !narrow {
+                kinds.frame(width: 200, alignment: .leading)
+                syncBadge.frame(width: 120, alignment: .leading)
+            }
             VStack(alignment: .trailing, spacing: 1) {
                 Text(StorageModel.bytes(s.localBytes)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(Palette.text)
@@ -171,8 +190,8 @@ struct StorageRow: View {
                     Text("+ \(StorageModel.bytes(s.offloadedBytes)) in Drive").font(.system(size: 11)).foregroundStyle(SessionsStyle.others)
                 }
             }
-            .frame(width: 130, alignment: .trailing)
-            actions.frame(width: 150, alignment: .trailing)
+            .frame(width: narrow ? 112 : 130, alignment: .trailing)
+            actions.frame(width: narrow ? 104 : 150, alignment: .trailing)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Palette.surface : .clear))
@@ -206,6 +225,8 @@ struct StorageRow: View {
             case .queued?, .retrying?, .waitingForNetwork?, .waitingForSignIn?: return ("Waiting", "icloud.slash", Palette.textSecondary)
             case .waitingForKeychain?: return ("Needs Keychain access", "key.icloud", Palette.coralText)
             case .failed?: return ("Sync failed", "exclamationmark.icloud", Palette.coralText)
+            // No job in the list of the sync, but files that are in Drive: they were synced before.
+            case nil where s.offloadedBytes > 0: return ("In Drive", "checkmark.icloud", SessionsStyle.others)
             case nil: return ("Not synced", "internaldrive", Palette.textTertiary)
             }
         }()

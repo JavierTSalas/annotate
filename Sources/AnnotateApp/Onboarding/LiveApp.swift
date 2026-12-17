@@ -52,6 +52,12 @@ enum WindowLift {
         apply()
     }
 
+    /// Back to the normal level, and no longer lifted with the pen.
+    static func untrack(_ window: NSWindow) {
+        windows.remove(window)
+        if window.level != .normal { window.level = .normal }
+    }
+
     static func apply() {
         let level: NSWindow.Level = LiveApp.penOn ? Levels.bar : .normal
         for window in windows.allObjects where window.level != level { window.level = level }

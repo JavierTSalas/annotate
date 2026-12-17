@@ -78,6 +78,10 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var notifyTranscript: Bool = true
     public var notifyNewWords: Bool = true
     public var notifySyncFailure: Bool = true
+    /// Annotate heard the sound of this Mac once, so System Audio Recording is on. macOS has no
+    /// call that reads this permission, so the proof is kept over a restart. A recording whose
+    /// tap gives only silence sets it back to false.
+    public var systemAudioHeard: Bool = false
     public var onboardingCompleted: Bool = false
     /// The onboarding step to resume after the app restarts itself for a permission.
     public var onboardingStep: OnboardingStep?
@@ -136,6 +140,7 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         notifyTranscript = try c.decodeIfPresent(Bool.self, forKey: .notifyTranscript) ?? d.notifyTranscript
         notifyNewWords = try c.decodeIfPresent(Bool.self, forKey: .notifyNewWords) ?? d.notifyNewWords
         notifySyncFailure = try c.decodeIfPresent(Bool.self, forKey: .notifySyncFailure) ?? d.notifySyncFailure
+        systemAudioHeard = try c.decodeIfPresent(Bool.self, forKey: .systemAudioHeard) ?? d.systemAudioHeard
         onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? d.onboardingCompleted
         // An unknown step name from a newer version restarts onboarding at the first step.
         onboardingStep = (try? c.decodeIfPresent(OnboardingStep.self, forKey: .onboardingStep)) ?? nil

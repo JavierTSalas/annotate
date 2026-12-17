@@ -70,6 +70,8 @@ struct Sidebar: View {
             .padding(.horizontal, 8).padding(.bottom, 12)
         }
         .scrollIndicators(.never)
+        // A row that is scrolled into view keeps some air above the footer.
+        .safeAreaPadding(.bottom, 6)
     }
 
     private func row(_ scope: LibraryOrganizer.Scope, _ count: Int) -> some View {

@@ -123,6 +123,14 @@ final class PermissionCenter {
     private(set) var systemAudio: SystemAudioState = .unknown
     /// The level of the Mac's sound while a check runs, 0 to 1.
     private(set) var systemAudioLevel: Double = 0
+    /// When the check began to listen. Nil when it does not listen.
+    private(set) var systemAudioListeningSince: Date?
+
+    @ObservationIgnored private let store: SettingsStore
+    /// Opens the tap of a check. A test puts a fake here: no tap opens in a test.
+    @ObservationIgnored var startTap: (SystemAudioMeter, @escaping @Sendable (Float) -> Void) throws -> Void = { try $0.start(onLevel: $1) }
+    /// The clock of the check. A test sets the time.
+    @ObservationIgnored var now: () -> Date = { Date() }
 
     @ObservationIgnored private var registeredForScreenRecording = false
     /// The helper of a restart, and what it starts. See `relaunch`.
@@ -137,7 +145,18 @@ final class PermissionCenter {
     @ObservationIgnored private var titlesVisibleAtStart = false
     @ObservationIgnored private let log = Logger(subsystem: "com.annotate.app", category: "permissions")
 
-    init() { refresh() }
+    init(store: SettingsStore = .shared) {
+        self.store = store
+        // macOS does not tell if System Audio Recording is on. A sound that Annotate heard is
+        // the proof, and the settings keep it: a new start does not ask the person again.
+        if store.settings.systemAudioHeard { systemAudio = .heard }
+        refresh()
+        // `annotate settings set system_audio_heard false` makes the app check again.
+        store.observe { [weak self] old, new in
+            guard old.systemAudioHeard != new.systemAudioHeard else { return }
+            MainActor.assumeIsolated { self?.savedProofChanged(new.systemAudioHeard) }
+        }
+    }
 
     func status(_ kind: PermissionKind) -> PermissionStatus {
         switch kind {
@@ -148,7 +167,7 @@ final class PermissionCenter {
     }
 
     var facts: OnboardingFacts {
-        let settings = SettingsStore.shared.settings
+        let settings = store.settings
         return OnboardingFacts(screenRecordingGranted: screenRecording == .granted,
                                microphoneGranted: microphone == .granted,
                                driveConnected: settings.syncMode != .off,
@@ -263,29 +282,58 @@ final class PermissionCenter {
         meter?.stop()
         meter = nil
         systemAudioLevel = 0
+        systemAudioListeningSince = nil
         if systemAudio == .listening { systemAudio = .unknown }
     }
 
     var isCheckingSystemAudio: Bool { meter != nil }
 
     /// Sets the state without a tap. For renders and tests only.
-    func showSystemAudio(_ state: SystemAudioState, level: Double = 0) {
+    func showSystemAudio(_ state: SystemAudioState, level: Double = 0, listeningSince: Date? = nil) {
         systemAudio = state
         systemAudioLevel = level
+        systemAudioListeningSince = state == .listening ? listeningSince : nil
     }
 
-    private func openSystemAudioTap() -> Bool {
+    /// How long the check has listened without a sound, in seconds. 0 when it does not listen.
+    func systemAudioSilence(at date: Date) -> TimeInterval {
+        guard systemAudio == .listening, let since = systemAudioListeningSince else { return 0 }
+        return max(0, date.timeIntervalSince(since))
+    }
+
+    /// A recording got only silence from its tap while other apps played, or its tap did not
+    /// start. The permission is likely off now, so the saved proof goes: Settings and
+    /// onboarding show the check again.
+    func systemAudioWasLost() {
+        if systemAudio == .heard { systemAudio = .unknown }
+        store.update { $0.systemAudioHeard = false }
+    }
+
+    /// The settings file changed the saved proof, not this object.
+    private func savedProofChanged(_ heard: Bool) {
+        if heard, systemAudio == .unknown { systemAudio = .heard }
+        if !heard, systemAudio == .heard { systemAudio = .unknown }
+    }
+
+    @discardableResult
+    func openSystemAudioTap() -> Bool {
         let newMeter = SystemAudioMeter()
         do {
-            try newMeter.start { level in
-                Task { @MainActor in PermissionCenter.shared.systemAudioLevelChanged(Double(level)) }
+            try startTap(newMeter) { [weak self] level in
+                Task { @MainActor in self?.systemAudioLevelChanged(Double(level)) }
             }
             meter = newMeter
-            if systemAudio != .heard { systemAudio = .listening }
+            if systemAudio != .heard {
+                systemAudio = .listening
+                // A tap that opens again keeps the first time: the silence counts from the first one.
+                if systemAudioListeningSince == nil { systemAudioListeningSince = now() }
+            }
             return true
         } catch {
             meter = nil
             systemAudio = .failed
+            systemAudioListeningSince = nil
+            store.update { $0.systemAudioHeard = false }
             log.error("System audio check failed: \(String(describing: error), privacy: .public)")
             return false
         }
@@ -301,12 +349,19 @@ final class PermissionCenter {
 
     private func systemAudioLevelChanged(_ level: Double) {
         guard meter != nil else { return }
+        noteSystemAudio(level: level)
+    }
+
+    /// A level from the tap. The first sound is the proof of access. It is saved once.
+    func noteSystemAudio(level: Double) {
         systemAudioLevel = systemAudioLevel * 0.6 + Self.displayLevel(level) * 0.4
         let next = systemAudio.after(level: level)
-        if next != systemAudio {
-            systemAudio = next
-            log.info("System audio: \(next.label, privacy: .public)")
-        }
+        guard next != systemAudio else { return }
+        systemAudio = next
+        log.info("System audio: \(next.label, privacy: .public)")
+        guard next == .heard else { return }
+        systemAudioListeningSince = nil
+        store.update { $0.systemAudioHeard = true }
     }
 
     /// A peak of 0 to 1 as a bar height: -50 dB to 0 dB maps to 0 to 1.

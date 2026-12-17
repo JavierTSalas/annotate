@@ -1,5 +1,6 @@
 import AnnotateCore
 import AppKit
+import AVKit
 import SwiftUI
 import XCTest
 @testable import AnnotateApp
@@ -322,6 +323,33 @@ final class SessionsWindowTests: XCTestCase {
         try snap(state, "dictionary-agents")
     }
 
+    func testTheLineOfAWordSaysWhereItCameFrom() throws {
+        let now = try XCTUnwrap(UTCStamp("2026-12-17T05:00:00.000Z"))
+        var d = SmartDictionary()
+        _ = try d.add("kubectl", kind: .code, by: .person, now: now)
+        _ = try d.add("Rummage", kind: .product, by: .agent("Claude Code"), now: now)
+        for s in ["s1", "s2"] { _ = d.observe(.init(text: "OpenRouter", kind: .product, source: .screen, session: s), now: now) }
+        func line(_ word: String) throws -> String {
+            DictionaryRows.facts(try XCTUnwrap(d.terms.first { $0.text == word }), day: "Yesterday")
+        }
+        XCTAssertEqual(try line("kubectl"), "Added by you · Yesterday")
+        XCTAssertEqual(try line("Rummage"), "Yesterday", "the name line says which agent added it")
+        XCTAssertEqual(try line("OpenRouter"), "Seen in window titles 2 times · Yesterday")
+        XCTAssertEqual(DictionaryRows.origin(.screen, count: 1), "Seen in window titles")
+    }
+
+    /// The text for agents has the exact place of a drawing. The window says it in words.
+    func testTheWindowSaysWhereADrawingIsWithoutNumbers() async throws {
+        let state = await openState()
+        let review = try XCTUnwrap(state.review).review
+        let strokes = try XCTUnwrap(review.markers.first { !$0.moment.strokes.isEmpty }).moment.strokes
+        XCTAssertTrue(SessionMarkdown.describeInk(strokes).contains("%"), "agents keep the numbers")
+        let words = SessionsStyle.drawing(strokes)
+        XCTAssertTrue(words.contains("stroke") && words.contains(" in the "), words)
+        XCTAssertFalse(words.contains("%") || words.contains("(") || words.hasSuffix(" "), words)
+        XCTAssertEqual(SessionsStyle.drawing([]), "No drawing")
+    }
+
     /// The sidebar is longer than a small window. The row of the page that shows is in view,
     /// also when the search or a key opened the page.
     func testTheSidebarKeepsTheSelectedRowInView() async throws {
@@ -529,6 +557,56 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(state.review?.entry.id, q4.id)
         state.closeSession()
         XCTAssertEqual(state.page, .calendar, "Back returns to the calendar")
+    }
+
+    func testTheCalendarOpensAtTheWorkDay() async throws {
+        let hour = CalendarWeekView.openingHour
+        XCTAssertEqual(hour([], nil, 13), 7, "an empty week opens at 7")
+        XCTAssertEqual(hour([9, 14], nil, 13), 7)
+        XCTAssertEqual(hour([9, 5], nil, 13), 5, "an early meeting is in view")
+        XCTAssertEqual(hour([0, 14], nil, 13), 7, "a recording at midnight does not move the day")
+        XCTAssertEqual(hour([9], 17, 8), 11, "now, and the next hour, are in view in a low window")
+        XCTAssertEqual(hour([9], 2, 13), 2, "now is in view at night")
+        XCTAssertEqual(hour([9], 23, 13), 11)
+        XCTAssertEqual(hour([], nil, 0), 7, "a page with no size yet")
+
+        // The page itself: it was always at midnight.
+        let state = makeState(calendar: FakeCalendarAccess(connected: false))
+        await state.library.refresh()
+        state.show(.calendar)
+        for size in [CGSize(width: 1320, height: 820), CGSize(width: 820, height: 560)] {
+            let host = Self.host(SessionsRootView(state: state), size: size)
+            func scroll(_ view: NSView) -> NSScrollView? {
+                if let s = view as? NSScrollView, s.documentView?.frame.height == 52 * 24 { return s }
+                return view.subviews.lazy.compactMap(scroll).first
+            }
+            if Calendar.current.component(.hour, from: Date()) >= 7 {
+                XCTAssertGreaterThan(try XCTUnwrap(scroll(host)).documentVisibleRect.minY, 0, "the first frame is not at midnight, \(size)")
+            }
+            let clock = Calendar.current.dateComponents([.hour, .minute], from: Date())
+            let now = CGFloat(clock.hour! * 60 + clock.minute!) / 60 * 52
+            var seen = CGRect.zero
+            for _ in 0..<100 {
+                try await Task.sleep(for: .milliseconds(10))
+                host.layoutSubtreeIfNeeded()
+                seen = try XCTUnwrap(scroll(host), "the hours are in a scroll view").documentVisibleRect
+                if seen.minY > 0 { break }
+            }
+            XCTAssertTrue(seen.minY <= now && now <= seen.maxY, "now (\(now)) is in view: \(seen)")
+            if clock.hour! >= 7 { XCTAssertGreaterThanOrEqual(seen.minY, 7 * 52 - 10, "not at midnight, \(size)") }
+        }
+    }
+
+    func testDaysAgoCountsTheDaysOfTheCalendar() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        func day(_ d: Int, _ h: Int) throws -> Date { try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h))) }
+        func text(_ from: Date, _ now: Date) -> String { SessionsStyle.daysAgo(UTCStamp(date: from), now: now, calendar: calendar) }
+        XCTAssertEqual(text(try day(17, 9), try day(17, 22)), "today")
+        XCTAssertEqual(text(try day(16, 22), try day(17, 9)), "yesterday", "11 hours ago, but the day before")
+        XCTAssertEqual(text(try day(16, 1), try day(17, 23)), "yesterday")
+        XCTAssertEqual(text(try day(5, 23), try day(17, 1)), "12 days ago")
+        XCTAssertEqual(text(try day(18, 9), try day(17, 9)), "today", "a clock that is ahead")
     }
 
     func testCalendarWithoutConnectionShowsSessions() async throws {
@@ -764,6 +842,25 @@ final class SessionsWindowTests: XCTestCase {
         for _ in 0..<3 { await state.open(first.entry); host.layoutSubtreeIfNeeded(); state.closeSession(); host.layoutSubtreeIfNeeded() }
     }
 
+    /// In a small window the recording was 15 pt high: the title, the controls and the speaker rows took the rest.
+    func testTheRecordingStaysLargeInASmallWindow() async throws {
+        let state = await openState()
+        XCTAssertNotNil(state.review?.player)
+        func player(_ view: NSView) -> NSView? { view is AVPlayerView ? view : view.subviews.lazy.compactMap(player).first }
+        for (name, size, least) in [("smallest", CGSize(width: 820, height: 560), CGFloat(130)),
+                                    ("narrow", CGSize(width: 840, height: 820), 250),
+                                    ("low", CGSize(width: 1320, height: 560), 300),
+                                    ("large", CGSize(width: 1320, height: 820), 400)] {
+            let host = Self.host(SessionsRootView(state: state), size: size)
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+            let height = try XCTUnwrap(player(host), name).frame.height
+            print("Recording height \(name) \(Int(size.width)) x \(Int(size.height)): \(Int(height)) pt")
+            XCTAssertGreaterThanOrEqual(height, least, "\(name): \(size)")
+            try snap(state, "recording-\(name)", size: size)
+        }
+    }
+
     func testAnotherListOpensAtItsTop() async throws {
         let (state, _, _) = try await bigLibrary()
         let library = state.library
@@ -928,7 +1025,8 @@ final class SessionsWindowTests: XCTestCase {
         let one = try XCTUnwrap(state.library.visible.dropFirst(3).first?.entry.id)
         await state.open(id: one)
         for (w, h) in [(CGFloat(820), CGFloat(560)), (3008, 1692)] {
-            for (name, page) in [("session", SessionsState.Page?.none), ("library", .library), ("calendar", .calendar), ("settings", .settings(.recording))] {
+            for (name, page) in [("session", SessionsState.Page?.none), ("library", .library), ("calendar", .calendar), ("storage", .storage),
+                                 ("dictionary", .dictionary), ("settings", .settings(.recording))] {
                 if let page { state.closeSession(); state.show(page) }
                 try await Task.sleep(for: .milliseconds(100))
                 _ = try await size(w - 1, h, host, window)

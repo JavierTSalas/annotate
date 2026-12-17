@@ -20,6 +20,8 @@ final class OnboardingModel {
     @ObservationIgnored private var shownAt = Date()
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var finishing = false
+    /// The app quits. Its windows close then, and that is not a "not now" of the person.
+    @ObservationIgnored private var quitting = false
     @ObservationIgnored private var settingsObserver: (any NSObjectProtocol)?
 
     let store = SettingsStore.shared
@@ -69,15 +71,31 @@ final class OnboardingModel {
         Onboarding.onFinish?()
     }
 
-    /// The window closed. The saved step makes onboarding resume at the next start.
-    func windowClosed() {
+    /// The page is out of view: the main window closed, or onboarding ended. Its watchers stop
+    /// and the pen goes off. The step stays in the settings.
+    func pageHidden() {
         if watching { permissions.endWatching(); watching = false }
         stopObservingSystemSettings()
         permissions.stopSystemAudioCheck()
+        PermissionGuide.close()
         LiveApp.setPen(false)
-        // A closed window means "not now". Do not show it again at each start.
+    }
+
+    /// The main window shows the page again, at the step of before.
+    func pageShown() {
+        guard !finishing else { return }
+        updateWatching()
+        observeSystemSettings()
+        if step == .drive { refreshDrive() }
+    }
+
+    /// The person said "not now". Onboarding does not come back at the next start.
+    func windowClosed() {
+        pageHidden()
+        // A window that the person closed means "not now". Do not show it again at each start.
         // Settings > General > Onboarding shows it again.
-        guard !finishing, !restarting else { return }
+        // A quit of the app closes the window too. Then the step stays, and the next start resumes there.
+        guard !finishing, !restarting, !quitting else { return }
         store.update {
             $0.onboardingCompleted = true
             $0.onboardingStep = nil
@@ -180,6 +198,14 @@ final class OnboardingModel {
             try? await Task.sleep(for: .milliseconds(1_200))
             if self.step == .systemAudio { self.flow.update(self.permissions.facts) }
         }
+    }
+
+    /// The app quits while onboarding shows: an update, a restart of the Mac, or Quit in the menu.
+    /// Keeps the step for the next start. Before this, a quit counted as a closed window, and a
+    /// person who was in the middle of onboarding did not get it back.
+    func appWillQuit() {
+        quitting = true
+        persist()
     }
 
     /// The app restarts, for example to run from Applications. Keeps the step for the next start.

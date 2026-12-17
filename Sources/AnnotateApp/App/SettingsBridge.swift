@@ -28,6 +28,7 @@ extension AppModel {
         AppAppearance.apply(SettingsStore.shared.settings.appearance)
         AppHooks.openSettings = { SettingsWindow.show() }
         AppHooks.showOnboardingIfNeeded = { Onboarding.showIfNeeded() }
+        AppHooks.quitHandlers.append { Onboarding.appWillQuit() }
         AppHooks.openSessions = { SessionsWindow.show(root: $0) }
         // A recording that cannot start for a missing permission shows how to allow it.
         session.onRecordingRefused = { _ in

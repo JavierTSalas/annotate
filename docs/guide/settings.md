@@ -89,6 +89,7 @@ The app, the CLI and the tests read the same file. Keys use snake_case. A key th
 | `ai_provider` | none | The AI provider of smart search: `claude_code`, `codex`, `openrouter` or `openai_compatible`. None is a default. Keys live in the Keychain, never here. |
 | `ai_model` | `default` | The model of the provider, for example `haiku` or a model name of OpenRouter |
 | `ai_endpoint` | none | The base URL of an OpenAI-compatible endpoint, for example `http://localhost:11434/v1`. On localhost nothing leaves the Mac. |
+| `system_audio_heard` | `false` | Annotate heard the sound of this Mac, so System Audio Recording works. Annotate sets it; `false` makes it check again. |
 | `onboarding_completed` | `false` | Set to `false` to see onboarding at the next start |
 | `onboarding_step` | none | The onboarding step to resume after a restart |
 

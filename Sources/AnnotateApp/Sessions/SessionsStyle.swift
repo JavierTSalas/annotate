@@ -39,6 +39,18 @@ enum SessionsStyle {
                                              : .dateTime.day().month(.wide).year())
     }
 
+    /// `today`, `yesterday` or `12 days ago`, by the days of the calendar and not by 24 hours.
+    static func daysAgo(_ stamp: UTCStamp, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: stamp.date), to: calendar.startOfDay(for: now)).day ?? 0
+        return days <= 0 ? "today" : days == 1 ? "yesterday" : "\(days) days ago"
+    }
+
+    /// Where the drawing of a moment is, for a person: `3 strokes in the top right`.
+    /// The text for agents has the exact place too.
+    static func drawing(_ strokes: [Stroke]) -> String {
+        strokes.isEmpty ? "No drawing" : String(SessionMarkdown.describeInk(strokes).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)
+    }
+
     static func time(_ stamp: UTCStamp) -> String {
         stamp.date.formatted(date: .omitted, time: .shortened)
     }
@@ -96,7 +108,8 @@ struct PeopleStack: View {
     var size: CGFloat = 22
 
     var body: some View {
-        HStack(spacing: -size * 0.3) {
+        // The next circle covers the edge only, never the second initial.
+        HStack(spacing: -size * 0.16) {
             ForEach(Array(people.prefix(limit).enumerated()), id: \.offset) { _, p in
                 PersonAvatar(person: p, size: size)
             }
@@ -104,7 +117,7 @@ struct PeopleStack: View {
                 Text("+\(people.count - limit)")
                     .font(.system(size: size * 0.4, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
-                    .padding(.leading, size * 0.45)
+                    .padding(.leading, size * 0.32)
             }
         }
     }

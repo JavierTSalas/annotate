@@ -11,8 +11,7 @@ struct LibraryPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HeaderRow(line: false) {
-                WindowButtonsSpace()
+            HeaderRow(line: false, inColumn: true) {
                 SegmentedSwitch(options: [(false, "Everything", nil, nil), (true, "Meetings", "video", model.meetingCount)],
                                 selection: Binding(get: { model.meetingsOnly }, set: { model.meetingsOnly = $0 }))
                     .guideTarget(.meetings, state)
@@ -36,6 +35,12 @@ struct LibraryPage: View {
 
     private var detail: String {
         let n = model.visible.count
+        if model.meetingsOnly, model.corrected == nil {
+            // The same number as on the switch, and what it is made of.
+            let all = model.meetingCount, next = model.comingUp.count
+            return (["\(all) meeting\(all == 1 ? "" : "s")"] + (n < all ? ["\(n) recorded"] : [])
+                    + (next > 0 ? ["\(next) coming up"] : [])).joined(separator: " · ")
+        }
         let base = "\(n) session\(n == 1 ? "" : "s")"
         if let c = model.corrected { return base + " for “\(c)”" }
         return base
@@ -63,9 +68,8 @@ struct LibraryPage: View {
                     }
                     if !model.short.isEmpty { ShortClips(state: state) }
                 }
-                .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 40)
-                .frame(maxWidth: 980)
-                .frame(maxWidth: .infinity)
+                .padding(.top, 8).padding(.bottom, 40)
+                .pageColumn(innerPadding: 12)
             }
             // A new list is a new scroll view, at its top. Kept in place, a list that was scrolled
             // far down lays out every row on the way.
@@ -282,10 +286,18 @@ struct SessionRow: View {
         return e.subtitle.map { AnyView(Text($0).font(.system(size: 13)).foregroundStyle(Palette.textSecondary).lineLimit(1).help($0)) }
     }
 
+    /// In a narrow row the name of the call service goes, so that no fact is cut in the middle.
     private var facts: some View {
+        ViewThatFits(in: .horizontal) {
+            factLine(provider: true)
+            factLine(provider: false)
+        }
+    }
+
+    private func factLine(provider: Bool) -> some View {
         HStack(spacing: 6) {
             Text(SessionsStyle.time(e.startedAt))
-            if let p = e.meetingProvider { Text("·"); Text(p) }
+            if provider, let p = e.meetingProvider { Text("·"); Text(p) }
             if e.moments > 0 { Text("·"); Text("\(e.moments) moment\(e.moments == 1 ? "" : "s")") }
             if e.openItems > 0 { Text("·"); Text("\(e.openItems) to-do\(e.openItems == 1 ? "" : "s")").foregroundStyle(Palette.coralText) }
             if e.recordingElsewhere == true { Text("·"); Image(systemName: "icloud"); Text("In Drive") }
@@ -309,7 +321,6 @@ struct SessionRow: View {
                 Text(SessionFacts.names(e.people, limit: 1)).font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary).lineLimit(1)
                 PeopleStack(people: e.people, limit: 3, size: 24)
             }
-            .frame(maxWidth: 220, alignment: .trailing)
             .help(e.people.map(\.shortLabel).joined(separator: ", "))
         }
     }
@@ -411,6 +422,9 @@ struct InviteCard: View {
                 Text(item.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
                 Text("\(item.start.date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())) – \(item.end.date.formatted(date: .omitted, time: .shortened))")
                     .font(.system(size: 13)).foregroundStyle(Palette.textSecondary)
+                if !item.isRecorded, item.end.date <= Date() {
+                    Text("Not recorded").font(.system(size: 12)).foregroundStyle(Palette.textTertiary)
+                }
             }
             if !item.people.isEmpty { VStack(alignment: .leading, spacing: 9) { PeopleRows(people: item.people) } }
             HStack(spacing: 8) {
