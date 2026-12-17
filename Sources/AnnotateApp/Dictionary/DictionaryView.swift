@@ -247,59 +247,81 @@ private struct TermRow: View {
     @State private var draft = ""
     @FocusState private var editFocused: Bool
 
+    // In parts: the compiler took 1.9 seconds for this row as one expression.
     var body: some View {
+        content
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(ground))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+            .contextMenu { menu }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityLabel(accessibilityText)
+            .accessibilityAction(named: Text(primaryName)) { primary() }
+            .accessibilityAction(named: Text(secondaryName)) { secondary() }
+    }
+
+    private var ground: Color { selected ? Palette.selection : hover ? Palette.hover : Color.clear }
+    private var primaryName: String { tab == .ignored ? "Restore" : tab == .new ? "Accept" : "Edit" }
+    private var secondaryName: String { tab == .ignored ? "Remove" : "Ignore" }
+
+    private func secondary() {
+        if tab == .ignored { model.remove([term.id]) } else { model.ignore([term.id]) }
+    }
+
+    private var content: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    if editing {
-                        TextField("Word", text: $draft).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
-                            .focused($editFocused)
-                            .onSubmit { model.rename(term.id, to: draft); editing = false }
-                            .onExitCommand { editing = false }
-                    } else {
-                        Text(term.text).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                            .textSelection(.enabled)
-                    }
-                    Chip(text: DictionaryRows.kindTitle(term.kind), strong: false)
-                    if term.pinned {
-                        Image(systemName: "pin.fill").font(.system(size: 10.5)).foregroundStyle(Palette.coralText)
-                            .accessibilityLabel("Pinned")
-                    }
-                    if let by = term.addedBy, by != DictionaryActor.personName {
-                        Text("added by \(by)").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
-                    }
-                }
-                HStack(spacing: 6) {
-                    if !term.soundsLike.isEmpty {
-                        Text("heard as " + term.soundsLike.prefix(4).map { "“\($0)”" }.joined(separator: ", "))
-                            .foregroundStyle(Palette.textSecondary)
-                    }
-                    let sources = DictionaryRows.sources(term)
-                    if !sources.isEmpty { Text("from " + sources).foregroundStyle(Palette.textTertiary) }
-                    if term.uses > 0 { Text("· used \(term.uses)").foregroundStyle(Palette.textTertiary) }
-                    Text("· " + SessionsStyle.day(term.lastSeen)).foregroundStyle(Palette.textTertiary)
-                }
-                .font(.system(size: 12)).lineLimit(1)
+                nameLine
+                detailLine.font(.system(size: 12)).lineLimit(1)
             }
             Spacer(minLength: 8)
-            if let session = term.evidence.last?.session ?? term.sources.flatMap(\.sessions).last {
+            if let session = lastSession {
                 IconButton(symbol: "arrow.up.right.square", help: "Open the session where it was seen") { onOpenSession(session) }
                     .opacity(hover || selected ? 1 : 0)
             }
             actions
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(selected ? Palette.selection : hover ? Palette.hover : .clear))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .contextMenu { menu }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityLabel(accessibilityText)
-        .accessibilityAction(named: tab == .ignored ? "Restore" : tab == .new ? "Accept" : "Edit") { primary() }
-        .accessibilityAction(named: tab == .ignored ? "Remove" : "Ignore") {
-            if tab == .ignored { model.remove([term.id]) } else { model.ignore([term.id]) }
+    }
+
+    private var lastSession: String? { term.evidence.last?.session ?? term.sources.flatMap(\.sessions).last }
+
+    private var nameLine: some View {
+        HStack(spacing: 8) {
+            if editing {
+                TextField("Word", text: $draft).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                    .focused($editFocused)
+                    .onSubmit { model.rename(term.id, to: draft); editing = false }
+                    .onExitCommand { editing = false }
+            } else {
+                Text(term.text).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                    .textSelection(.enabled)
+            }
+            Chip(text: DictionaryRows.kindTitle(term.kind), strong: false)
+            if term.pinned {
+                Image(systemName: "pin.fill").font(.system(size: 10.5)).foregroundStyle(Palette.coralText)
+                    .accessibilityLabel("Pinned")
+            }
+            if let by = term.addedBy, by != DictionaryActor.personName {
+                Text("added by \(by)").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
+            }
+        }
+    }
+
+    private var heardLine: String {
+        let forms: [String] = term.soundsLike.prefix(4).map { (form: String) -> String in "“\(form)”" }
+        return "heard as " + forms.joined(separator: ", ")
+    }
+
+    private var detailLine: some View {
+        let sources: String = DictionaryRows.sources(term)
+        let day: String = SessionsStyle.day(term.lastSeen)
+        return HStack(spacing: 6) {
+            if !term.soundsLike.isEmpty { Text(heardLine).foregroundStyle(Palette.textSecondary) }
+            if !sources.isEmpty { Text("from \(sources)").foregroundStyle(Palette.textTertiary) }
+            if term.uses > 0 { Text("· used \(term.uses)").foregroundStyle(Palette.textTertiary) }
+            Text("· \(day)").foregroundStyle(Palette.textTertiary)
         }
     }
 
