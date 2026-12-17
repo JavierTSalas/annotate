@@ -1,0 +1,153 @@
+{
+  "$description": "Annotate design tokens v1. Source: identity board, 17 Dec 2026.",
+  "color": {
+    "signal.coral": {
+      "value": "#FF5B45",
+      "use": "Ink, brand, record dot, focus"
+    },
+    "coral.hover": {
+      "value": "#FF7A66",
+      "use": "Hover, text links"
+    },
+    "coral.press": {
+      "value": "#E2412D",
+      "use": "Pressed state"
+    },
+    "ink.halo": {
+      "value": "#0D0D0F",
+      "alpha": 0.55,
+      "width_pt": 2,
+      "use": "Edge around ink, so it reads on light content"
+    },
+    "edge.glow": {
+      "value": "#FF5B45",
+      "width_pt": 2,
+      "blur_pt": 22,
+      "alpha": 0.45,
+      "use": "Screen edge while the pen is live"
+    },
+    "ground": {
+      "value": "#0A0A0C"
+    },
+    "surface": {
+      "value": "#141417"
+    },
+    "raised": {
+      "value": "#1F1F23",
+      "alpha": 0.86,
+      "backdrop_blur_pt": 20,
+      "use": "Floating bar, wheel"
+    },
+    "hairline": {
+      "value": "#FFFFFF",
+      "alpha": 0.08
+    },
+    "text": {
+      "value": "#F5F5F7"
+    },
+    "text.secondary": {
+      "value": "#A1A1A8"
+    },
+    "text.tertiary": {
+      "value": "#8A8A93"
+    },
+    "text.onCoral": {
+      "value": "#0A0A0C",
+      "use": "Never white on coral (3.1:1)"
+    }
+  },
+  "contrast_on_ground": {
+    "signal.coral": 6.3,
+    "text.secondary": 7.4,
+    "text.tertiary": 5.4
+  },
+  "type": {
+    "family": "SF Pro (system)",
+    "mono": {
+      "size": 13,
+      "weight": 400
+    },
+    "web_fallback": "Inter, JetBrains Mono",
+    "display": {
+      "size": 48,
+      "weight": 700,
+      "tracking": -0.035
+    },
+    "title": {
+      "size": 22,
+      "weight": 600,
+      "tracking": -0.015
+    },
+    "body": {
+      "size": 15,
+      "weight": 400,
+      "line_height": 1.5
+    },
+    "label": {
+      "size": 12,
+      "weight": 600,
+      "tracking": 0.14,
+      "case": "upper"
+    }
+  },
+  "motion": {
+    "ack_ms": 50,
+    "press": {
+      "ms": 80,
+      "scale": 0.96
+    },
+    "bar_slide_ms": 150,
+    "wheel": {
+      "open_ms": 120,
+      "hold_ms": 180,
+      "scale_from": 0.9
+    },
+    "glow_ms": 200,
+    "ink_fade_ms": 1000,
+    "ink_expiry_s": 60,
+    "burst_gap_s": 2.5,
+    "ease_out": [
+      0.2,
+      0.9,
+      0.25,
+      1
+    ],
+    "reduce_motion": {
+      "slides": "crossfade",
+      "crossfade_ms": 100,
+      "ink_fade": "kept"
+    }
+  },
+  "shape": {
+    "bar": {
+      "height_pt": 56,
+      "radius_pt": 16,
+      "padding_pt": 6,
+      "target_pt": 44,
+      "corner_inset_pt": 12
+    },
+    "tucked_tab_pt": 44,
+    "wheel": {
+      "diameter_pt": 280,
+      "center_radius_pt": 44,
+      "segments": [
+        "Pencil",
+        "Redo",
+        "Clear all",
+        "Eraser",
+        "Undo"
+      ],
+      "segment_order": "clockwise from top"
+    },
+    "icon": {
+      "canvas_px": 1024,
+      "body_px": 824,
+      "body_inset_px": 100,
+      "radius_px": 185
+    },
+    "menubar_glyph_pt": {
+      "height": 18,
+      "width": 20
+    }
+  }
+}

@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Annotate Main</title><style>
+body{margin:0;background:#0A0A0C}
+a{color:#FF7A66}a:hover{color:#FF5B45}
+@keyframes drawInk{0%{stroke-dashoffset:150;opacity:1}30%{stroke-dashoffset:0;opacity:1}70%{stroke-dashoffset:0;opacity:1}88%{stroke-dashoffset:0;opacity:0}100%{stroke-dashoffset:0;opacity:0}}
+.ink-demo{animation:drawInk 4.2s cubic-bezier(.3,.6,.2,1) infinite}
+@media (prefers-reduced-motion: reduce){.ink-demo{animation:none}}
+</style></head><body>
+<div style="width:1440px;height:1760px;box-sizing:border-box;padding:72px;background:#0A0A0C;color:#F5F5F7;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display',Inter,system-ui,sans-serif;display:flex;flex-direction:column;gap:80px">
+
+<header style="display:flex;justify-content:space-between;align-items:center">
+<div style="display:flex;align-items:center;gap:10px">
+<svg width="30" height="30" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="hg" gradientUnits="userSpaceOnUse" x1="54" y1="0" x2="84" y2="0"><stop offset="0" stop-color="#FF5B45"/><stop offset="1" stop-color="#FF5B45" stop-opacity="0.06"/></linearGradient></defs><path d="M20 76 C31 60 41 42 48.5 28.5 C50.6 24.8 53.4 24.8 55.5 28.5 C62.5 42 70.5 58 81 72" fill="none" stroke="url(#hg)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<span style="font-size:20px;font-weight:600;letter-spacing:-0.02em">Annotate</span>
+</div>
+<span style="font-size:13px;color:#8A8A93;letter-spacing:0.02em">Identity board · v1 · 17 Dec 2026</span>
+</header>
+
+<section style="display:flex;gap:72px;align-items:center">
+<div style="width:300px;height:300px;flex-shrink:0;border-radius:68px;background:linear-gradient(180deg,#25252A 0%,#0C0C0E 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,0.14),inset 0 0 0 1px rgba(255,255,255,0.05),0 40px 80px rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center">
+<svg width="210" height="210" viewBox="0 0 100 100" role="img" aria-label="Annotate app icon: a coral caret drawn as one stroke with a fading tail" style="filter:drop-shadow(0 0 14px rgba(255,91,69,0.35))"><defs><linearGradient id="ig" gradientUnits="userSpaceOnUse" x1="54" y1="0" x2="84" y2="0"><stop offset="0" stop-color="#FF5B45"/><stop offset="1" stop-color="#FF5B45" stop-opacity="0.06"/></linearGradient></defs><path d="M20 76 C31 60 41 42 48.5 28.5 C50.6 24.8 53.4 24.8 55.5 28.5 C62.5 42 70.5 58 81 72" fill="none" stroke="url(#ig)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</div>
+<div style="display:flex;flex-direction:column;gap:28px;flex:1;min-width:0">
+<span style="font-size:12px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:#FF7A66">The mark</span>
+<h1 style="margin:0;font-size:92px;line-height:0.98;font-weight:700;letter-spacing:-0.04em">Mark the moment.</h1>
+<p style="margin:0;font-size:20px;line-height:1.5;color:#A1A1A8;max-width:700px">Annotate draws on your screen, records the meeting, and saves every mark as a timestamped moment. The brand is one gesture: a single coral stroke on near-black.</p>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;padding-top:8px">
+<div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:16px"><div style="font-size:15px;font-weight:600">A caret</div><div style="font-size:14px;line-height:1.5;color:#A1A1A8;margin-top:6px">The proofreader’s sign for “insert here”.</div></div>
+<div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:16px"><div style="font-size:15px;font-weight:600">An A with no crossbar</div><div style="font-size:14px;line-height:1.5;color:#A1A1A8;margin-top:6px">The name, in one letter.</div></div>
+<div style="border-top:1px solid rgba(255,255,255,0.1);padding-top:16px"><div style="font-size:15px;font-weight:600">One stroke, fading tail</div><div style="font-size:14px;line-height:1.5;color:#A1A1A8;margin-top:6px">The ink fades, as the product’s ink does.</div></div>
+</div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;justify-content:space-between;align-items:baseline">
+<h2 style="margin:0;font-size:30px;font-weight:600;letter-spacing:-0.02em">Color</h2>
+<span style="font-size:14px;color:#A1A1A8">One signal color. The ink color is the brand color.</span>
+</div>
+<div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px">
+<div style="background:#141417;border-radius:16px;overflow:hidden;grid-column:span 2"><div style="height:120px;background:#FF5B45"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">signal.coral</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#FF5B45</div><div style="font-size:13px;color:#8A8A93;margin-top:6px">Ink, brand, record dot, focus</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:120px;background:#FF7A66"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">coral.hover</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#FF7A66</div><div style="font-size:13px;color:#8A8A93;margin-top:6px">Hover, text links</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:120px;background:#E2412D"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">coral.press</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#E2412D</div><div style="font-size:13px;color:#8A8A93;margin-top:6px">Pressed state</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:120px;background:#F2F2F4;display:flex;align-items:center;justify-content:center"><svg width="120" height="60" viewBox="0 0 120 60" aria-hidden="true"><path d="M10 44 C30 14 52 12 64 30 S96 50 110 18" fill="none" stroke="rgba(13,13,15,0.55)" stroke-width="9" stroke-linecap="round"/><path d="M10 44 C30 14 52 12 64 30 S96 50 110 18" fill="none" stroke="#FF5B45" stroke-width="5" stroke-linecap="round"/></svg></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">ink.halo</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#0D0D0F · 55%</div><div style="font-size:13px;color:#8A8A93;margin-top:6px">2 px edge, ink on light screens</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:120px;background:rgba(255,91,69,0.14);display:flex;align-items:center;justify-content:center"><div style="width:84px;height:84px;border-radius:12px;box-shadow:inset 0 0 0 2px #FF5B45,0 0 22px rgba(255,91,69,0.55)"></div></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">edge.glow</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">coral · 2 px + 22 px blur</div><div style="font-size:13px;color:#8A8A93;margin-top:6px">Screen edge while pen is live</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:96px;background:#0A0A0C;box-shadow:inset 0 0 0 1px rgba(255,255,255,0.08)"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">ground</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#0A0A0C</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:96px;background:#141417;box-shadow:inset 0 0 0 1px rgba(255,255,255,0.08)"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">surface</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#141417</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:96px;background:#1F1F23"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">raised (bar, wheel)</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#1F1F23 · 86% + blur</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:96px;background:#F5F5F7"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">text</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#F5F5F7</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:96px;background:#A1A1A8"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">text.secondary</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#A1A1A8</div></div></div>
+<div style="background:#141417;border-radius:16px;overflow:hidden"><div style="height:96px;background:#8A8A93"></div><div style="padding:14px 16px"><div style="font-size:14px;font-weight:600">text.tertiary</div><div style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:12px;color:#A1A1A8;margin-top:4px">#8A8A93</div></div></div>
+</div>
+<p style="margin:0;font-size:14px;line-height:1.6;color:#A1A1A8">Contrast on ground: coral 6.3:1, secondary 7.4:1, tertiary 5.4:1. Text on a coral button is ground color, never white (white is 3.1:1). Recording uses coral, not system red: two near reds would compete. The dot and timer set it apart.</p>
+</section>
+
+<section style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:56px">
+<div style="display:flex;flex-direction:column;gap:22px">
+<h2 style="margin:0;font-size:30px;font-weight:600;letter-spacing:-0.02em">Type</h2>
+<div style="display:flex;flex-direction:column;gap:18px;background:#141417;border-radius:20px;padding:28px">
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px"><span style="font-size:48px;font-weight:700;letter-spacing:-0.035em;line-height:1">Mark the moment.</span><span style="font-size:12px;color:#8A8A93;white-space:nowrap">Display 48 / 700</span></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px"><span style="font-size:22px;font-weight:600;letter-spacing:-0.015em">Grant Screen Recording</span><span style="font-size:12px;color:#8A8A93;white-space:nowrap">Title 22 / 600</span></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px"><span style="font-size:15px;line-height:1.5;color:#C9C9CF">Annotate records only while the dot is on.</span><span style="font-size:12px;color:#8A8A93;white-space:nowrap">Body 15 / 400</span></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px"><span style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:13px;color:#FF7A66">2026-12-17T04-52-13.480Z.png</span><span style="font-size:12px;color:#8A8A93;white-space:nowrap">Mono 13, SF Mono</span></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline;gap:16px"><span style="font-size:12px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:#A1A1A8">Step 3 of 6</span><span style="font-size:12px;color:#8A8A93;white-space:nowrap">Label 12 / 600, +14%</span></div>
+</div>
+<p style="margin:0;font-size:14px;line-height:1.6;color:#A1A1A8">System font only: SF Pro in the app, SF Mono for times and file names. Inter stands in on web pages. Voice: short sentences, active verbs. “Pen on.” “Moment saved.” “Recording, 12:34.”</p>
+</div>
+<div style="display:flex;flex-direction:column;gap:22px">
+<div style="display:flex;justify-content:space-between;align-items:center">
+<h2 style="margin:0;font-size:30px;font-weight:600;letter-spacing:-0.02em">Motion</h2>
+<svg width="72" height="44" viewBox="0 0 100 60" role="img" aria-label="Demo: the caret draws in one stroke, then fades like ink"><path class="ink-demo" d="M20 54 C31 38 41 20 48.5 6.5 C50.6 2.8 53.4 2.8 55.5 6.5 C62.5 20 70.5 36 81 50" fill="none" stroke="#FF5B45" stroke-width="8" stroke-linecap="round" stroke-dasharray="150" stroke-dashoffset="0"/></svg>
+</div>
+<div style="display:flex;flex-direction:column;background:#141417;border-radius:20px;padding:8px 28px">
+<div style="display:grid;grid-template-columns:150px 150px minmax(0,1fr);gap:16px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:14px"><span style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:13px">motion.ack</span><span style="color:#FF7A66">≤ 50 ms</span><span style="color:#A1A1A8">Any press shows a response</span></div>
+<div style="display:grid;grid-template-columns:150px 150px minmax(0,1fr);gap:16px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:14px"><span style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:13px">motion.press</span><span style="color:#FF7A66">80 ms · 0.96</span><span style="color:#A1A1A8">Button scale on press</span></div>
+<div style="display:grid;grid-template-columns:150px 150px minmax(0,1fr);gap:16px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:14px"><span style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:13px">motion.bar</span><span style="color:#FF7A66">150 ms</span><span style="color:#A1A1A8">Bar slides out of the bottom-left corner</span></div>
+<div style="display:grid;grid-template-columns:150px 150px minmax(0,1fr);gap:16px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:14px"><span style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:13px">motion.wheel</span><span style="color:#FF7A66">120 ms · 0.9→1</span><span style="color:#A1A1A8">Wheel opens after a 180 ms hold</span></div>
+<div style="display:grid;grid-template-columns:150px 150px minmax(0,1fr);gap:16px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:14px"><span style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:13px">motion.glow</span><span style="color:#FF7A66">200 ms</span><span style="color:#A1A1A8">Screen-edge glow in and out</span></div>
+<div style="display:grid;grid-template-columns:150px 150px minmax(0,1fr);gap:16px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:14px"><span style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:13px">motion.inkFade</span><span style="color:#FF7A66">1000 ms</span><span style="color:#A1A1A8">All ink fades together at expiry</span></div>
+<div style="display:grid;grid-template-columns:150px 150px minmax(0,1fr);gap:16px;padding:14px 0;font-size:14px"><span style="font-family:'JetBrains Mono','SF Mono',ui-monospace,monospace;font-size:13px">ease.out</span><span style="color:#FF7A66">.2, .9, .25, 1</span><span style="color:#A1A1A8">Default curve. No bounce.</span></div>
+</div>
+<p style="margin:0;font-size:14px;line-height:1.6;color:#A1A1A8">Short and physical. With Reduce Motion, slides become 100 ms crossfades. The ink fade stays, because it tells you the ink is gone.</p>
+</div>
+</section>
+</div>
+</body></html>

@@ -31,6 +31,7 @@ The layers do not import each other. They meet in `Sources/AnnotateCore/Seams.sw
 | `SessionStore.recordingStarted` / `recordingStopped` | AnnotateCore | Capture: registers the recording and gets the file to write |
 | `AudioTranscribing.transcribe` | Speech | App and CLI: then `SessionStore.attachTranscript` |
 | `AnnotateSettings` | AnnotateCore | Every layer reads it. Onboarding and Settings write it. |
+| `AudioTrack.standard` | AnnotateCore | Capture writes three audio tracks: mix, system, microphone. Transcript reads system and microphone by `source`. The review page plays the mix. |
 | `SessionSyncing.sync` | Drive | App and CLI |
 
 ## A. Ink and interaction
@@ -68,7 +69,8 @@ The layers do not import each other. They meet in `Sources/AnnotateCore/Seams.sw
 
 - `ScreenRecorder`: one ScreenCaptureKit stream for one display. It excludes a given list of window ids.
 - Video: HEVC, 30 fps, long edge capped at 2560 px.
-- Audio: track 1 is system audio, track 2 is the microphone. Resample each buffer to 48 kHz. Exclude the audio of Annotate itself.
+- Audio: three tracks, as in `AudioTrack.standard`. Track 1 is the mix of both sides for playback, track 2 is system audio, track 3 is the microphone. Resample each buffer to 48 kHz. Exclude the audio of Annotate itself.
+- The finished file must seek well in a `<video>` element in Safari and Chrome from a `file://` page. If a fragmented file does not, rewrite it after stop.
 - Writer: `AVAssetWriter`, fragmented MP4. Do not use `SCRecordingOutput` (reported corruption with the microphone).
 - Clock: convert the host time of the first video frame to milliseconds, and pass it to `SessionStore.recordingStarted(atMonotonicMs:)`.
 - `FrameProviding`: return the latest stream frame as PNG. Use a one-shot capture when no recording runs.
@@ -76,7 +78,7 @@ The layers do not import each other. They meet in `Sources/AnnotateCore/Seams.sw
 - Synthetic frame and audio source behind a protocol, for CI.
 - CLI: `annotate capture record --seconds N --out DIR`, `annotate capture screenshot`, `annotate doctor` (permissions, displays, audio devices).
 
-**Done when:** `annotate capture record` writes a session that passes `annotate sessions verify`, the file has two audio tracks, and a killed recording plays.
+**Done when:** `annotate capture record` writes a session that passes `annotate sessions verify`, the file has three audio tracks, a killed recording plays, and the file seeks in a browser.
 
 ## C. Drive sync
 
@@ -93,6 +95,8 @@ The layers do not import each other. They meet in `Sources/AnnotateCore/Seams.sw
 - Order: `SESSION.md` and JSON first, screenshots second, the recording last. Upload the transcript when it is ready.
 - A sync queue that survives quit, sleep and network loss. Its state machine is in AnnotateCore with tests.
 - Drive-folder mode: find `~/Library/CloudStorage/GoogleDrive-*/My Drive` and copy the finished session there.
+- Sharing: the person shares the `Annotate` folder in Drive with a teammate. Create that folder once and reuse it by its stored id. In Drive-folder mode, let the person choose the folder, so that it can be a shared one.
+- Upload every file of the session folder, `review.html` and `review-data.js` included. A teammate opens them from the synced folder.
 - Tests against a mock HTTP server through `URLProtocol`.
 - CLI: `annotate sync login`, `logout`, `status`, `now SESSION`.
 - `Examples/` has a session folder for upload tests.
@@ -131,7 +135,7 @@ Core rules, session format, CLI root, CI. Merges the workstreams. Later: wiring 
 **Scope:**
 
 - Extract each audio track of a recording. Transcribe it with SpeechAnalyzer: offline preset, audio time ranges on.
-- Microphone track is speaker `me`. System track is speaker `others`.
+- Microphone track is speaker `me`. System track is speaker `others`. Find each track by `source` in `audio_tracks`. Do not transcribe the mix.
 - Segment time = recording `started_at` plus the position in the audio.
 - Merge with `TranscriptMerger.merge`. Save with `SessionStore.attachTranscript`.
 - Implement `AudioTranscribing` from `Seams.swift`.
@@ -203,3 +207,31 @@ Core rules, session format, CLI root, CI. Merges the workstreams. Later: wiring 
 - Portable code only: it must build and pass tests on Linux.
 
 **Done when:** an agent with only `annotate mcp` can answer "what was circled at 04:52, and what was said?" from the example session.
+
+## K. Meeting review
+
+**Owns:** `Viewer/`, `Sources/AnnotateCore/Review/`, `Sources/annotate/ReviewCommands.swift`, `Tests/AnnotateCoreTests/ReviewTests.swift`, `docs/review.md`.
+
+The person likes how Gong shows a meeting, and wants it local: no server on the internet and no account. A teammate gets the session folder through a shared Google Drive folder and opens it on their own Mac.
+
+**Scope:**
+
+- `review.html` in each session folder. It is one self-contained file: inline CSS and JavaScript, no CDN, no network request. It opens by double-click (`file://`) in Safari and Chrome, with no install.
+- `review-data.js` next to it. It holds the manifest and the transcript as one JavaScript assignment, because a `file://` page cannot fetch JSON. `session.json` stays the source of truth.
+- The page, in the style of a Gong call page:
+  - Video player with speed control and keyboard control (space, arrows, J K L).
+  - Timeline under the video: one lane for each speaker (`me`, `others`) with the talk segments, and a marker for each moment. Hover shows the screenshot. Click seeks.
+  - Transcript panel: follows the playback, click a line to seek, search.
+  - Moments panel: a card for each moment with the screenshot, the time, the place of the ink and the words around it. Click seeks. A button copies the moment as Markdown for an agent.
+  - Header: title, date, length, talk share of each speaker.
+  - Links: `review.html#t=194.3` and `review.html#moment=<id>` open at that point.
+  - It works with no recording (moments only) and with no transcript.
+- A generator in AnnotateCore writes both files. `annotate sessions render SESSION` runs it. The foundation thread then calls it when a session finishes and when a transcript arrives.
+- `annotate review [SESSION] [--port N]`: a server on `127.0.0.1` only. With no session it shows a library: every session under the sessions folder, newest first, with search across transcripts. The sessions folder can be the shared Drive folder.
+- Use the brand tokens in `Brand/tokens/annotate-tokens.json` and the guide in `docs/brand/README.md`.
+- The page plays audio track 1, the mix.
+- Tests: generator tests on Linux, and browser tests of the page with the Chromium that is installed in the thread's container (Playwright), against `Examples/`.
+
+**Not in scope:** comments, sharing links, user accounts, editing, any upload.
+
+**Done when:** a teammate with only the synced folder can double-click `review.html`, watch the meeting, jump to each moment, and read who said what.

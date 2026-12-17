@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Annotate app icon</title><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#25252A"/><stop offset="1" stop-color="#0C0C0E"/></linearGradient>
+<linearGradient id="hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.16"/><stop offset="0.12" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+<linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="60" y1="0" x2="96" y2="0"><stop offset="0" stop-color="#FF5B45"/><stop offset="1" stop-color="#FF5B45" stop-opacity="0.45"/></linearGradient></defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+<rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#hi)" stroke-width="2"/>
+<rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.05"/>
+<g transform="translate(224 224) scale(5.76)"><path d="M20 76 C31 60 41 42 48.5 28.5 C50.6 24.8 53.4 24.8 55.5 28.5 C62.5 42 70.5 58 81 72" fill="none" stroke="url(#ink)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/></g>
+</svg>
