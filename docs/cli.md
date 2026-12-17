@@ -15,6 +15,8 @@ The text below follows the `--help` output of each command. Run `annotate help <
 | [`capture screenshot`](#capture-screenshot) | In review (PR 2) | macOS |
 | [`capture inspect`](#capture-inspect) | In review (PR 2) | macOS |
 | [`doctor`](#doctor) | In review (PR 2) | macOS |
+| [`dictionary`](#dictionary) | Available | macOS, Linux |
+| [`demo`](#demo) | Available | macOS, Linux |
 | [Planned commands](#planned-commands) | Planned | |
 
 Common rules:
@@ -183,6 +185,52 @@ annotate capture inspect <file> [--audio-tracks <n>] [--min-seconds <s>] [--deco
 
 ```text
 annotate doctor [--json]
+```
+
+## dictionary
+
+The names and technical words that Annotate knows. The file is `dictionary.json` in the support folder (`ANNOTATE_SUPPORT_DIR` selects another folder, `--file` another file). These commands act as the person. An agent works through `annotate mcp`, with limits. See [agents.md](agents.md#the-dictionary).
+
+```text
+annotate dictionary [list] [--state suggested|active|ignored] [--kind <kind>] [--search <text>] [--json]
+annotate dictionary add <text> [--kind <kind>] [--sounds-like <words>]... [--pin]
+annotate dictionary update <text> [--rename <text>] [--kind <kind>] [--add-sounds-like <words>]...
+                           [--remove-sounds-like <words>]... [--state <state>] [--pin|--no-pin]
+annotate dictionary ignore <text>
+annotate dictionary remove <text>
+annotate dictionary changes          # what agents changed
+annotate dictionary undo <change>    # for example C3
+annotate dictionary vocabulary       # the terms that the recognizer gets
+annotate dictionary learn <session>  # learn from the people, the screens and the agent work of a session
+annotate dictionary fix <session> --from <wrong words> --to <right words> [--line <n>|--at <time>]
+```
+
+Run `annotate help dictionary <subcommand>` for each option.
+
+## demo
+
+The agent demo: a made-up meeting of 80 seconds, "The Great Snack Budget Review", to try an agent on. See [agents.md](agents.md#try-it-on-the-demo).
+
+```text
+annotate demo add [--root <folder>] [--json]   # write the demo session
+annotate demo prompt [--expected]              # the text for your agent, or what a good answer looks like
+annotate demo [status] [--root <folder>] [--json]   # the 5 checks
+annotate demo reset [--root <folder>]          # the first state again
+annotate demo remove [--root <folder>]
+```
+
+```console
+$ annotate demo add
+/Users/you/Movies/Annotate/2026-12-17T18-12-40Z the-great-snack-budget-review
+Next: annotate demo prompt
+$ annotate demo status
+2026-12-17T18-12-40Z the-great-snack-budget-review
+✓ Read the meeting
+✓ Looked at the screens
+✓ Caught the misheard word
+✓ Wrote a summary
+○ Read the sticky note
+4 of 5. Give your agent the prompt: annotate demo prompt
 ```
 
 ## Planned commands

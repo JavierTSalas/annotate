@@ -69,6 +69,21 @@ on localhost stays.
 5. A session can be kept on this Mac for good ("Keep this session on this Mac"). No job sends it.
 6. Tests never send a real session to a provider.
 
+### The AI pass of the dictionary
+
+Built: `AnnotateCore/AI/DictionaryAIJob.swift` (tool `submit_dictionary_terms`), on the one AI path.
+- It gives the model the numbered transcript, the people, the window titles and the text read from the
+  screens, and the terms that Annotate knows.
+- The model cannot invent a term. Each term must be in the screen text or the people. Each heard form must
+  be in the transcript line that the model names. A term that Annotate knows is refused. Errors go back
+  to the model (2 repair turns), then a typed failure. Nothing half-valid is stored.
+- A find is only **suggested** (`SmartDictionary.suggest`), with its heard forms. A suggestion changes no
+  transcript. The person accepts it or ignores it. An active term never gets a heard form from this pass.
+- The rules of a session are in `StructuredOutput.run(session:startedAt:…)`: a session marked "Keep Away
+  from AI Services" goes to no provider that leaves the Mac (`AIFailure.kept`), and a yes for new sessions
+  only does not cover an older session. The demo is never sent.
+- A log line holds the place of a validation error, never its words.
+
 ### A local agent runs only in a controlled context
 
 The person's words: "if they have a local agent isolate it in our new controlled context".
@@ -120,6 +135,13 @@ endpoint) are not agents: they get one request and have no access to the Mac.
   progress bar; the app never downloads without a click). Check each model's licence before shipping it.
 - **Apple**: stays the default until a model is downloaded. Feed dictionary terms through the
   contextual-strings support of the Speech framework where the API allows it.
+- **The download is optional, and onboarding offers it.** The person's words: "make dl optional an
+  onboarding". One onboarding step: what it is (better transcripts, on this Mac), the facts (632 MB, one
+  time, from huggingface.co/FluidInference, stored in Annotate's support folder, no audio leaves the Mac),
+  "Download" and "Not now". "Not now" is a full choice: onboarding goes on, and nothing asks again.
+  Nothing downloads without that click: not at first start, not at the first recording, not in a test.
+  The download shows progress and bytes, can be cancelled and started again, and does not block the
+  next steps. Settings has the same control: state, Download, Remove model.
 - Compare both on the person's real sessions (read only): word error on 3 sessions against a hand check of
   20 dictionary terms, speed, memory. Put the numbers in the report; recommend a default.
 - Re-transcribe: "Transcribe again with <engine>" on a session; the old transcript is kept as a version.

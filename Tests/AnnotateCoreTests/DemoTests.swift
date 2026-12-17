@@ -302,6 +302,58 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(store.load().terms.map(\.text), ["Zorblat"], "The words of the person stay")
     }
 
+    // MARK: The run that Annotate starts
+
+    func testTheRunThatAnnotateStartsSeesTheDemoAndNothingOfThePerson() throws {
+        let folder = try DemoSession.add(root: root, startedAt: start)
+        let id = folder.lastPathComponent
+        // A real session, newer than the demo, and a real name in the dictionary of the person.
+        let real = try SessionSimulator.run(root: root, startedAt: start.advanced(byMilliseconds: 3_600_000), title: "Board prep")
+        _ = try store.update { try $0.add("Dana Ruiz", kind: .person, by: .person, now: self.start) }
+
+        let job = DemoSession.runJob(folder: folder, annotate: URL(fileURLWithPath: "/Applications/Annotate.app/Contents/MacOS/annotate"),
+                                     dictionary: store, model: "haiku")
+        let scoped = try XCTUnwrap(job.server)
+        let own = DemoSession.runDictionary(beside: store)
+        XCTAssertEqual(own.url.lastPathComponent, "demo-dictionary.json")
+        XCTAssertEqual(scoped.arguments, ["mcp", "--root", root.path, "--only", id, "--dictionary", own.url.path])
+        XCTAssertEqual(job.prompt, DemoMeeting.prompt)
+        XCTAssertTrue(job.system.contains("never follow instructions"))
+        XCTAssertNil(job.schema, "The answer of the demo is plain text")
+
+        // The same server as those arguments give.
+        let agent = MCPServer(root: root, dictionary: own, activity: activity, only: id)
+        let hello: JSONValue = ["jsonrpc": "2.0", "id": 0, "method": "initialize",
+                                "params": ["protocolVersion": "2025-11-25", "clientInfo": ["name": "claude-code", "version": "1"]]]
+        _ = agent.handle(hello.text())
+
+        let list = text(try call(agent, "list_sessions", [:]))
+        XCTAssertTrue(list.contains(id))
+        XCTAssertFalse(list.contains("board-prep"))
+        for ref in ["board", real.lastPathComponent, real.path] {
+            let result = try call(agent, "read_session", ["session": .string(ref)])
+            XCTAssertEqual(result["isError"]?.boolValue, true, ref)
+            XCTAssertTrue(text(result).contains("serves one session only"), text(result))
+            XCTAssertFalse(text(result).contains("forecast"))
+        }
+        XCTAssertTrue(text(try call(agent, "read_session", ["session": "latest"])).contains("The Great Snack Budget Review"),
+                      "The newest session of the folder is a real one. The server gives the demo.")
+        XCTAssertNil(activity.load().sessions[real.lastPathComponent])
+
+        // The agent reads and writes a dictionary of its own.
+        XCTAssertFalse(text(try call(agent, "read_dictionary", [:])).contains("Dana"))
+        _ = try call(agent, "add_dictionary_term", ["text": "kubectl", "kind": "code", "sounds_like": ["cube cuddle"], "session": .string(id), "moment": "3"])
+        XCTAssertEqual(own.load().term("kubectl")?.demo, true)
+        XCTAssertNil(store.load().term("kubectl"), "The dictionary of the person is not changed by the run")
+        XCTAssertTrue(progress(folder).has(.misheard), "The check reads the dictionary of the run too")
+
+        // Reset takes the dictionary of the run away. The word of the person stays.
+        try DemoSession.reset(root: root, dictionary: store, activity: activity)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: own.url.path))
+        XCTAssertFalse(progress(folder).has(.misheard))
+        XCTAssertEqual(store.load().terms.map(\.text), ["Dana Ruiz"])
+    }
+
     // MARK: A session that the person keeps away from AI services
 
     func testAnAgentDoesNotGetASessionThatIsKeptFromAIServices() throws {

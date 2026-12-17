@@ -244,17 +244,24 @@ struct MCPCommand: ParsableCommand {
         cannot delete or pin a term, change a term that the person typed, or bring back a term \
         that the person ignored. `annotate dictionary changes` lists what agents changed. \
         --read-only leaves out the work tools and the dictionary tools that write. \
+        --only serves one session and no other: the demo run of the app uses it. \
         Add it to an MCP client as the command `annotate mcp`.
         """)
     @Option(help: "Long edge of screenshots in pixels.") var maxEdge = 1568
     @Flag(help: "Offer only the read tools.") var readOnly = false
     @Flag(help: "Serve no dictionary: agents do not read it, and their work does not teach it.") var noDictionary = false
+    @Option(help: "Serve this dictionary file and not the one in the support folder.") var dictionary: String?
+    @Option(help: "Serve one session only: its folder name. The client cannot list or open another session.") var only: String?
     @OptionGroup var root: AgentRootOption
 
     func run() throws {
+        if let only, !FileManager.default.fileExists(atPath: root.url.appendingPathComponent(only).appendingPathComponent("session.json").path) {
+            throw AgentCLIError("No session \(only) in \(root.url.path). --only takes the folder name of a session.")
+        }
+        let store = dictionary.map { DictionaryStore(url: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) } ?? DictionaryStore()
         MCPServer(root: root.url, scaler: agentImageScaler(), maxImageEdge: maxEdge,
                   readOnly: readOnly, frames: agentFrameExtractor(),
-                  dictionary: noDictionary ? nil : DictionaryStore(), activity: AgentActivityLog()).run()
+                  dictionary: noDictionary ? nil : store, activity: AgentActivityLog(), only: only).run()
     }
 }
 

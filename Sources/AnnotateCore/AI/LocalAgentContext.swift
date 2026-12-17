@@ -109,24 +109,35 @@ public struct AgentContext: Sendable, Equatable {
     }
 }
 
-/// The one tool of the demo: an Annotate server that sees one sessions folder and no other.
+/// The one tool of the demo: an Annotate server that sees one session and no other.
 public struct ScopedServer: Sendable, Equatable {
     /// The name of the server in the agent. Its tools are `mcp__<name>__…` in Claude Code.
     public var name: String
     /// The `annotate` executable, for example the one in the app bundle.
     public var command: URL
-    /// The only sessions folder that the agent can see, for example the demo folder.
+    /// The sessions folder that holds the session.
     public var root: URL
+    /// The folder name of the one session that the agent can see. The demo sits beside
+    /// the real sessions, so without this the agent could list and read them.
+    public var only: String?
+    /// The dictionary file that the agent reads and writes. The demo run gets a file of
+    /// its own: the dictionary of the person holds the names of real people.
+    public var dictionary: URL?
     public var readOnly: Bool
 
-    public init(name: String = "annotate", command: URL, root: URL, readOnly: Bool = false) {
+    public init(name: String = "annotate", command: URL, root: URL, only: String? = nil, dictionary: URL? = nil, readOnly: Bool = false) {
         self.name = name
         self.command = command
         self.root = root
+        self.only = only
+        self.dictionary = dictionary
         self.readOnly = readOnly
     }
 
-    public var arguments: [String] { ["mcp", "--root", root.path] + (readOnly ? ["--read-only"] : []) }
+    public var arguments: [String] {
+        ["mcp", "--root", root.path] + (only.map { ["--only", $0] } ?? []) + (dictionary.map { ["--dictionary", $0.path] } ?? [])
+            + (readOnly ? ["--read-only"] : [])
+    }
 }
 
 /// What a local agent is asked to do in one run.
