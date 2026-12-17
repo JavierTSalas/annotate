@@ -8,8 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var quitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let model = AppModel()
+        let model = AppModel(settings: SettingsStore.shared.settings)
         self.model = model
+        model.connectSettings()
         model.start()
         startControlSocket(model)
         for handler in AppHooks.launchHandlers { handler(model) }
