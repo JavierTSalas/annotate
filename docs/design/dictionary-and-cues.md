@@ -29,12 +29,22 @@ public protocol AIProvider: Sendable {
 - Detection finds what is installed (the Mac app does not get the shell PATH; reuse the lookup of
   `SessionInsights`). No provider is preferred in code: the first run lists what was found and the person
   picks. Settings > AI shows each provider with its state, a model field and a "Test" button.
-- **Reliable structured output**, as Prospector does it (read that repo first; it is on the person's Mac
-  under ~/Projects, do not copy code that has a different licence): a JSON Schema for every call; native
-  schema mode where the provider has it; else instruct + extract the first JSON value; validate against the
-  schema; on failure one repair turn with the validation errors; then a typed error. Every call has a
-  timeout, a token cap and a log line (provider, model, ms, tokens, outcome). No free text is ever parsed
-  with regexes.
+- **Reliable structured output**, the way the Prospector repo does it (`src/agent/schema.ts`,
+  `src/agent/providers/openrouter.ts`, `retry.ts`). The pattern, to write again in Swift (copy no code):
+  1. The answer is never free text. Each job has one terminal tool, for example `submit_dictionary_terms`,
+     whose parameters are a JSON Schema with `additionalProperties: false` on every object and every field
+     in `required` (nullable types for optional values), so the provider's strict mode accepts it.
+  2. The call forces that tool (`tool_choice` on HTTP providers, with OpenRouter's
+     `provider.require_parameters: true`, and one automatic fallback without the forced choice when an
+     upstream model answers 400). CLI providers use their schema option (`claude -p --json-schema`,
+     `codex exec --output-schema`) and get the same schema.
+  3. Validate in three layers: JSON syntax, the strict schema (unknown keys are errors), then domain rules
+     (a term appears in the evidence given, a line number exists, confidence is 0 to 1).
+  4. On a validation error, send the errors back as the tool result and let the model submit again:
+     2 repair turns at most, then a typed error. Nothing half-valid is stored.
+  5. Transient errors (429, 5xx, network) retry with backoff and jitter inside a time budget and are marked
+     `retryable`; the job goes back to the queue instead of failing the session.
+  Every call has a timeout, an output-token cap and a log line (provider, model, ms, tokens, outcome).
 - Session insights (title, summary, topics, chapters) and the dictionary jobs below all use this path.
   `session_insights_model` becomes `ai_provider` + `ai_model` (migrate old values: haiku/sonnet → claude_code).
 - Privacy line in the UI for each provider: what leaves the Mac (transcript text, window titles; never audio
@@ -43,11 +53,12 @@ public protocol AIProvider: Sendable {
 ## 2. Speech engines
 
 `SpeechRecognizing` already is the seam. Add an engine setting `speech_engine`: `apple` | `parakeet`.
-- **Parakeet (FluidAudio)**: Swift package `FluidInference/FluidAudio`, Parakeet TDT v3 on Core ML, on device.
-  Check the current README for the API, the licence of code and models, model size, and its
-  custom-vocabulary / keyword-boosting support, and use that for the dictionary terms. The model downloads
-  once from Hugging Face (a new network host: say so in `docs/privacy.md` and in the UI, with size and a
-  progress bar; never download without a click).
+- **Parakeet (FluidAudio)**: Swift package `FluidInference/FluidAudio` (Apache 2.0, pin the current
+  release, ASR-only traits so TTS and diarization stay out of the binary), on device on the Neural Engine.
+  Its README recommends `parakeet-ultra-coreml` over the default `parakeet-tdt-0.6b-v3-coreml`; measure
+  both. Use its CTC custom-vocabulary boosting for the dictionary terms. The model downloads once from
+  Hugging Face (a new network host: say so in `docs/privacy.md` and in the UI, with the size and a
+  progress bar; the app never downloads without a click). Check each model's licence before shipping it.
 - **Apple**: stays the default until a model is downloaded. Feed dictionary terms through the
   contextual-strings support of the Speech framework where the API allows it.
 - Compare both on the person's real sessions (read only): word error on 3 sessions against a hand check of
