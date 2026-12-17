@@ -13,6 +13,14 @@ struct SearchableStep: View {
     @State private var found: Set<AIProviderID> = []
     @State private var looked = false
 
+    /// `choice` and `found` are for the snapshots: a test shows a pick without a click.
+    init(model: OnboardingModel, choice: AIProviderID? = nil, found: Set<AIProviderID> = []) {
+        self.model = model
+        _choice = State(initialValue: choice)
+        _found = State(initialValue: found)
+        _looked = State(initialValue: !found.isEmpty)
+    }
+
     var body: some View {
         StepLayout(title: model.step.title, text: SearchableCopy.text, note: note, model: model) {
             SearchablePicture(choice: $choice, found: found, looked: looked)
@@ -20,7 +28,7 @@ struct SearchableStep: View {
             SearchableButtons(model: model, choice: choice, ready: ready)
         }
         .task {
-            choice = model.store.settings.sessionInsightsModel == .provider ? model.store.settings.aiProvider : nil
+            if choice == nil, model.store.settings.sessionInsightsModel == .provider { choice = model.store.settings.aiProvider }
             let agents: [LocalAgent] = await Task.detached(priority: .utility) { AIProviders.installedAgents() }.value
             found = Set(agents.map { $0 == .claudeCode ? AIProviderID.claudeCode : AIProviderID.codex })
             looked = true
