@@ -435,8 +435,8 @@ public final class MCPServer: Sendable {
     }
 
     /// Notes that the client read or wrote the session, for the app ("Claude Code is reading…").
-    private func note(_ s: AgentSession, _ tool: String, wrote: Bool = false, image: String? = nil) {
-        activity?.note(session: s.manifest.id, tool: tool, client: client.get(), wrote: wrote, image: image)
+    private func note(_ s: AgentSession, _ tool: String, wrote: Bool = false, image: String? = nil, hint: String? = nil) {
+        activity?.note(session: s.manifest.id, tool: tool, client: client.get(), wrote: wrote, image: image, hint: hint)
     }
 
     /// The dictionary terms of some lines, as one line of text and as JSON. Nil when there are none.
@@ -511,7 +511,7 @@ public final class MCPServer: Sendable {
         o.from = m.startedAt
         o.to = m.endedAt
         let entry = try AgentExport.bundle(s, options: o).moments.first { $0.id == m.id }!
-        note(s, "read_moment")
+        note(s, "read_moment", hint: "\(entry.number)")
         var lines = ["Moment \(entry.number) of \(s.manifest.moments.count) in \(s.manifest.id)",
                      "Drawn \(entry.startedAt.rfc3339) to \(entry.endedAt.rfc3339) (\(entry.mode.rawValue) mode)"]
         if let v = entry.videoClock, let r = entry.recording { lines.append("Video: \(v) into \(r)") }
@@ -530,7 +530,7 @@ public final class MCPServer: Sendable {
         if args["include_image"]?.boolValue ?? true, let url = s.screenshotURL(m), let data = try? Data(contentsOf: url) {
             let png = scaler.scale(png: data, maxLongEdge: maxImageEdge) ?? data
             extra.append(["type": "image", "data": .string(png.base64EncodedString()), "mimeType": "image/png"])
-            note(s, "read_moment", image: m.id)
+            note(s, "read_moment", image: m.id, hint: "\(entry.number)")
         }
         return ok(lines.joined(separator: "\n"), structured: try JSONValue.encode(entry), extra: extra)
     }
