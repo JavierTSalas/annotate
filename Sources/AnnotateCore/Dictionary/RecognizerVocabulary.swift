@@ -38,7 +38,8 @@ public enum RecognizerVocabulary {
     ///
     /// - Parameters:
     ///   - isKnownWord: a lexicon of ordinary words. Nil keeps every part.
-    ///   - isCommonName: a list of common first names. Nil keeps every part.
+    ///   - isCommonName: a list of common first names. Nil keeps every part. Core has no such list:
+    ///     `ParakeetRecognizer` passes the one of macOS.
     public static func entries(_ terms: [DictionaryTerm], isKnownWord: ((String) -> Bool)? = nil,
                                isCommonName: ((String) -> Bool)? = nil) -> [VocabularyEntry] {
         var taken = Set<String>()
@@ -47,9 +48,16 @@ public enum RecognizerVocabulary {
             guard letters(text) >= minLetters, taken.insert(SmartDictionary.key(text)).inserted else { return }
             out.append(VocabularyEntry(text: text, weight: weight))
         }
-        for term in terms where term.kind != .person { add(term.text) }
-        for term in terms where term.kind == .person {
-            for part in term.text.split(whereSeparator: { $0.isWhitespace }).map(String.init) {
+        // A term of kind "other" with a common first name in it is a name too: `annotate dictionary add`
+        // saves "other" when no kind is given, and the Mac test of "Dana Ruiz" as "other" failed the same way.
+        func isName(_ t: DictionaryTerm) -> Bool {
+            if t.kind == .person { return true }
+            guard t.kind == .other, let isCommonName else { return false }
+            return words(t.text).contains { $0.first?.isUppercase == true && isCommonName($0) }
+        }
+        for term in terms where !isName(term) { add(term.text) }
+        for term in terms where isName(term) {
+            for part in words(term.text) {
                 let clean = part.trimmingCharacters(in: .punctuationCharacters)
                 guard clean.first?.isUppercase == true, isKnownWord?(clean) != true, isCommonName?(clean) != true else { continue }
                 add(clean)
@@ -57,6 +65,8 @@ public enum RecognizerVocabulary {
         }
         return out
     }
+
+    private static func words(_ s: String) -> [String] { s.split(whereSeparator: { $0.isWhitespace }).map(String.init) }
 
     private static func letters(_ s: String) -> Int { s.filter { !$0.isWhitespace }.count }
 }

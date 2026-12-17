@@ -32,6 +32,15 @@ final class RecognizerVocabularyTests: XCTestCase {
         XCTAssertEqual(out.map(\.text), ["Ramaswamy"], "Each surface lifts once; common names, words and short parts not at all")
     }
 
+    func testATermOfKindOtherWithACommonFirstNameIsAName() {
+        // `annotate dictionary add "Dana Ruiz"` saves kind other. On the Mac it lifted whole and made "Daener".
+        XCTAssertEqual(entries([term("Dana Ruiz", .other), term("Dana", .other), term("OpenRouter", .other),
+                                term("Dana Ruiz Ltd", .product)]).map(\.text),
+                       ["OpenRouter", "Dana Ruiz Ltd", "Ruiz"])
+        XCTAssertEqual(RecognizerVocabulary.entries([term("Dana Ruiz", .other)]).map(\.text), ["Dana Ruiz"],
+                       "With no list of names, a term of kind other lifts as it is")
+    }
+
     func testHeardFormsNeverLift() {
         var t = term("Dana Ruiz", .person)
         t.soundsLike = ["ainer", "ruas"]
