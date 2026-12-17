@@ -73,6 +73,36 @@ final class SegmentBuilderTests: XCTestCase {
         XCTAssertEqual(Double(lines[0].endedAt.milliseconds(since: recordingStart)), 3_020, accuracy: 20)
     }
 
+    /// The Mac case: the first word's range starts where the result before
+    /// ended, at 12.96 s, and holds the tail of the sentence before it.
+    /// The word itself starts at 17.1 s.
+    func testFirstWordRangeWithTheTailOfTheSentenceBefore() {
+        var envelope = [Float](repeating: 0.001, count: 1_000)   // 20 s
+        for i in 648..<700 { envelope[i] = 0.2 }   // 12.96 to 14.0 s: the tail before
+        for i in 855..<900 { envelope[i] = 0.25 }  // 17.1 to 18.0 s: this line
+        let phrase = RecognizedPhrase(text: "Third sentence.", start: 12.96, end: 18.06, tokens: words([
+            ("Third", 12.96, 17.5), (" sentence.", 17.5, 18.0),
+        ]))
+        let lines = SegmentBuilder().segments(from: [phrase], speaker: .others, recordingStartedAt: recordingStart,
+                                              envelope: envelope)
+        XCTAssertEqual(Double(lines[0].offsetMs), 17_080, accuracy: 30)
+        XCTAssertEqual(Double(lines[0].endedAt.milliseconds(since: recordingStart)), 18_000, accuracy: 30)
+    }
+
+    func testAPauseInsideTheLineDoesNotMoveTheStart() {
+        // Sound 1.0 to 2.0 s, a 0.5 s pause, sound 2.5 to 4.0 s. The first
+        // word ends at 1.4 s, so the pause after it is not an onset.
+        var envelope = [Float](repeating: 0, count: 250)
+        for i in 50..<100 { envelope[i] = 0.2 }
+        for i in 125..<200 { envelope[i] = 0.2 }
+        let phrase = RecognizedPhrase(text: "One two three.", start: 1.0, end: 4.0, tokens: words([
+            ("One", 1.0, 1.4), (" two", 1.4, 2.0), (" three.", 2.5, 4.0),
+        ]))
+        let lines = SegmentBuilder().segments(from: [phrase], speaker: .me, recordingStartedAt: recordingStart,
+                                              envelope: envelope)
+        XCTAssertEqual(lines[0].offsetMs, 1_000)
+    }
+
     func testEnvelopeNeverMakesALineLongerOrMovesASilentLine() {
         let loud = [Float](repeating: 0.3, count: 100)
         let phrase = RecognizedPhrase(text: "All sound.", start: 0.5, end: 1.0)
