@@ -7,6 +7,9 @@ import QuartzCore
 /// Layers, bottom to top: backdrop (whiteboard or playground), halos, ink,
 /// live stroke, edge glow. The halos sit under all ink, so that a halo never
 /// covers a stroke. No SwiftUI is in the stroke path.
+///
+/// The view is not flipped, so its layers have the origin at the bottom left
+/// on screen and offscreen alike. Paths are built with `yUp`.
 @MainActor
 final class InkCanvasView: NSView {
     let displayID: CGDirectDisplayID
@@ -76,7 +79,6 @@ final class InkCanvasView: NSView {
         shape.lineJoin = .round
     }
 
-    override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -142,7 +144,7 @@ final class InkCanvasView: NSView {
             if let cached = pathCache[stroke.id] {
                 path = cached
             } else {
-                path = InkPath.make(stroke.points, in: size)
+                path = InkPath.make(stroke.points, in: size, yUp: true)
                 pathCache[stroke.id] = path
             }
             (erasing.contains(stroke.id) ? dimmed : kept).addPath(path)
@@ -155,7 +157,7 @@ final class InkCanvasView: NSView {
         dimmedHalo.path = erasing.isEmpty ? nil : dimmed
         dimmedInk.path = erasing.isEmpty ? nil : dimmed
         if controller.isDrawing, controller.tool == .pencil, !controller.live.isEmpty {
-            let live = InkPath.make(controller.live, in: size)
+            let live = InkPath.make(controller.live, in: size, yUp: true)
             liveHalo.path = live
             liveInk.path = live
         } else {
@@ -237,7 +239,8 @@ final class InkCanvasView: NSView {
     private func normalized(_ event: NSEvent) -> InkPoint {
         let p = convert(event.locationInWindow, from: nil)
         let w = max(bounds.width, 1), h = max(bounds.height, 1)
-        return InkPoint(x: min(max(p.x / w, 0), 1), y: min(max(p.y / h, 0), 1))
+        // Window points have the origin at the bottom left. Samples use the top left.
+        return InkPoint(x: min(max(p.x / w, 0), 1), y: min(max(1 - p.y / h, 0), 1))
     }
 
     override func mouseDown(with event: NSEvent) {
