@@ -60,11 +60,15 @@ jobs:
           echo "ANNOTATE_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           echo "ANNOTATE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
+      # /bin/bash is bash 3.2 on macOS: the shell people run the scripts with.
       - name: Build app
-        run: scripts/release/build-app.sh
+        run: /bin/bash scripts/release/build-app.sh
 
       - name: Verify app
-        run: scripts/release/verify.sh
+        run: /bin/bash scripts/release/verify.sh
+
+      - name: Local debug build path
+        run: /bin/bash scripts/release/build-app.sh --debug --native --out "$RUNNER_TEMP/debug"
 
       - name: Notarize
         if: env.HAS_DEVELOPER_ID == 'true' && env.HAS_NOTARY == 'true'
