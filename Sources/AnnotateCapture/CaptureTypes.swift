@@ -55,8 +55,10 @@ public struct RecordingSettings: Sendable, Equatable {
     public var systemAudio: Bool = true
     /// Record the microphone (track 3, and in the mix on track 1).
     public var microphone: Bool = true
-    /// Record the meeting app alone on track 4.
-    public var meetingAudio: Bool = true
+    /// Record the meeting app alone on track 4. Off by default: track 2
+    /// already holds the meeting, and track 4 only helps when other apps
+    /// play sound during a call.
+    public var meetingAudio: Bool = false
     /// Bundle id prefixes of meeting apps. Helper processes match too,
     /// for example `com.google.Chrome.helper`.
     public var meetingApps: [String] = RecordingSettings.defaultMeetingApps

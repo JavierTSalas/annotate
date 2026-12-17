@@ -174,7 +174,10 @@ final class MixerTests: XCTestCase {
         try mixer.add(constant(0.9, channels: 1, frames: 100, atSample: 0), from: .microphone)
         let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: XCTUnwrap(mixer.drain())))
         let value = pcm.floatChannelData![0][50]
-        XCTAssertEqual(value, 1)
+        XCTAssertLessThan(value, 1, "never full scale")
+        XCTAssertGreaterThan(value, 0.95)
+        XCTAssertEqual(SoftLimiter.apply(0.5), 0.5, "quiet samples pass unchanged")
+        XCTAssertEqual(SoftLimiter.apply(-3), -SoftLimiter.apply(3))
     }
 }
 
@@ -208,8 +211,10 @@ final class RecorderTests: XCTestCase {
         return (recorder, box)
     }
 
-    func testRecordingPassesVerifyWithTwoAudioTracks() async throws {
-        let (recorder, box) = try makeRecorder()
+    func testRecordingWithTheMeetingTrackPassesVerify() async throws {
+        var settings = RecordingSettings()
+        settings.meetingAudio = true
+        let (recorder, box) = try makeRecorder(settings)
         try await recorder.start()
         try await Task.sleep(for: .seconds(2))
         let result = try await recorder.stop()
@@ -251,9 +256,9 @@ final class RecorderTests: XCTestCase {
         try await recorder.start()
         try await Task.sleep(for: .seconds(1))
         let result = try await recorder.stop()
-        XCTAssertEqual(result.audio.map(\.silenceFilled), [false, false, true, false])
+        XCTAssertEqual(result.audio.map(\.silenceFilled), [false, false, true])
         let media = try await MediaInspector.inspect(result.file)
-        XCTAssertEqual(media.audioTracks.count, 4)
+        XCTAssertEqual(media.audioTracks.count, 3, "three tracks by default")
     }
 
     func testRetinaDisplayIsCappedTo2560() async throws {
@@ -286,10 +291,12 @@ final class RecorderTests: XCTestCase {
         let media = try await MediaInspector.inspect(snapshot)
         print("killed copy: \(media)")
         XCTAssertTrue(media.playable)
-        XCTAssertEqual(media.audioTracks.count, 4)
+        XCTAssertEqual(media.audioTracks.count, 3)
         XCTAssertGreaterThan(try XCTUnwrap(media.videoTracks.first?.durationSeconds), 1.5)
+        // The CI runner draws 10 to 30 synthetic frames per second, so the
+        // count varies. The check is that the cut file decodes.
         let frames = try await MediaInspector.decodeVideo(snapshot)
-        XCTAssertGreaterThan(frames, 30)
+        XCTAssertGreaterThan(frames, 10)
     }
 
     func testExtractEachAudioTrack() async throws {
@@ -301,8 +308,8 @@ final class RecorderTests: XCTestCase {
         let recording = try XCTUnwrap(manifest.recordings.first)
         let files = try await AudioTrackExtractor.extractAll(recording: recording, sessionFolder: box.store.folder,
                                                              to: root)
-        XCTAssertEqual(files.map(\.track.source), [.mix, .system, .microphone, .meeting])
-        let suffixes = [".track1-mix.m4a", ".track2-system.m4a", ".track3-microphone.m4a", ".track4-meeting.m4a"]
+        XCTAssertEqual(files.map(\.track.source), [.mix, .system, .microphone])
+        let suffixes = [".track1-mix.m4a", ".track2-system.m4a", ".track3-microphone.m4a"]
         for (i, file) in files.enumerated() {
             XCTAssertTrue(file.file.lastPathComponent.hasSuffix(suffixes[i]))
             let media = try await MediaInspector.inspect(file.file)
@@ -312,6 +319,88 @@ final class RecorderTests: XCTestCase {
             XCTAssertEqual(media.audioTracks.first?.channels, i == 2 ? 1 : 2)
             XCTAssertEqual(media.durationSeconds, Double(result.durationMs) / 1000, accuracy: 0.3)
         }
+    }
+
+    /// Reads a mono or stereo track as float samples of channel 0.
+    private func samples(of url: URL, audioTrack index: Int) async throws -> [Float] {
+        let asset = AVURLAsset(url: url)
+        let track = try await asset.loadTracks(withMediaType: .audio)[index - 1]
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false, AVNumberOfChannelsKey: 1,
+            AVSampleRateKey: 48_000,
+        ])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var all: [Float] = []
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let length = CMBlockBufferGetDataLength(block)
+            var chunk = [Float](repeating: 0, count: length / 4)
+            _ = chunk.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+            all += chunk
+        }
+        return all
+    }
+
+    private func rms(_ s: [Float], from: Double, to: Double) -> Float {
+        let a = max(0, Int(from * 48_000)), b = min(s.count, Int(to * 48_000))
+        guard b > a else { return -1 }
+        return (s[a..<b].reduce(0) { $0 + $1 * $1 } / Float(b - a)).squareRoot()
+    }
+
+    /// macOS sends no system audio while nothing plays. The break must stay a
+    /// break of silence in tracks 1 and 2, and later audio must stay at its time.
+    func testABreakInSystemAudioKeepsTheTimeline() async throws {
+        var options = SyntheticCaptureSource.Options()
+        options.systemAudioBreaks = [1.0...2.0]
+        var settings = RecordingSettings()
+        settings.microphone = false
+        settings.meetingAudio = false
+        let (recorder, _) = try makeRecorder(settings, options: options)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(3.5))
+        let result = try await recorder.stop()
+        let seconds = Double(result.durationMs) / 1000
+
+        for index in [1, 2] {
+            let s = try await samples(of: result.file, audioTrack: index)
+            // AAC adds up to a few thousand frames of priming and padding.
+            XCTAssertEqual(Double(s.count) / 48_000, seconds, accuracy: 0.1, "track \(index) length")
+            // The synthetic source starts a little before frame 0, so the break
+            // is at 1.0 s to 2.0 s minus that lead. Test well inside each part.
+            XCTAssertGreaterThan(rms(s, from: 0.3, to: 0.7), 0.05, "track \(index) before the break")
+            XCTAssertLessThan(rms(s, from: 1.3, to: 1.7), 0.01, "track \(index) in the break")
+            XCTAssertGreaterThan(rms(s, from: 2.5, to: 3.0), 0.05, "track \(index) after the break")
+        }
+        let system = try XCTUnwrap(result.audio.first { $0.source == "system" })
+        XCTAssertEqual(system.gapsAt.count, 1, "\(system)")
+        XCTAssertGreaterThan(system.silenceFrames, 40_000)
+    }
+
+    /// The same click at the same host time in system audio and microphone
+    /// must land at the same place in tracks 1, 2 and 3, read as a player
+    /// reads them (edits applied). A real Mac showed system 0.5 s ahead.
+    func testAClickLinesUpInEveryAudioTrack() async throws {
+        var options = SyntheticCaptureSource.Options()
+        options.clicks = [1.0, 2.0]
+        let (recorder, _) = try makeRecorder(RecordingSettings(), options: options)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(3))
+        let result = try await recorder.stop()
+
+        var firstClick: [Int: Double] = [:]
+        for index in [1, 2, 3] {
+            let s = try await samples(of: result.file, audioTrack: index)
+            let hit = try XCTUnwrap(s.firstIndex { abs($0) > 0.15 }, "track \(index) has no click")
+            firstClick[index] = Double(hit) / 48_000
+        }
+        print("click at: \(firstClick)")
+        let times = firstClick.values
+        XCTAssertLessThan(times.max()! - times.min()!, 0.02, "\(firstClick)")
+        // The source starts just before frame 0, so the click is near 1.0 s.
+        XCTAssertEqual(firstClick[2]!, 1.0, accuracy: 0.25)
     }
 
     func testStartTwiceFails() async throws {

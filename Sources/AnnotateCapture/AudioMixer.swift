@@ -2,6 +2,33 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
+/// Keeps samples inside full scale without hard clipping.
+///
+/// Below 0.8 a sample passes unchanged. Above it, the level bends smoothly
+/// toward 1.0 and never reaches it, so the AAC encoder never clips. A real Mac
+/// measured 278 clipped samples in the mix before this.
+enum SoftLimiter {
+    static let knee: Float = 0.8
+
+    @inline(__always)
+    static func apply(_ x: Float) -> Float {
+        let a = abs(x)
+        guard a > knee else { return x }
+        let bent = knee + (1 - knee) * tanh((a - knee) / (1 - knee))
+        return x < 0 ? -bent : bent
+    }
+
+    /// Applies the limiter to every sample of a float, non-interleaved buffer.
+    static func apply(to pcm: AVAudioPCMBuffer) {
+        guard let data = pcm.floatChannelData else { return }
+        for c in 0..<Int(pcm.format.channelCount) {
+            for i in 0..<Int(pcm.frameLength) where abs(data[c][i]) > knee {
+                data[c][i] = apply(data[c][i])
+            }
+        }
+    }
+}
+
 /// Mixes system audio and microphone into one stereo track, live.
 ///
 /// Track 1 of a recording is this mix. Browsers and the Drive preview play
@@ -82,8 +109,8 @@ final class AudioMixer {
         pcm.frameLength = AVAudioFrameCount(count)
         let available = min(count, left.count)
         for i in 0..<count {
-            data[0][i] = i < available ? max(-1, min(1, left[i])) : 0
-            data[1][i] = i < available ? max(-1, min(1, right[i])) : 0
+            data[0][i] = i < available ? SoftLimiter.apply(left[i]) : 0
+            data[1][i] = i < available ? SoftLimiter.apply(right[i]) : 0
         }
         left.removeFirst(available)
         right.removeFirst(available)

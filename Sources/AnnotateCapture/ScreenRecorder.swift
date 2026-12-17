@@ -74,6 +74,8 @@ public final class ScreenRecorder: @unchecked Sendable {
     private var latestFrame: CVPixelBuffer?
     private var tapActive = false
     private var liveURL: URL?
+    private var startedInfo: Started?
+    private var latestFrameHostMs: Int64 = 0
 
     public init(source: CaptureSource, settings: RecordingSettings = .init(), fileProvider: @escaping FileProvider) {
         self.source = source
@@ -145,7 +147,7 @@ public final class ScreenRecorder: @unchecked Sendable {
                 return fail(error)
             }
         }
-        setLatest(pixels)
+        setLatest(pixels, hostMs: HostTime.milliseconds(pts))
         guard let input = videoInput, !lastVideoPts.isValid || pts > lastVideoPts else { return }
         guard input.isReadyForMoreMediaData else {
             droppedVideoFrames += 1
@@ -163,15 +165,70 @@ public final class ScreenRecorder: @unchecked Sendable {
         do {
             guard let converted = try resampler.process(sample),
                   CMSampleBufferGetPresentationTimeStamp(converted) >= startPts else { return }
-            guard append(converted, to: track) else { return }
+            try appendOnTimeline(converted, to: track)
             if let mixer, mixer.sources.contains(kind) {
                 try mixer.add(converted, from: kind)
                 if let mixed = try mixer.drain(), let mixTrack = audioTracks.first(where: { $0.kind == nil }) {
-                    _ = append(mixed, to: mixTrack)
+                    try appendOnTimeline(mixed, to: mixTrack)
                 }
             }
         } catch {
             fail(error)
+        }
+    }
+
+    /// Appends a buffer at its own time, so that sample n of every audio track
+    /// is `startPts + n / rate`.
+    ///
+    /// An AAC track has no holes: `AVAssetWriter` packs the samples one after
+    /// the other and ignores a jump in the time stamps. So a break in the
+    /// input (macOS sends no system audio while nothing plays) would pull all
+    /// later audio earlier. This method writes silence into a break, and cuts
+    /// samples that overlap audio already written. Each buffer is re-timed to
+    /// the next sample of the track.
+    private func appendOnTimeline(_ buffer: CMSampleBuffer, to track: AudioWriterTrack) throws {
+        let rate = settings.audioSampleRate
+        let position = Int64((CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(buffer) - startPts) * rate).rounded())
+        let count = Int64(CMSampleBufferGetNumSamples(buffer))
+        let tolerance = Int64(rate * 0.005)
+        var skip: Int64 = 0
+        if position > track.report.frames + tolerance {
+            insertSilence(track, frames: position - track.report.frames)
+        } else if position < track.report.frames - tolerance {
+            skip = track.report.frames - position
+            guard skip < count else {
+                track.report.overlapFrames += count
+                return
+            }
+            track.report.overlapFrames += skip
+        }
+        guard let pcm = try AudioBuffers.pcmBuffer(from: buffer) else { return }
+        // Sources can exceed full scale (a real Mac measured 52 clipped
+        // samples in system audio). Bend peaks below 1.0 before the encoder.
+        SoftLimiter.apply(to: pcm)
+        let time = startPts + CMTime(value: track.report.frames, timescale: CMTimeScale(rate))
+        let retimed = try AudioBuffers.sampleBuffer(from: AudioBuffers.dropFirst(pcm, Int(skip)), presentationTime: time)
+        if !track.input.isReadyForMoreMediaData { waitUntilReady(track.input, limit: 20) }
+        _ = append(retimed, to: track)
+    }
+
+    /// Writes `frames` of silence at the end of a track.
+    private func insertSilence(_ track: AudioWriterTrack, frames: Int64) {
+        let rate = settings.audioSampleRate
+        guard frames > 0, let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
+                                                     channels: track.channels, interleaved: false) else { return }
+        if frames >= Int64(rate * 0.1), track.report.gapsAt.count < 50 {
+            track.report.gapsAt.append((Double(track.report.frames) / rate * 1000).rounded() / 1000)
+        }
+        var left = frames
+        while left > 0 {
+            let count = AVAudioFrameCount(min(Int64(rate), left))
+            let time = startPts + CMTime(value: track.report.frames, timescale: CMTimeScale(rate))
+            waitUntilReady(track.input)
+            guard let buffer = try? AudioBuffers.silence(format: format, frames: count, at: time),
+                  append(buffer, to: track) else { return }
+            track.report.silenceFrames += Int64(count)
+            left -= Int64(count)
         }
     }
 
@@ -238,6 +295,7 @@ public final class ScreenRecorder: @unchecked Sendable {
         frameLock.withLock {
             tapActive = true
             liveURL = url
+            startedInfo = started
         }
         if let waiter = firstFrameWaiter {
             firstFrameWaiter = nil
@@ -284,8 +342,19 @@ public final class ScreenRecorder: @unchecked Sendable {
 
     // MARK: Frame tap
 
-    private func setLatest(_ pixels: CVPixelBuffer) {
-        frameLock.withLock { latestFrame = pixels }
+    private func setLatest(_ pixels: CVPixelBuffer, hostMs: Int64) {
+        frameLock.withLock {
+            latestFrame = pixels
+            latestFrameHostMs = hostMs
+        }
+    }
+
+    /// What the recorder knew at the first frame. Nil before it.
+    public var started: Started? { frameLock.withLock { startedInfo } }
+
+    /// The newest video frame and its host time in ms, while a recording runs.
+    public func currentFrameWithTime() -> (frame: CVPixelBuffer, hostMs: Int64)? {
+        frameLock.withLock { tapActive ? latestFrame.map { ($0, latestFrameHostMs) } : nil }
     }
 
     /// The newest video frame while a recording runs, else nil.
@@ -340,12 +409,14 @@ public final class ScreenRecorder: @unchecked Sendable {
 
         if let mixer, let mixTrack = audioTracks.first(where: { $0.kind == nil }),
            let rest = try? mixer.drain(final: true) {
-            waitUntilReady(mixTrack.input)
-            _ = append(rest, to: mixTrack)
+            try? appendOnTimeline(rest, to: mixTrack)
         }
-        // Every listed track is in the file, so track numbers never move.
-        for track in audioTracks where track.report.frames == 0 {
-            fillSilence(track, from: startPts, to: end)
+        // Every listed track is in the file and runs to the end, so track
+        // numbers never move and every track has the length of the video.
+        let total = Int64((CMTimeGetSeconds(end - startPts) * settings.audioSampleRate).rounded())
+        for track in audioTracks {
+            if track.report.frames == 0 { track.report.silenceFilled = true }
+            insertSilence(track, frames: total - track.report.frames)
         }
 
         videoInput.markAsFinished()
@@ -371,29 +442,12 @@ public final class ScreenRecorder: @unchecked Sendable {
         }
     }
 
-    private func waitUntilReady(_ input: AVAssetWriterInput) {
+    private func waitUntilReady(_ input: AVAssetWriterInput, limit: Int = 200) {
         var waited = 0
-        while !input.isReadyForMoreMediaData && waited < 200 {
+        while !input.isReadyForMoreMediaData && waited < limit {
             usleep(5_000)
             waited += 1
         }
-    }
-
-    private func fillSilence(_ track: AudioWriterTrack, from start: CMTime, to end: CMTime) {
-        let rate = settings.audioSampleRate
-        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
-                                         channels: track.channels, interleaved: false) else { return }
-        var position: Int64 = 0
-        let total = Int64(CMTimeGetSeconds(end - start) * rate)
-        while position < total {
-            let count = AVAudioFrameCount(min(Int64(rate), total - position))
-            let time = start + CMTime(value: position, timescale: CMTimeScale(rate))
-            waitUntilReady(track.input)
-            guard let buffer = try? AudioBuffers.silence(format: format, frames: count, at: time),
-                  append(buffer, to: track) else { return }
-            position += Int64(count)
-        }
-        track.report.silenceFilled = true
     }
 }
 
@@ -422,6 +476,9 @@ private final class AudioWriterTrack {
             r.frames = ownReport.frames
             r.dropped = ownReport.dropped
             r.silenceFilled = ownReport.silenceFilled
+            r.silenceFrames = ownReport.silenceFrames
+            r.overlapFrames = ownReport.overlapFrames
+            r.gapsAt = ownReport.gapsAt
             return r
         }
         set { ownReport = newValue }

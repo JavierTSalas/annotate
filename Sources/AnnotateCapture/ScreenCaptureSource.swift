@@ -61,7 +61,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         let size = Self.pixelSize(of: filter, maxLongEdge: settings.maxLongEdge)
 
         var microphone = settings.microphone
-        if microphone { microphone = await Self.microphoneAllowed() }
+        if microphone { microphone = Self.microphoneAllowed() }
 
         let config = SCStreamConfiguration()
         config.width = size.width
@@ -233,11 +233,20 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         return status == .complete
     }
 
-    static func microphoneAllowed() async -> Bool {
+    /// True when the microphone may be recorded now. Never waits: a start
+    /// that waits for the permission prompt misses the 500 ms start budget
+    /// (a real Mac waited 11 s). When nobody asked yet, this asks in the
+    /// background and this recording has a silent track 3. Onboarding asks
+    /// first, so a normal user never sees this.
+    static func microphoneAllowed() -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: return true
-        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
-        default: return false
+        case .authorized:
+            return true
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+            return false
+        default:
+            return false
         }
     }
 
