@@ -37,6 +37,7 @@ struct Sidebar: View {
                     page("Calendar", "calendar", .calendar)
                     SidebarItem(title: "Dictionary", symbol: "character.book.closed", count: state.dictionary.newCount > 0 ? state.dictionary.newCount : nil,
                                 selected: state.page == .dictionary) { state.show(.dictionary) }
+                        .accessibilityValue(state.dictionary.newCount > 0 ? "\(state.dictionary.newCount) new words" : "")
                     page("Storage", "externaldrive", .storage)
                     SidebarHeading("Settings")
                     ForEach(SettingsWindow.Pane.allCases, id: \.self) { p in

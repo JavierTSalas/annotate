@@ -20,10 +20,10 @@ final class SessionsState {
     let insights: InsightsWorker
     let calendar: CalendarModel
     let storage: StorageModel
+    let dictionary: DictionaryModel
     let settings: SettingsStore
     let search: GlobalSearch
     let agents: AgentConnection
-    let dictionary: DictionaryModel
     let demo: DemoCenter
     var page: Page = .library { didSet { pages.show(page, besideRail: !showSidebar) } }
     let pages = PageStack()
@@ -53,7 +53,8 @@ final class SessionsState {
     }
 
     init(library: LibraryModel, settings: SettingsStore = .shared, calendarAccess: (any CalendarAccess)? = GoogleCalendarAccess(),
-         storageBackend: (any StorageBackend)? = nil, agendaURL: URL? = nil, background: Bool = true) {
+         storageBackend: (any StorageBackend)? = nil, agendaURL: URL? = nil, background: Bool = true,
+         dictionaryStore: DictionaryStore? = nil) {
         self.library = library
         self.settings = settings
         insights = InsightsWorker(library: library, settings: settings)
@@ -61,9 +62,10 @@ final class SessionsState {
         calendar = CalendarModel(library: library, access: calendarAccess, agendaURL: agendaURL)
         storage = StorageModel(backend: storageBackend ?? DriveStorageBackend(settings: settings.settings, root: library.library.root),
                                settings: settings, root: library.library.root)
+        // Without a store of its own, only the app reads the real dictionary: a test reads nothing.
+        dictionary = DictionaryModel(store: dictionaryStore ?? (background ? DictionaryStore() : nil))
         search = GlobalSearch(library: library)
         agents = AgentConnection()
-        dictionary = DictionaryModel()
         demo = DemoCenter(library: library)
         library.hideShorterThanMs = Int64(settings.settings.hideShorterThanSeconds) * 1000
         storage.onChange = { [weak self] in self?.filesMoved() }
@@ -76,6 +78,7 @@ final class SessionsState {
     /// New names or sync state reach the open review, and the background work starts.
     private func refreshed() {
         insights.kick()
+        Task { [dictionary] in await dictionary.refresh() }
         calendar.rejoin()
         PosterStore.shared.warm(library.visible.map(\.entry))
         guard let review, let fresh = library.library.entries.first(where: { $0.id == review.entry.id }), fresh != review.entry else { return }

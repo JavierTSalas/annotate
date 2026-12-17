@@ -12,11 +12,15 @@ public struct RecognizedToken: Sendable, Equatable, Codable {
     /// Seconds from the start of the audio file.
     public var start: Double
     public var end: Double
+    /// 0 to 1, when the recognizer gives it. An unsure word that looks like a name is a
+    /// candidate for the dictionary.
+    public var confidence: Float?
 
-    public init(text: String, start: Double, end: Double) {
+    public init(text: String, start: Double, end: Double, confidence: Float? = nil) {
         self.text = text
         self.start = start
         self.end = end
+        self.confidence = confidence
     }
 }
 
