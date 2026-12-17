@@ -89,6 +89,9 @@ public struct LibraryEntry: Codable, Sendable, Equatable, Identifiable {
     public var title: String?
     /// For example "Google Meet".
     public var meetingProvider: String?
+    /// The meeting code, for example `abc-defg-hij`, and the calendar event, when known.
+    public var meetingCode: String?
+    public var calendarEventId: String?
     public var startedAt: UTCStamp
     public var endedAt: UTCStamp?
     /// The length of the recordings, else of the session.
@@ -273,6 +276,7 @@ public final class SessionLibrary: @unchecked Sendable {
         let source = SessionInsights.fingerprint(manifest: manifest, transcript: transcript)
         let entry = LibraryEntry(
             id: manifest.id, folderPath: folder.path, title: title, meetingProvider: meeting?.providerName,
+            meetingCode: meeting?.code, calendarEventId: meeting?.calendarEventId,
             startedAt: manifest.startedAt, endedAt: manifest.endedAt, durationMs: duration,
             moments: manifest.moments.count, hasRecording: hasRecording, hasTranscript: !transcript.isEmpty,
             hasReviewPage: fm.fileExists(atPath: folder.appendingPathComponent("review.html").path),
@@ -352,6 +356,8 @@ struct MeetingFields: Decodable {
 
         var title: String?
         var providerName: String?
+        var code: String?
+        var calendarEventId: String?
         var participants: [Participant]?
     }
 

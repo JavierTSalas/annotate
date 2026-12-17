@@ -24,7 +24,7 @@ final class SessionsWindowTests: XCTestCase {
 
     private func openState() async -> SessionsState {
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library)
+        let state = SessionsState(library: library, calendarAccess: nil)
         await library.refresh()
         await state.open(library.selectedEntry)
         return state
@@ -117,11 +117,53 @@ final class SessionsWindowTests: XCTestCase {
     func testEmptyLibraryRenders() async throws {
         let empty = tempFolder()
         let library = LibraryModel(library: SessionLibrary(root: empty, syncQueueURL: nil))
-        let state = SessionsState(library: library)
+        let state = SessionsState(library: library, calendarAccess: nil)
         await library.refresh()
         XCTAssertTrue(library.hits.isEmpty)
         XCTAssertNil(state.review)
         try keep(Self.png(Self.host(SessionsRootView(state: state))), "sessions-empty.png")
+    }
+
+    func testCalendarJoinsEventsWithSessions() async throws {
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess())
+        await library.refresh()
+        let q4 = try XCTUnwrap(library.library.entries.first { $0.title == "Q4 forecast review" })
+        // One event at the time of the newest session, one not recorded an hour later.
+        let start = q4.startedAt.advanced(byMilliseconds: -5 * 60_000), later = q4.startedAt.advanced(byMilliseconds: 3_600_000)
+        let json = """
+        {"items":[{"id":"e1","summary":"Q4 forecast review","start":{"dateTime":"\(start.rfc3339)"},
+                   "end":{"dateTime":"\(start.advanced(byMilliseconds: 3_000_000).rfc3339)"}},
+                  {"id":"e2","summary":"1:1 with Dana","start":{"dateTime":"\(later.rfc3339)"},
+                   "end":{"dateTime":"\(later.advanced(byMilliseconds: 1_800_000).rfc3339)"},
+                   "hangoutLink":"https://meet.google.com/abc-defg-hij"}]}
+        """
+        state.calendar.fetch = { _ in (Data(json.utf8), 200) }
+        // Show the week of the session.
+        while state.calendar.days.last.map({ $0.addingTimeInterval(86_400) <= q4.startedAt.date }) == true { state.calendar.move(weeks: 1) }
+        while state.calendar.weekStart > q4.startedAt.date { state.calendar.move(weeks: -1) }
+        await state.calendar.load(force: true)
+        XCTAssertEqual(state.calendar.status, .ready)
+        let recorded = try XCTUnwrap(state.calendar.items.first { $0.eventId == "e1" })
+        XCTAssertEqual(recorded.sessionIds, [q4.id])
+        XCTAssertEqual(state.calendar.items.first { $0.eventId == "e2" }?.isRecorded, false)
+
+        state.mode = .calendar
+        let host = Self.host(SessionsRootView(state: state))
+        try keep(Self.png(host), "sessions-calendar.png")
+
+        state.openFromCalendar(q4.id)
+        XCTAssertEqual(state.mode, .sessions)
+        XCTAssertEqual(library.selection, q4.id)
+    }
+
+    func testCalendarWithoutConnectionShowsSessions() async throws {
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess(connected: false))
+        await library.refresh()
+        await state.calendar.load()
+        XCTAssertEqual(state.calendar.status, .notConnected)
+        XCTAssertTrue(state.calendar.items.allSatisfy { $0.eventId == nil && $0.isRecorded })
     }
 
     // MARK: Helpers
@@ -157,4 +199,13 @@ final class SessionsWindowTests: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try png.write(to: url)
     }
+}
+
+struct FakeCalendarAccess: CalendarAccess {
+    var connected = true
+    func token() async throws -> String {
+        guard connected else { throw CalendarModel.Problem.notConnected }
+        return "token"
+    }
+    func connect() async throws {}
 }
