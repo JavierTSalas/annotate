@@ -30,7 +30,7 @@ S="$(ls -d "$OUT"/*spike1-normal | tail -1)"
 "$BIN" capture inspect "$S"/recording_*.mp4 --audio-tracks 4 --min-seconds 55 --decode
 ```
 
-Pass: verify prints `OK`. Inspect shows 1 video track (`hvc1`, long edge 2560 or less, about 30 fps) and 4 audio tracks (`aac`, 48000 Hz; channels 2, 2, 1, 2). `optimized` is `true` in `/tmp/s1.json`.
+Pass: verify prints `OK`. Inspect shows 1 video track (`hvc1`, long edge 2560 or less, at most 30 fps: ScreenCaptureKit skips frames when the screen does not change) and 4 audio tracks (`aac`, 48000 Hz; channels 2, 2, 1, 2). `optimized` is `true` and `dropped_video_frames` is 0 in `/tmp/s1.json`. The first frame comes in less than 1 s (the CLI prints it).
 
 ```sh
 # 1b. kill -9 during a recording.
