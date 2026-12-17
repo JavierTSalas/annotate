@@ -18,6 +18,8 @@ extension AnnotateSettings {
         case syncMode = "sync_mode"
         case meetingRecording = "meeting_recording"
         case meetingCalendarLookup = "meeting_calendar_lookup"
+        case meetingShareWith = "meeting_share_with"
+        case meetingCalendarLink = "meeting_calendar_link"
         case transcriptLocale = "transcript_locale"
         case transcribeAfterRecording = "transcribe_after_recording"
         case onboardingCompleted = "onboarding_completed"
@@ -40,6 +42,8 @@ extension AnnotateSettings {
             case .syncMode: return "off, google_sign_in or drive_folder."
             case .meetingRecording: return "When a call starts: off, offer or auto."
             case .meetingCalendarLookup: return "Read the calendar for the meeting title and invitees: true or false."
+            case .meetingShareWith: return "Share the session folder at the end of a call: nobody, same_domain or all_invitees."
+            case .meetingCalendarLink: return "Add the record link to the calendar event at the end of a call: true or false."
             case .transcriptLocale: return "Transcript language, for example en-US. 'system' means the system language."
             case .transcribeAfterRecording: return "Transcribe when a recording stops: true or false."
             case .onboardingCompleted: return "false shows onboarding at the next start."
@@ -75,6 +79,8 @@ extension AnnotateSettings {
         case .syncMode: return syncMode.rawValue
         case .meetingRecording: return meetingRecording.rawValue
         case .meetingCalendarLookup: return String(meetingCalendarLookup)
+        case .meetingShareWith: return meetingShareWith.rawValue
+        case .meetingCalendarLink: return String(meetingCalendarLink)
         case .transcriptLocale: return transcriptLocale ?? "system"
         case .transcribeAfterRecording: return String(transcribeAfterRecording)
         case .onboardingCompleted: return String(onboardingCompleted)
@@ -136,6 +142,12 @@ extension AnnotateSettings {
             guard let p = MeetingRecordingPolicy(rawValue: raw.lowercased()) else { throw fail("use off, offer or auto") }
             meetingRecording = p
         case .meetingCalendarLookup: meetingCalendarLookup = try bool()
+        case .meetingShareWith:
+            guard let p = MeetingSharePolicy(rawValue: raw.lowercased()) else {
+                throw fail("use one of \(MeetingSharePolicy.allCases.map(\.rawValue).joined(separator: ", "))")
+            }
+            meetingShareWith = p
+        case .meetingCalendarLink: meetingCalendarLink = try bool()
         case .transcriptLocale:
             if raw.isEmpty || raw.lowercased() == "system" { transcriptLocale = nil; break }
             guard Self.isLocaleIdentifier(raw) else { throw fail("use a language tag such as en-US, or 'system'") }

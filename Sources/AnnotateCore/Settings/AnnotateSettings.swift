@@ -39,6 +39,10 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var meetingRecording: MeetingRecordingPolicy = .offer
     /// Look up the calendar event of a meeting, for its title and invitees.
     public var meetingCalendarLookup: Bool = true
+    /// Whom the session folder is shared with when a call ends.
+    public var meetingShareWith: MeetingSharePolicy = .allInvitees
+    /// Add the record link to the calendar event when a call ends.
+    public var meetingCalendarLink: Bool = true
     /// BCP 47 locale for the transcript, for example `en-US`. Nil means the system locale.
     public var transcriptLocale: String?
     public var transcribeAfterRecording: Bool = true
@@ -67,6 +71,9 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
             ?? d.meetingRecording
         meetingCalendarLookup = try c.decodeIfPresent(Bool.self, forKey: .meetingCalendarLookup)
             ?? d.meetingCalendarLookup
+        meetingShareWith = (try? c.decodeIfPresent(MeetingSharePolicy.self, forKey: .meetingShareWith))
+            ?? d.meetingShareWith
+        meetingCalendarLink = try c.decodeIfPresent(Bool.self, forKey: .meetingCalendarLink) ?? d.meetingCalendarLink
         transcriptLocale = try c.decodeIfPresent(String.self, forKey: .transcriptLocale)
         transcribeAfterRecording = try c.decodeIfPresent(Bool.self, forKey: .transcribeAfterRecording)
             ?? d.transcribeAfterRecording
