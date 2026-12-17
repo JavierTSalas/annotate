@@ -105,8 +105,9 @@ struct Playground: View {
         p.move(to: first)
         // Midpoint quadratic curves give a smooth line at no extra cost.
         for i in 1..<points.count {
-            let mid = CGPoint(x: (points[i - 1].x + points[i].x) / 2, y: (points[i - 1].y + points[i].y) / 2)
-            p.addQuadCurve(to: mid, control: points[i - 1])
+            let a: CGPoint = points[i - 1], b: CGPoint = points[i]
+            let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+            p.addQuadCurve(to: mid, control: a)
         }
         if let last = points.last { p.addLine(to: last) }
         return p
@@ -116,16 +117,16 @@ struct Playground: View {
     static func encircles(_ points: [CGPoint], center: CGPoint) -> Bool {
         guard points.count > 8 else { return false }
         var sweep = 0.0
-        var previous = atan2(points[0].y - center.y, points[0].x - center.x)
+        var previous: Double = atan2(Double(points[0].y - center.y), Double(points[0].x - center.x))
         var distance = 0.0
         for p in points {
-            let angle = atan2(p.y - center.y, p.x - center.x)
-            var d = angle - previous
+            let angle: Double = atan2(Double(p.y - center.y), Double(p.x - center.x))
+            var d: Double = angle - previous
             if d > .pi { d -= 2 * .pi }
             if d < -.pi { d += 2 * .pi }
             sweep += d
             previous = angle
-            distance += hypot(p.x - center.x, p.y - center.y)
+            distance += Double(hypot(p.x - center.x, p.y - center.y))
         }
         return abs(sweep) > 1.6 * .pi && distance / Double(points.count) < 90
     }
@@ -305,16 +306,24 @@ struct WheelPreview: View {
                     .overlay(Circle().strokeBorder(BrandTokens.hairline))
                 Circle().fill(BrandTokens.ground).frame(width: size * 0.3, height: size * 0.3)
                 ForEach(Array(Self.items.enumerated()), id: \.offset) { i, item in
-                    let angle = -Double.pi / 2 + Double(i) * 2 * .pi / Double(Self.items.count)
                     Image(systemName: item.0)
                         .font(.system(size: size * 0.12, weight: .semibold))
                         .foregroundStyle(i == 0 ? BrandTokens.coral : BrandTokens.text)
-                        .position(x: size / 2 + r * cos(angle), y: size / 2 + r * sin(angle))
+                        .position(Self.point(index: i, size: size, radius: r))
                         .accessibilityLabel(item.1)
                 }
             }
             .frame(width: size, height: size)
         }
+    }
+
+    /// The center of a segment icon. Pencil at the top, then clockwise.
+    static func point(index: Int, size: CGFloat, radius: CGFloat) -> CGPoint {
+        let fraction: Double = Double(index) / Double(items.count)
+        let angle: Double = -Double.pi / 2 + fraction * 2 * Double.pi
+        let x: CGFloat = size / 2 + radius * CGFloat(cos(angle))
+        let y: CGFloat = size / 2 + radius * CGFloat(sin(angle))
+        return CGPoint(x: x, y: y)
     }
 }
 
@@ -439,23 +448,53 @@ struct Waveform: View {
     var live: Double?
     var seed: Double
 
+    static let barCount: Int = 34
+    static let barWidth: CGFloat = 3
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                let count = 34
-                let step = size.width / CGFloat(count)
-                for i in 0..<count {
-                    let x = CGFloat(i) * step + step / 2
-                    let wave = 0.5 + 0.5 * sin(t * 3.1 + Double(i) * 0.55 + seed) * sin(t * 1.3 + Double(i) * 0.21 + seed * 2)
-                    let amplitude = live.map { (0.08 + min(0.92, $0 * 1.6)) * (0.35 + 0.65 * wave) } ?? (0.12 + 0.55 * wave * wave)
-                    let h = max(3, size.height * amplitude)
-                    let rect = CGRect(x: x - 1.5, y: (size.height - h) / 2, width: 3, height: h)
-                    context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(color))
-                }
-            }
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+            bars(time: timeline.date.timeIntervalSinceReferenceDate)
         }
         .accessibilityHidden(true)
+    }
+
+    private func bars(time: Double) -> some View {
+        Canvas { context, size in
+            draw(in: &context, size: size, time: time)
+        }
+    }
+
+    private func draw(in context: inout GraphicsContext, size: CGSize, time: Double) {
+        let rects: [CGRect] = Self.barRects(size: size, time: time, seed: seed, live: live)
+        let shading: GraphicsContext.Shading = .color(color)
+        for rect in rects {
+            context.fill(Path(roundedRect: rect, cornerRadius: Self.barWidth / 2), with: shading)
+        }
+    }
+
+    /// The bar rectangles at a moment. Small typed steps keep the type checker fast.
+    static func barRects(size: CGSize, time: Double, seed: Double, live: Double?) -> [CGRect] {
+        let step: CGFloat = size.width / CGFloat(barCount)
+        var rects: [CGRect] = []
+        rects.reserveCapacity(barCount)
+        for i in 0..<barCount {
+            let amplitude: Double = barAmplitude(index: i, time: time, seed: seed, live: live)
+            let height: CGFloat = max(3, size.height * CGFloat(amplitude))
+            let x: CGFloat = CGFloat(i) * step + step / 2 - barWidth / 2
+            let y: CGFloat = (size.height - height) / 2
+            rects.append(CGRect(x: x, y: y, width: barWidth, height: height))
+        }
+        return rects
+    }
+
+    static func barAmplitude(index: Int, time: Double, seed: Double, live: Double?) -> Double {
+        let i: Double = Double(index)
+        let a: Double = sin(time * 3.1 + i * 0.55 + seed)
+        let b: Double = sin(time * 1.3 + i * 0.21 + seed * 2)
+        let wave: Double = 0.5 + 0.5 * a * b
+        guard let live else { return 0.12 + 0.55 * wave * wave }
+        let level: Double = 0.08 + min(0.92, live * 1.6)
+        return level * (0.35 + 0.65 * wave)
     }
 }
 

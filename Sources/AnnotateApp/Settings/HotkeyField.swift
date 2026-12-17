@@ -95,23 +95,41 @@ struct KeyCaps: View {
 
     var body: some View {
         HStack(spacing: size * 0.16) {
-            ForEach(Array(symbols.enumerated()), id: \.offset) { _, symbol in
-                Text(symbol)
-                    .font(.system(size: symbol.count > 1 ? size * 0.3 : size * 0.4, weight: .medium))
-                    .foregroundStyle(BrandTokens.text)
-                    .frame(minWidth: size, minHeight: size)
-                    .padding(.horizontal, symbol.count > 1 ? 8 : 0)
-                    .background(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
-                        .fill(LinearGradient(colors: [Color(white: 0.2), Color(white: 0.13)], startPoint: .top, endPoint: .bottom))
-                        .shadow(color: .black.opacity(0.5), radius: 0, x: 0, y: 2))
-                    .overlay(RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
-                        .strokeBorder(highlighted ? BrandTokens.coral : Color.white.opacity(0.1), lineWidth: highlighted ? 2 : 1))
-                    .scaleEffect(highlighted ? 0.96 : 1)
+            ForEach(Array(symbols.enumerated()), id: \.offset) { item in
+                KeyCap(symbol: item.element, size: size, highlighted: highlighted)
             }
         }
         .animation(.easeOut(duration: 0.08), value: highlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(symbols.joined(separator: " "))
+    }
+}
+
+/// One key cap.
+struct KeyCap: View {
+    var symbol: String
+    var size: CGFloat
+    var highlighted: Bool
+
+    private var isWord: Bool { symbol.count > 1 }
+    private var fontSize: CGFloat { isWord ? size * 0.3 : size * 0.4 }
+    private var radius: CGFloat { size * 0.2 }
+    private var borderColor: Color { highlighted ? BrandTokens.coral : Color.white.opacity(0.1) }
+    private var borderWidth: CGFloat { highlighted ? 2 : 1 }
+    private var fill: LinearGradient {
+        LinearGradient(colors: [Color(white: 0.2), Color(white: 0.13)], startPoint: .top, endPoint: .bottom)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        Text(symbol)
+            .font(.system(size: fontSize, weight: .medium))
+            .foregroundStyle(BrandTokens.text)
+            .frame(minWidth: size, minHeight: size)
+            .padding(.horizontal, isWord ? 8 : 0)
+            .background(shape.fill(fill).shadow(color: Color.black.opacity(0.5), radius: 0, x: 0, y: 2))
+            .overlay(shape.strokeBorder(borderColor, lineWidth: borderWidth))
+            .scaleEffect(highlighted ? 0.96 : 1)
     }
 }
 
