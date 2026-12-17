@@ -124,7 +124,7 @@ struct DictionaryView: View {
         listFocused = true
     }
 
-    private func move(_ step: Int, _ rows: [DictionaryTerm], _ proxy: ScrollViewProxy) -> KeyPress.Result {
+    private func move(_ step: Int, _ rows: [DictionaryTerm], _ proxy: ScrollViewProxy) -> SwiftUI.KeyPress.Result {
         guard !rows.isEmpty else { return .ignored }
         let at = rows.firstIndex { model.selection.contains($0.id) }
         let next = at.map { min(max($0 + step, 0), rows.count - 1) } ?? (step > 0 ? 0 : rows.count - 1)
