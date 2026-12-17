@@ -2,7 +2,8 @@ import AnnotateCore
 import ArgumentParser
 import Foundation
 
-struct Annotate: ParsableCommand {
+@available(macOS 10.15, *)
+struct Annotate: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "annotate",
         abstract: "Mark the moment. Control Annotate and work with its sessions.",
@@ -12,7 +13,7 @@ struct Annotate: ParsableCommand {
         recording time is the offset into the video.
         """,
         version: AnnotateVersion.current,
-        subcommands: [Sessions.self, Simulate.self]
+        subcommands: [Sessions.self, Simulate.self] + transcribeSubcommands
     )
 }
 
@@ -136,4 +137,20 @@ struct Simulate: ParsableCommand {
     }
 }
 
-Annotate.main()
+// Parse and run by hand in an async function. In top-level code on Linux,
+// `await Annotate.main()` resolves to the synchronous `main()`, which
+// refuses an async root command.
+func runAnnotate() async {
+    do {
+        var command = try Annotate.parseAsRoot()
+        if var asyncCommand = command as? AsyncParsableCommand {
+            try await asyncCommand.run()
+        } else {
+            try command.run()
+        }
+    } catch {
+        Annotate.exit(withError: error)
+    }
+}
+
+await runAnnotate()

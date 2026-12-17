@@ -1,0 +1,203 @@
+import AnnotateCore
+import Foundation
+
+/// One audio track copied out of a recording, ready for a recognizer.
+public struct ExtractedAudio: Sendable, Equatable {
+    /// A mono audio file in a temporary folder.
+    public var url: URL
+    /// Where the first sample sits in the recording, in milliseconds.
+    public var startOffsetMs: Int64
+    public var durationMs: Int64
+    /// Highest absolute sample value, 0 to 1. Close to 0 means silence.
+    public var peak: Float
+
+    public init(url: URL, startOffsetMs: Int64, durationMs: Int64, peak: Float) {
+        self.url = url
+        self.startOffsetMs = startOffsetMs
+        self.durationMs = durationMs
+        self.peak = peak
+    }
+
+    /// A track that a disabled source filled with silence.
+    public var isSilent: Bool { peak < 0.001 }
+}
+
+/// Copies one audio track of a media file to a mono file. The real one uses
+/// AVFoundation. Tests use a fake.
+public protocol AudioExtracting: Sendable {
+    /// - Parameter audioTrackIndex: 1-based index among the audio tracks,
+    ///   as in `AudioTrack.index`.
+    func extract(from media: URL, audioTrackIndex: Int, to output: URL) async throws -> ExtractedAudio
+}
+
+/// The tracks of one recording that the transcriber reads.
+///
+/// Tracks are chosen by `source` in the manifest, never by a fixed index.
+/// Rules:
+/// - The playback mix (`mix`) is never read: it repeats the other tracks.
+/// - The microphone is speaker `me`. Every other source is speaker `others`.
+/// - When a recording has a dedicated meeting-app track (for example Google
+///   Meet only) and a full system-audio track, the meeting track wins: system
+///   audio already contains the meeting, so reading both would double each line.
+/// - A recording with no track list is an early recording: track 1 is system
+///   audio, track 2 is the microphone. New recordings use `AudioTrack.standard`.
+public enum TrackPlan {
+    public static func tracks(for recording: Recording) -> [AudioTrack] {
+        let listed = recording.audioTracks.isEmpty
+            ? [AudioTrack(index: 1, source: .system, speaker: .others),
+               AudioTrack(index: 2, source: .microphone, speaker: .me)]
+            : recording.audioTracks
+        let readable = listed.filter { $0.source != .mix }
+        // A source that is not system audio and not the microphone is a
+        // dedicated meeting track (planned: Google Meet audio only).
+        let hasDedicatedOthers = readable.contains { $0.source != .system && $0.source != .microphone }
+        return readable
+            .filter { !(hasDedicatedOthers && $0.source == .system) }
+            .sorted { $0.index < $1.index }
+    }
+
+    /// The speaker for a track. The microphone is always `me`; every other
+    /// source is `others`.
+    public static func speaker(for track: AudioTrack) -> Speaker {
+        track.source == .microphone ? .me : .others
+    }
+}
+
+/// What one transcription run did.
+public struct TranscriptionReport: Sendable, Codable, Equatable {
+    public struct Track: Sendable, Codable, Equatable {
+        public var recording: String
+        public var index: Int
+        public var source: String
+        public var speaker: Speaker
+        public var audioMs: Int64
+        public var segments: Int
+        public var skippedAsSilent: Bool
+    }
+
+    public var folder: String
+    public var tracks: [Track]
+    /// Segments after the echo lines were dropped.
+    public var segments: Int
+    public var audioMs: Int64
+    public var elapsedMs: Int64
+    /// Elapsed time divided by audio time. 0.1 means one hour takes six minutes.
+    public var realTimeFactor: Double {
+        audioMs > 0 ? Double(elapsedMs) / Double(audioMs) : 0
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case folder, tracks, segments, audioMs = "audio_ms", elapsedMs = "elapsed_ms", realTimeFactor = "real_time_factor"
+    }
+
+    public init(folder: String, tracks: [Track], segments: Int, audioMs: Int64, elapsedMs: Int64) {
+        self.folder = folder
+        self.tracks = tracks
+        self.segments = segments
+        self.audioMs = audioMs
+        self.elapsedMs = elapsedMs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        folder = try c.decode(String.self, forKey: .folder)
+        tracks = try c.decode([Track].self, forKey: .tracks)
+        segments = try c.decode(Int.self, forKey: .segments)
+        audioMs = try c.decode(Int64.self, forKey: .audioMs)
+        elapsedMs = try c.decode(Int64.self, forKey: .elapsedMs)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(folder, forKey: .folder)
+        try c.encode(tracks, forKey: .tracks)
+        try c.encode(segments, forKey: .segments)
+        try c.encode(audioMs, forKey: .audioMs)
+        try c.encode(elapsedMs, forKey: .elapsedMs)
+        try c.encode((realTimeFactor * 1000).rounded() / 1000, forKey: .realTimeFactor)
+    }
+}
+
+/// Transcribes the audio of one audio file or one whole session.
+///
+/// This type is the `AudioTranscribing` seam. The app and the CLI use it.
+public struct OnDeviceTranscriber: AudioTranscribing {
+    public var recognizer: any SpeechRecognizing
+    public var extractor: any AudioExtracting
+    public var builder: SegmentBuilder
+    /// BCP 47 locale. Nil means the system locale.
+    public var locale: String?
+    public var progress: ProgressHandler?
+
+    public init(recognizer: any SpeechRecognizing, extractor: any AudioExtracting,
+                builder: SegmentBuilder = SegmentBuilder(), locale: String? = nil,
+                progress: ProgressHandler? = nil) {
+        self.recognizer = recognizer
+        self.extractor = extractor
+        self.builder = builder
+        self.locale = locale
+        self.progress = progress
+    }
+
+    // MARK: AudioTranscribing
+
+    /// Transcribes the first audio track of `audioFile`.
+    public func transcribe(audioFile: URL, speaker: Speaker,
+                           recordingStartedAt: UTCStamp) async throws -> [TranscriptSegment] {
+        try await transcribe(media: audioFile, audioTrackIndex: 1, speaker: speaker,
+                             recordingStartedAt: recordingStartedAt).segments
+    }
+
+    /// Transcribes one audio track of a media file.
+    public func transcribe(media: URL, audioTrackIndex: Int, speaker: Speaker,
+                           recordingStartedAt: UTCStamp) async throws -> (segments: [TranscriptSegment], audio: ExtractedAudio) {
+        let work = FileManager.default.temporaryDirectory
+            .appendingPathComponent("annotate-speech-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: work) }
+
+        let audio = try await extractor.extract(from: media, audioTrackIndex: audioTrackIndex,
+                                                to: work.appendingPathComponent("track\(audioTrackIndex).caf"))
+        if audio.isSilent { return ([], audio) }
+        let phrases = try await recognizer.recognize(audioFile: audio.url, locale: locale, progress: progress)
+        let segments = builder.segments(from: phrases, speaker: speaker, recordingStartedAt: recordingStartedAt,
+                                        trackOffsetMs: audio.startOffsetMs)
+        return (segments, audio)
+    }
+
+    // MARK: Sessions
+
+    /// Transcribes every recording of a session, merges the tracks, and
+    /// writes `transcript.json`, `transcript.md`, `session.json` and `SESSION.md`.
+    @discardableResult
+    public func transcribeSession(folder: URL) async throws -> TranscriptionReport {
+        let started = Date()
+        let manifest = try SessionStore.load(folder: folder)
+        let recordings = manifest.recordings.filter {
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.file).path)
+        }
+        guard !recordings.isEmpty else { throw TranscriptionError.noRecording(folder.path) }
+
+        var mine: [TranscriptSegment] = []
+        var theirs: [TranscriptSegment] = []
+        var tracks: [TranscriptionReport.Track] = []
+        for recording in recordings {
+            let media = folder.appendingPathComponent(recording.file)
+            for track in TrackPlan.tracks(for: recording) {
+                let speaker = TrackPlan.speaker(for: track)
+                let result = try await transcribe(media: media, audioTrackIndex: track.index, speaker: speaker,
+                                                  recordingStartedAt: recording.startedAt)
+                if speaker == .me { mine += result.segments } else { theirs += result.segments }
+                tracks.append(.init(recording: recording.file, index: track.index, source: track.source.rawValue,
+                                    speaker: speaker, audioMs: result.audio.durationMs,
+                                    segments: result.segments.count, skippedAsSilent: result.audio.isSilent))
+            }
+        }
+
+        let merged = TranscriptMerger.merge(microphone: mine, system: theirs)
+        try SessionStore.attachTranscript(merged, folder: folder)
+        let audioMs = tracks.map(\.audioMs).reduce(0, +)
+        return TranscriptionReport(folder: folder.path, tracks: tracks, segments: merged.count, audioMs: audioMs,
+                                   elapsedMs: Int64(Date().timeIntervalSince(started) * 1000))
+    }
+}
