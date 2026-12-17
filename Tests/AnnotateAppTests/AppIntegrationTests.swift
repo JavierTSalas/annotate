@@ -105,5 +105,10 @@ final class AppIntegrationTests: XCTestCase {
         }
         print(report.table())
         XCTAssertEqual(m.controller.mode, .screen)
+        // The bench strokes must not stay in any canvas cache.
+        for window in m.overlays.windows.values {
+            window.canvas.render()
+            XCTAssertEqual(window.canvas.cachedPathCount, m.controller.strokes.count)
+        }
     }
 }
