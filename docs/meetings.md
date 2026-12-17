@@ -91,6 +91,16 @@ The calendar change needs the scope `calendar.events` instead of
 `calendar.events.readonly`. Google shows the change to every guest only
 when the person who records organizes the event, or guests can change it.
 
+## In the app
+
+`Sources/AnnotateApp/Meetings/MeetingCoordinator.swift` runs the monitor
+when `meetingRecording` is not `off`, and carries out the advisor actions.
+The record offer is a small panel at the top right. It does not take focus
+from the call, it is not visible in a screen share or in the recording, and
+it closes after 30 s. When the calendar title arrives, the open offer shows
+it. After a stop from the coordinator, it runs the handoff.
+`MeetingCoordinator.install()` must run before launch (AppDelegate).
+
 ## Session format
 
 `session.json` has an optional `meeting` object. `events.jsonl` has a
