@@ -64,7 +64,7 @@ final class AppModel {
     /// Registers the hotkey. Call once the app has finished launching.
     func start() {
         prewarm()
-        hotkeyRegistered = hotkeyDriver.start()
+        hotkeyRegistered = hotkeyDriver.start(combo: .fromSettings(settings.hotkey))
         if !hotkeyRegistered {
             NSLog("Annotate: another app holds \(hotkeyDriver.comboDisplay). The menu bar item still works.")
         }
