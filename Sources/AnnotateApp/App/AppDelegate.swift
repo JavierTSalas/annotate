@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.model = model
         model.start()
         startControlSocket(model)
+        for handler in AppHooks.launchHandlers { handler(model) }
         AppHooks.showOnboardingIfNeeded?()
     }
 

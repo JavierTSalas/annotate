@@ -8,4 +8,7 @@ enum AppHooks {
     static var openSettings: (() -> Void)?
     /// Shows onboarding when it has not run yet. Called once at launch.
     static var showOnboardingIfNeeded: (() -> Void)?
+    /// Runs after launch with the wired app, for example to start the meeting
+    /// monitor. Each workstream appends its own starter.
+    static var launchHandlers: [(AppModel) -> Void] = []
 }
