@@ -22,7 +22,7 @@ final class PlaygroundCoach {
         self.controller = controller
         self.hotkey = hotkey
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 92),
-                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = Levels.bar
         panel.collectionBehavior = Levels.everywhere
         panel.isOpaque = false
@@ -65,6 +65,8 @@ final class PlaygroundCoach {
     }
 
     var isShowing: Bool { panel.isVisible }
+    /// Capture keeps this card out of the recording.
+    var number: Int { panel.windowNumber }
     var prompt: String { body.stringValue }
 
     func text(for step: Step) -> String {

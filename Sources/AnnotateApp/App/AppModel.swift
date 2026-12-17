@@ -109,6 +109,6 @@ final class AppModel {
             recording: session.isRecording, session: session.folder?.path, moments: session.momentCount,
             hotkey: hotkeyDriver.comboDisplay, hotkeyPresses: hotkeys.presses, hotkeyReleases: hotkeys.releases,
             displays: displays,
-            windows: .init(overlays: overlayNumbers, bar: bar.number, wheel: wheel.number))
+            windows: .init(overlays: overlayNumbers, bar: bar.number, wheel: wheel.number, coach: coach.number))
     }
 }
