@@ -88,6 +88,10 @@ public struct TranscriptionReport: Sendable, Codable, Equatable {
         public var source: String
         public var speaker: Speaker
         public var audioMs: Int64
+        /// Where the first sample sits in the recording. A large value shows a track that started late.
+        public var startOffsetMs: Int64
+        /// Highest sample level, 0 to 1. Near 0 is silence; near 1 can clip.
+        public var peak: Float
         public var segments: Int
         public var skippedAsSilent: Bool
     }
@@ -206,6 +210,8 @@ public struct OnDeviceTranscriber: AudioTranscribing {
                                                       speaker: choice.speaker, recordingStartedAt: recording.startedAt)
                     tracks.append(.init(recording: recording.file, index: track.index, source: track.source.rawValue,
                                         speaker: choice.speaker, audioMs: result.audio.durationMs,
+                                        startOffsetMs: result.audio.startOffsetMs,
+                                        peak: (result.audio.peak * 1000).rounded() / 1000,
                                         segments: result.segments.count, skippedAsSilent: result.audio.isSilent))
                     // A silent track falls back to the next one of the same side.
                     if result.audio.isSilent, n < choice.tracks.count - 1 { continue }
