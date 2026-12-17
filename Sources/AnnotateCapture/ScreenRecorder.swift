@@ -203,6 +203,9 @@ public final class ScreenRecorder: @unchecked Sendable {
             track.report.overlapFrames += skip
         }
         guard let pcm = try AudioBuffers.pcmBuffer(from: buffer) else { return }
+        // Sources can exceed full scale (a real Mac measured 52 clipped
+        // samples in system audio). Bend peaks below 1.0 before the encoder.
+        SoftLimiter.apply(to: pcm)
         let time = startPts + CMTime(value: track.report.frames, timescale: CMTimeScale(rate))
         let retimed = try AudioBuffers.sampleBuffer(from: AudioBuffers.dropFirst(pcm, Int(skip)), presentationTime: time)
         if !track.input.isReadyForMoreMediaData { waitUntilReady(track.input, limit: 20) }

@@ -174,7 +174,10 @@ final class MixerTests: XCTestCase {
         try mixer.add(constant(0.9, channels: 1, frames: 100, atSample: 0), from: .microphone)
         let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: XCTUnwrap(mixer.drain())))
         let value = pcm.floatChannelData![0][50]
-        XCTAssertEqual(value, 1)
+        XCTAssertLessThan(value, 1, "never full scale")
+        XCTAssertGreaterThan(value, 0.95)
+        XCTAssertEqual(SoftLimiter.apply(0.5), 0.5, "quiet samples pass unchanged")
+        XCTAssertEqual(SoftLimiter.apply(-3), -SoftLimiter.apply(3))
     }
 }
 
@@ -372,6 +375,30 @@ final class RecorderTests: XCTestCase {
         let system = try XCTUnwrap(result.audio.first { $0.source == "system" })
         XCTAssertEqual(system.gapsAt.count, 1, "\(system)")
         XCTAssertGreaterThan(system.silenceFrames, 40_000)
+    }
+
+    /// The same click at the same host time in system audio and microphone
+    /// must land at the same place in tracks 1, 2 and 3, read as a player
+    /// reads them (edits applied). A real Mac showed system 0.5 s ahead.
+    func testAClickLinesUpInEveryAudioTrack() async throws {
+        var options = SyntheticCaptureSource.Options()
+        options.clicks = [1.0, 2.0]
+        let (recorder, _) = try makeRecorder(RecordingSettings(), options: options)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(3))
+        let result = try await recorder.stop()
+
+        var firstClick: [Int: Double] = [:]
+        for index in [1, 2, 3] {
+            let s = try await samples(of: result.file, audioTrack: index)
+            let hit = try XCTUnwrap(s.firstIndex { abs($0) > 0.15 }, "track \(index) has no click")
+            firstClick[index] = Double(hit) / 48_000
+        }
+        print("click at: \(firstClick)")
+        let times = firstClick.values
+        XCTAssertLessThan(times.max()! - times.min()!, 0.02, "\(firstClick)")
+        // The source starts just before frame 0, so the click is near 1.0 s.
+        XCTAssertEqual(firstClick[2]!, 1.0, accuracy: 0.25)
     }
 
     func testStartTwiceFails() async throws {

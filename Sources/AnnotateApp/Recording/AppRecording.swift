@@ -118,8 +118,21 @@ final class AppFrameProvider: FrameProviding, @unchecked Sendable {
     private let synthetic: Bool
     private let lock = NSLock()
     private var recorder: ScreenRecorder?
+    private var target: (@MainActor @Sendable () -> (CGDirectDisplayID?, [CGWindowID]))?
+
     /// The display and the windows to leave out, for a one-shot frame.
-    @MainActor var oneShotTarget: (() -> (CGDirectDisplayID?, [CGWindowID]))?
+    var oneShotTarget: (@MainActor @Sendable () -> (CGDirectDisplayID?, [CGWindowID]))? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return target
+        }
+        set {
+            lock.lock()
+            target = newValue
+            lock.unlock()
+        }
+    }
 
     init(ink: any FrameProviding, synthetic: Bool) {
         self.ink = ink

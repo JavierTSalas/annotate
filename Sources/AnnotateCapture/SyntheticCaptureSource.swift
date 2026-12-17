@@ -21,6 +21,10 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
         /// Seconds from the start during which system audio sends nothing,
         /// as macOS does while nothing plays.
         public var systemAudioBreaks: [ClosedRange<Double>] = []
+        /// Seconds from the start of 5 ms clicks on every audio source at the
+        /// same host time. When set, the sources send silence between clicks
+        /// instead of tones. Used to check that tracks line up.
+        public var clicks: [Double] = []
         public init() {}
     }
 
@@ -179,7 +183,10 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
         pcm.frameLength = AVAudioFrameCount(count)
         for i in 0..<Int(count) {
             let t = Double(clock.written + Int64(i)) / rate
-            let value = Float(0.2 * sin(2 * .pi * frequency * t))
+            var value = Float(0.2 * sin(2 * .pi * frequency * t))
+            if !options.clicks.isEmpty {
+                value = options.clicks.contains { t >= $0 && t < $0 + 0.005 } ? 0.5 : 0
+            }
             for c in 0..<Int(channels) { data[c][i] = value }
         }
         let pts = clock.start + CMTime(value: clock.written, timescale: CMTimeScale(rate))
