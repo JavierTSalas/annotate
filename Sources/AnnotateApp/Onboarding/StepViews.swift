@@ -1,5 +1,6 @@
 import AnnotateCore
 import AppKit
+import Combine
 import Observation
 import SwiftUI
 
@@ -648,50 +649,148 @@ struct Waveform: View {
     }
 }
 
-// MARK: 5. Drive
+// MARK: 6. Drive
 
 struct DriveStep: View {
     let model: OnboardingModel
     private let sample = UTCStamp.now().fileName
 
     var body: some View {
-        StepLayout(title: "Connect Google Drive", text: text, note: model.driveStatus, model: model) {
-            ZStack {
-                BrandTokens.ground
-                VStack(spacing: 14) {
-                    ZStack {
-                        Image(systemName: "folder")
-                            .font(.system(size: 34, weight: .regular))
-                            .foregroundStyle(BrandTokens.text)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 13, weight: .heavy))
-                            .foregroundStyle(BrandTokens.coral)
-                            .offset(y: 3)
-                    }
-                    .accessibilityHidden(true)
-                    Text("My Drive / Annotate /").font(BrandTokens.mono).foregroundStyle(BrandTokens.textSecondary)
-                    Text("\(sample)/").font(BrandTokens.mono).foregroundStyle(BrandTokens.coral)
-                }
-            }
+        StepLayout(title: DriveCopy.title(model.driveOption), text: text, note: model.driveStatus, model: model) {
+            DrivePicture(option: model.driveOption, localPath: localPath, sample: sample)
         } buttons: {
-            Button("Skip") { model.next() }.buttonStyle(QuietButtonStyle())
-            Button(model.connectingDrive ? "Connecting…" : primaryTitle) { model.connectDrive() }
-                .buttonStyle(CoralButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.connectingDrive || (!model.canSignIn && model.driveFolder == nil))
+            DriveButtons(model: model)
+        }
+        .onAppear { model.refreshDrive() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // The person can come back from the browser, or from the Drive installer.
+            model.refreshDrive()
         }
     }
 
-    private var primaryTitle: String { model.canSignIn ? "Connect Drive" : "Use Drive Folder" }
-
     private var text: String {
-        if model.canSignIn { return "Sessions upload after you stop. Annotate sees only files it makes." }
-        if model.driveFolder != nil { return "Sessions copy into your Google Drive folder after you stop." }
-        return "Install Google Drive for desktop to sync sessions, or skip. You can connect later in Settings."
+        if model.connectingDrive { return DriveCopy.unverifiedHint }
+        return DriveCopy.text(model.driveOption, calendar: model.asksForCalendar)
+    }
+
+    private var localPath: String {
+        (model.store.settings.sessionsRootURL.path as NSString).abbreviatingWithTildeInPath
     }
 }
 
-// MARK: 6. Meet tip
+/// The words of the Drive step, one set for each `DriveOption`.
+enum DriveCopy {
+    static let unverifiedHint =
+        "Google can show \u{201C}Google hasn\u{2019}t verified this app\u{201D}. Select Advanced, then Go to Annotate."
+
+    static func title(_ option: DriveOption) -> String {
+        switch option {
+        case .connected: return "Google Drive is ready"
+        case .signIn: return "Connect Google Drive"
+        case .folder: return "Sync with Google Drive"
+        case .localOnly: return "Sessions stay on this Mac"
+        }
+    }
+
+    static func text(_ option: DriveOption, calendar: Bool) -> String {
+        switch option {
+        case .connected(let email):
+            let who = email.map { "as \($0)" } ?? "to Google"
+            return "You are signed in \(who). Sessions upload after you stop recording."
+        case .signIn:
+            let base = "Sessions upload after you stop recording. Annotate sees only the files it makes."
+            return calendar ? base + " It uses your calendar for meeting names and the record link." : base
+        case .folder:
+            return "Google Drive for desktop is on this Mac. Sessions copy into its folder after you stop recording."
+        case .localOnly:
+            return "To sync later, install Google Drive for desktop. Annotate finds it by itself. Settings has the options."
+        }
+    }
+
+    static func primary(_ option: DriveOption, connecting: Bool, syncIsOn: Bool) -> String {
+        switch option {
+        case .connected: return syncIsOn ? "Continue" : "Use Google Drive"
+        case .signIn: return connecting ? "Open Sign-In Again" : "Connect Google Drive"
+        case .folder: return "Use Drive Folder"
+        case .localOnly: return "Continue"
+        }
+    }
+}
+
+/// The buttons of the Drive step. No state has a disabled button.
+private struct DriveButtons: View {
+    let model: OnboardingModel
+
+    var body: some View {
+        if model.driveOption == .localOnly {
+            Button("Get Google Drive") { model.getDriveForDesktop() }
+                .buttonStyle(QuietButtonStyle())
+                .help("Opens the download page of Google Drive for desktop.")
+        } else {
+            Button("Not Now") { model.skipDrive() }.buttonStyle(QuietButtonStyle())
+        }
+        Button(primaryTitle) { model.connectDrive() }
+            .buttonStyle(CoralButtonStyle())
+            .keyboardShortcut(.defaultAction)
+    }
+
+    private var primaryTitle: String {
+        DriveCopy.primary(model.driveOption, connecting: model.connectingDrive,
+                          syncIsOn: model.store.settings.syncMode == .googleSignIn)
+    }
+}
+
+/// The picture of the Drive step: where a session goes.
+private struct DrivePicture: View {
+    let option: DriveOption
+    let localPath: String
+    let sample: String
+
+    var body: some View {
+        ZStack {
+            BrandTokens.ground
+            VStack(spacing: 14) {
+                DriveGlyph(symbol: symbol, checked: option != .localOnly)
+                Text(place).font(BrandTokens.mono).foregroundStyle(BrandTokens.textSecondary)
+                    .lineLimit(1).truncationMode(.middle)
+                Text("\(sample)/").font(BrandTokens.mono).foregroundStyle(BrandTokens.coral)
+            }
+            .padding(.horizontal, 24)
+        }
+    }
+
+    private var symbol: String { option == .localOnly ? "laptopcomputer" : "folder" }
+
+    private var place: String {
+        switch option {
+        case .localOnly: return "\(localPath)/"
+        case .connected(let email): return email.map { "\($0) / Annotate /" } ?? "My Drive / Annotate /"
+        case .signIn, .folder: return "My Drive / Annotate /"
+        }
+    }
+}
+
+private struct DriveGlyph: View {
+    let symbol: String
+    let checked: Bool
+
+    var body: some View {
+        ZStack {
+            Image(systemName: symbol)
+                .font(.system(size: 34, weight: .regular))
+                .foregroundStyle(BrandTokens.text)
+            if checked {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(BrandTokens.coral)
+                    .offset(y: 3)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: 7. Meet tip
 
 struct MeetTipStep: View {
     let model: OnboardingModel

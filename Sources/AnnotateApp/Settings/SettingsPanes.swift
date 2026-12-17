@@ -233,7 +233,45 @@ private struct MeetingsPane: View {
             } header: { Text("Google Meet") } footer: {
                 Text("Automatic recording stops when the call ends.")
             }
+            MeetingHandoffSection(store: store)
         }
+    }
+}
+
+/// What Annotate does with the session when a call ends.
+private struct MeetingHandoffSection: View {
+    let store: SettingsStore
+
+    var body: some View {
+        Section {
+            Picker("Share the session folder with", selection: store.binding(\.meetingShareWith)) {
+                Text("Nobody").tag(MeetingSharePolicy.nobody)
+                Text("Invitees in my domain").tag(MeetingSharePolicy.sameDomain)
+                Text("All invitees").tag(MeetingSharePolicy.allInvitees)
+            }
+            Toggle(isOn: store.binding(\.meetingCalendarLink)) {
+                Text("Add the record link to the calendar event")
+                Text("Invitees find the recording in the event.")
+            }
+            if !usesGoogleSignIn { MeetingHandoffHint() }
+        } header: { Text("When a call ends") } footer: {
+            Text("Invitees get view access in Google Drive. Drive sends no email.")
+        }
+    }
+
+    private var usesGoogleSignIn: Bool { store.settings.syncMode == .googleSignIn }
+}
+
+/// Sharing and the calendar link need the Google sign-in of Drive sync.
+private struct MeetingHandoffHint: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "info.circle").foregroundStyle(.secondary)
+            Text("These two need Google Drive (sign in).").foregroundStyle(.secondary)
+            Spacer()
+            Button("Open Sessions") { SettingsWindow.show(.sync) }
+        }
+        .font(.callout)
     }
 }
 
@@ -241,8 +279,6 @@ private struct MeetingsPane: View {
 
 private struct SessionsPane: View {
     let store: SettingsStore
-    @State private var connecting = false
-    @State private var message: String?
 
     var body: some View {
         Form {
@@ -286,17 +322,7 @@ private struct SessionsPane: View {
         case .off:
             EmptyView()
         case .googleSignIn:
-            LabeledContent("Account") {
-                HStack {
-                    if let message { Text(message).foregroundStyle(.secondary) }
-                    Button(connecting ? "Connecting…" : "Connect", action: connect)
-                        .disabled(connecting || SettingsWindow.connectGoogleDrive == nil)
-                }
-            }
-            if SettingsWindow.connectGoogleDrive == nil {
-                Text("Google sign-in is not in this build yet. Use the Drive for desktop folder.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            GoogleAccountRow(store: store)
         case .driveFolder:
             LabeledContent("Folder") {
                 if let folder = DriveFolderLocator.myDrive() {
@@ -326,24 +352,97 @@ private struct SessionsPane: View {
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
-    private func connect() {
-        guard let hook = SettingsWindow.connectGoogleDrive else { return }
-        connecting = true
-        Task {
-            do { message = try await hook().map { "Connected as \($0)" } ?? "Connected" } catch {
-                message = "Sign-in failed. \(error.localizedDescription)"
-            }
-            connecting = false
-        }
-    }
-
     static func abbreviated(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
 }
 
+/// The Google account of Drive sync: Connect, or the address and Sign Out.
+private struct GoogleAccountRow: View {
+    let store: SettingsStore
+    @State private var available = GoogleConnect.isAvailable
+    @State private var account: GoogleConnect.Account?
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            LabeledContent("Account") {
+                HStack(spacing: 8) {
+                    Text(status).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    accountButton
+                }
+            }
+            if let problem {
+                Text(problem).font(.caption).foregroundStyle(.secondary)
+            } else if !available {
+                Text(Self.noClient).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+        }
+        .task { await reload() }
+    }
+
+    static let noClient: String = "This build has no Google client id. Use the Google Drive for desktop folder, "
+        + "or run: annotate sync config --mode google --client-id ID --client-secret SECRET"
+
+    @ViewBuilder private var accountButton: some View {
+        if account != nil {
+            Button("Sign Out", action: signOut).disabled(busy)
+        } else {
+            Button(busy ? "Open Sign-In Again" : "Connect…", action: connect).disabled(!available)
+        }
+    }
+
+    private var status: String {
+        if let account { return account.email ?? "Connected" }
+        return busy ? "Finish the sign-in in your browser." : "Not connected"
+    }
+
+    private func reload() async {
+        available = GoogleConnect.isAvailable
+        account = await GoogleConnect.account()
+    }
+
+    /// Each press opens the consent page again. Only the last attempt changes the row.
+    private func connect() {
+        attempt += 1
+        let mine = attempt
+        busy = true
+        problem = nil
+        let calendar = GoogleConnect.wantsCalendar(store.settings)
+        Task { @MainActor in
+            do {
+                let result = try await GoogleConnect.signIn(calendar: calendar)
+                guard mine == attempt else { return }
+                account = result
+                SettingsWindow.show(.sync)
+            } catch {
+                guard mine == attempt else { return }
+                problem = "The sign-in did not finish. Try again."
+            }
+            busy = false
+        }
+    }
+
+    private func signOut() {
+        attempt += 1
+        busy = true
+        Task { @MainActor in
+            await GoogleConnect.signOut()
+            account = await GoogleConnect.account()
+            busy = false
+        }
+    }
+}
+
 /// Finds `~/Library/CloudStorage/GoogleDrive-*/My Drive`.
+@MainActor
 enum DriveFolderLocator {
+    /// Where macOS mounts cloud drives. Tests replace it.
+    static var cloudStorage: URL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/CloudStorage")
+
     static func myDrive() -> URL? {
-        let cloud = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/CloudStorage")
+        let cloud = cloudStorage
         let entries = (try? FileManager.default.contentsOfDirectory(at: cloud, includingPropertiesForKeys: nil)) ?? []
         return entries
             .filter { $0.lastPathComponent.hasPrefix("GoogleDrive-") }

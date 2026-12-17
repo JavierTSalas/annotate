@@ -26,11 +26,13 @@ My Drive/
 
 ## Google sign-in
 
-1. Open **Settings** › **Sync**. Choose **Google sign-in**.
-2. Your browser opens. Sign in and allow access.
-3. The CLI way: `annotate sync login`.
+1. Onboarding offers **Connect Google Drive** when the build has a Google client. Later, open **Settings** › **Sessions**, choose **Google Drive (sign in)** and click **Connect…**.
+2. Your browser opens. Sign in and allow access. The window continues by itself.
+3. The CLI way: `annotate sync login`. The app and the CLI share one sign-in.
 
-Annotate asks for the `drive.file` scope only. It can see and change only the files that Annotate creates. It cannot read the rest of your Drive.
+Annotate asks for the `drive.file` scope. It can see and change only the files that Annotate creates. It cannot read the rest of your Drive.
+
+When a meeting calendar setting is on (**Settings** › **Meetings**), the sign-in from the app also asks for `calendar.events`. Annotate uses it for the meeting name, the invitees and the record link in the event.
 
 The token is in your macOS Keychain.
 
@@ -52,7 +54,7 @@ Google sign-in needs an OAuth client for a desktop app:
 Use this mode when you have no OAuth client.
 
 1. Install Google Drive for desktop and sign in.
-2. Open **Settings** › **Sync**. Choose **Drive folder**.
+2. Onboarding offers **Use Drive Folder**. Later, open **Settings** › **Sessions** and choose **Google Drive for desktop folder**.
 
 Annotate finds `~/Library/CloudStorage/GoogleDrive-*/My Drive`. It never records into that folder. It copies the session after stop.
 
