@@ -98,7 +98,13 @@ struct StepLayout<Picture: View, Buttons: View>: View {
             }
             Spacer(minLength: 12)
             HStack(spacing: 12) {
-                if showsBack && model.step != .draw {
+                if model.step == .draw {
+                    Button("Skip setup") { model.finish() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(BrandTokens.textTertiary)
+                        .help("Close and start using Annotate. Settings has every option.")
+                } else if showsBack {
                     Button("Back") { model.back() }
                         .buttonStyle(.plain)
                         .font(.system(size: 13, weight: .medium))

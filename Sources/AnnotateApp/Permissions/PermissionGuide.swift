@@ -52,12 +52,12 @@ enum PermissionGuide {
         }
         close()
         let model = PermissionGuideModel(target: target, onGranted: onGranted)
-        let host = NSHostingController(rootView: PermissionGuideView(model: model))
-        host.sizingOptions = [.preferredContentSize]
-        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 300),
+        let host = FirstClickHostingView(rootView: PermissionGuideView(model: model))
+        let p = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
                         styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel, .utilityWindow],
                         backing: .buffered, defer: false)
-        p.contentViewController = host
+        p.contentView = host
+        p.setContentSize(host.fittingSize)
         p.titlebarAppearsTransparent = true
         p.titleVisibility = .hidden
         p.isFloatingPanel = true
