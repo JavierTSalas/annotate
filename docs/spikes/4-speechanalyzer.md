@@ -1,6 +1,6 @@
 # Spike 4: SpeechAnalyzer
 
-**Status:** desk research and code done. Measurements on a real Mac are PENDING.
+**Status:** first real-Mac run done (2026-12-17). The 1 h speed test and the 10-line time check are PENDING.
 
 ## Question
 
@@ -44,10 +44,14 @@ Record:
 ## Result
 
 - Desk research: the API does what the design needs.
-- Speed: PENDING.
-- Time accuracy: PENDING.
-- Prompts: PENDING.
-- Model download: PENDING.
+- Mac: MacBook Air, Apple silicon, macOS 26.2, Swift 6.2.1.
+- Locales: 9 English locales installed, 30 supported. No download was needed for en-US.
+- Short clip: a 7.2 s clip gave 4 correct lines in 0.8 s (real-time factor 0.11).
+- Prompts: none. The CLI transcribed with no Speech Recognition prompt.
+- E2E test (`ANNOTATE_SPEECH_E2E=1`): pass.
+- Speed for 1 h: PENDING.
+- Time accuracy (10 lines within 0.5 s): PENDING.
+- Model download size and time: PENDING (the model was already installed).
 
 ## Decision
 
@@ -62,6 +66,6 @@ Record:
 
 ## Open risks
 
-- **Privacy prompt.** The `annotate` CLI has no `Info.plist`. If macOS asks for Speech Recognition permission, a binary with no usage string can be stopped. The real-Mac run checks this. Fallback: run transcription from `Annotate.app`, which has the usage strings.
+- **Privacy prompt.** Closed: the first run showed no prompt for the CLI.
 - **Speed on older Apple silicon.** The run must confirm the benchmark on the person's Mac.
 - **Missing time ranges.** One forum report shows results without `audioTimeRange`. The code then uses the range of the whole result, so a line can be long. The real-Mac run checks the share of timed tokens.
