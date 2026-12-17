@@ -1,0 +1,61 @@
+# Privacy
+
+**Short version:** Annotate keeps everything on your Mac. Nothing leaves your Mac unless you turn on Drive sync. Annotate has no server, no account and no analytics.
+
+## What Annotate records
+
+| Data | When | Where it goes |
+| --- | --- | --- |
+| Screen video of one display, with your ink | Only while Recording is on | The session folder |
+| System audio: the other people in the call, and any other sound your Mac plays | Only while Recording is on | Track 1 of the recording |
+| Your microphone | Only while Recording is on | Track 2 of the recording |
+| A screenshot at the end of each moment | Each time you draw in screen or whiteboard mode, with or without a recording | `moments/` |
+| Your strokes | Same as screenshots | `session.json`, `moments/*.json` |
+| A transcript of both tracks | After you stop, when the transcript is on | `transcript.json`, `transcript.md` |
+
+The screenshot shows the whole display. It can show notifications, other windows and private data. Turn on **Do Not Disturb** during calls.
+
+Annotate does not record:
+
+- Anything while Recording is off, except moment screenshots when you draw.
+- The playground.
+- Its own floating bar and wheel.
+- Your keystrokes. The hotkey is a system hotkey. Annotate sees only that chord.
+
+## Where it is stored
+
+| Item | Path |
+| --- | --- |
+| Sessions | `~/Movies/Annotate/` (setting `sessions_root`) |
+| Settings | `~/Library/Application Support/Annotate/settings.json` |
+| Google token | macOS Keychain *(planned)* |
+
+The files are not encrypted by Annotate. FileVault protects them at rest.
+To delete a session, delete its folder.
+
+## What leaves your Mac
+
+| Data | Leaves when | To |
+| --- | --- | --- |
+| Session folders | You turn on Google sign-in sync | Your Google Drive, `Annotate/` folder |
+| Session folders | You turn on Drive folder sync | The Google Drive for desktop folder. Google's app uploads it. |
+| Nothing else | | |
+
+- The transcript runs on your Mac with Apple SpeechAnalyzer. Audio is not sent to Apple or to anyone else. macOS may download the speech model once.
+- Google sign-in asks for `drive.file` only. Annotate can reach only the files it created. It cannot read the rest of your Drive.
+- Annotate has no telemetry and no crash reporter.
+- Once a session is in Drive, Drive's sharing rules apply. Share the folder with care.
+
+## Agents
+
+An agent that reads a session folder, through the CLI or through Drive, sees everything in it: screenshots, transcript and video. Give an agent only the sessions it needs.
+
+## Consent
+
+You record other people. Tell them before you start. Your employer or local law can require consent from every person in the call. This is your responsibility.
+
+Annotate shows that it records: a coral dot and a timer in the menu bar. macOS also shows its own screen recording indicator. The other people in the call do not see these.
+
+## Status
+
+This page describes the design. Capture is in review. Drive sync and the transcript are planned. This page changes when they ship.

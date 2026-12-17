@@ -1,0 +1,211 @@
+# CLI reference
+
+`annotate` controls the app and works with session folders. Every function of Annotate has a command, so a script or an agent can test it without a mouse.
+
+The text below follows the `--help` output of each command. Run `annotate help <command>` for the current text.
+
+| Command | Status | Runs on |
+| --- | --- | --- |
+| [`sessions list`](#sessions-list) | Available | macOS, Linux |
+| [`sessions show`](#sessions-show) | Available | macOS, Linux |
+| [`sessions verify`](#sessions-verify) | Available | macOS, Linux |
+| [`sessions rebuild`](#sessions-rebuild) | Available | macOS, Linux |
+| [`simulate`](#simulate) | Available | macOS, Linux |
+| [`capture record`](#capture-record) | In review (PR 2) | macOS |
+| [`capture screenshot`](#capture-screenshot) | In review (PR 2) | macOS |
+| [`capture inspect`](#capture-inspect) | In review (PR 2) | macOS |
+| [`doctor`](#doctor) | In review (PR 2) | macOS |
+| [Planned commands](#planned-commands) | Planned | |
+
+Common rules:
+
+- A session argument is the path of a session folder. Quote it: folder names contain a space.
+- `--json` prints JSON with snake_case keys, for scripts and agents.
+- Exit code 0 is success. Exit code 1 means a check failed. Other codes are usage errors.
+- `~` expands in every path.
+
+```text
+annotate [--version] [--help] <command>
+```
+
+## sessions list
+
+List the sessions in a folder, newest first.
+
+```text
+annotate sessions list [--root <root>] [--json]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--root <root>` | The folder that holds the sessions. Default: `~/Movies/Annotate` |
+| `--json` | Print JSON: `id`, `path`, `started_at`, `moments`, `recordings`, `transcript` |
+
+```text
+$ annotate sessions list --root Examples
+2026-12-17T04-48-59Z weekly-sync  moments: 2  recordings: 1  transcript: yes
+```
+
+## sessions show
+
+Print a session as Markdown or JSON.
+
+```text
+annotate sessions show <folder> [--format md|json]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `<folder>` | The session folder |
+| `--format md` | Default. The same text as `SESSION.md`, built from the manifest and the transcript. |
+| `--format json` | The manifest, as in `session.json` |
+
+## sessions verify
+
+Check a session folder against the [session format](session-format.md). Exit code 1 on errors.
+
+```text
+annotate sessions verify <folder> [--json]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `<folder>` | The session folder |
+| `--json` | Print `valid`, `moments`, `recordings` and `issues` (each with `severity` and `message`) |
+
+```text
+$ annotate sessions verify "Examples/2026-12-17T04-48-59Z weekly-sync"
+OK: 2 moments, 1 recordings, 0 warnings
+```
+
+## sessions rebuild
+
+Restore `session.json` and `SESSION.md` from `events.jsonl`, for example after a crash.
+
+```text
+annotate sessions rebuild <folder>
+```
+
+Run `sessions verify` after it.
+
+## simulate
+
+Write a synthetic session through the real engine. It needs no screen and no permissions.
+
+```text
+annotate simulate --out <out> [--start <utc>] [--title <title>]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--out <out>` | The folder to create the session in. Required. |
+| `--start <utc>` | Session start as UTC, for example `2026-12-17T04:48:59.120Z`. Default: now. |
+| `--title <title>` | Session title. Default: `Simulated session` |
+
+It prints the path of the new session folder.
+
+```sh
+annotate sessions verify "$(annotate simulate --out /tmp/sessions)"
+```
+
+## capture record
+
+**In review.** Record a session: video, system audio (track 1) and microphone (track 2).
+Ctrl-C stops early and keeps the recording.
+
+```text
+annotate capture record [--seconds <n>] [--out <dir>] [--title <title>]
+                        [--synthetic] [--display <id>] [--exclude-window <id> ...]
+                        [--microphone-id <id>] [--no-system-audio] [--no-microphone]
+                        [--codec hevc|h264] [--fragment-seconds <n>]
+                        [--max-long-edge <px>] [--json]
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--seconds <n>` | `10` | Seconds to record |
+| `--out <dir>` | `~/Movies/Annotate` | The folder to create the session in |
+| `--title <title>` | none | Session title |
+| `--synthetic` | off | Use a synthetic source. It needs no screen and no permission. |
+| `--display <id>` | main display | The display to record, from `annotate doctor` |
+| `--exclude-window <id>` | none | A window id to leave out of the video. Repeat for more. |
+| `--microphone-id <id>` | system default | Microphone device id, from `annotate doctor` |
+| `--no-system-audio` | off | Do not record system audio. Track 1 holds silence. |
+| `--no-microphone` | off | Do not record the microphone. Track 2 holds silence. |
+| `--codec <codec>` | `hevc`, then `h264` | Video codec |
+| `--fragment-seconds <n>` | `2` | Seconds between fragments. A killed recording keeps all but the last fragment. |
+| `--max-long-edge <px>` | `2560` | Long edge of the video, in pixels |
+| `--json` | off | Print the result as JSON, with one audio report for each track |
+
+Test the whole pipeline with no permissions:
+
+```sh
+annotate capture record --synthetic --seconds 5 --out /tmp/sessions
+```
+
+## capture screenshot
+
+**In review.** Write one PNG of the display now.
+
+```text
+annotate capture screenshot [--out <file>] [--max-long-edge <px>]
+                            [--synthetic] [--display <id>] [--exclude-window <id> ...]
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--out <file>` | `./screenshot_<UTC>.png` | The PNG file |
+| `--max-long-edge <px>` | `2560` | Long edge of the image, in pixels |
+
+The source options are the same as for `capture record`.
+
+## capture inspect
+
+**In review.** Read a recording as a player does. Exit code 1 when it does not meet the expectations.
+
+```text
+annotate capture inspect <file> [--audio-tracks <n>] [--min-seconds <s>] [--decode] [--json]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `<file>` | The recording file |
+| `--audio-tracks <n>` | Expected number of audio tracks |
+| `--min-seconds <s>` | Minimum video duration in seconds |
+| `--decode` | Decode every video frame |
+| `--json` | Print JSON |
+
+## doctor
+
+**In review.** Check permissions, displays, audio inputs and encoders. Exit code 1 on problems.
+
+```text
+annotate doctor [--json]
+```
+
+## Planned commands
+
+These commands are designed and not built. The names can change.
+
+| Command | Does |
+| --- | --- |
+| `annotate status` | Pen, tool, mode and recording state of the running app |
+| `annotate pen on\|off` | Switch the pen |
+| `annotate tool pencil\|eraser` | Choose the tool |
+| `annotate draw` | Draw a stroke through the mouse code path |
+| `annotate undo`, `redo`, `clear` | Edit the ink |
+| `annotate mode screen\|whiteboard\|playground` | Change the mode |
+| `annotate bench` | Measure the performance budget. Fails when a target is missed. |
+| `annotate selftest` | 10 s recording with scripted strokes, then verify |
+| `annotate transcribe <session>` | Transcribe a session on device |
+| `annotate transcribe --audio <file>` | Transcribe any audio file |
+| `annotate sync login\|logout\|status` | Google Drive sign-in and queue state |
+| `annotate sync now <session>` | Upload a session now |
+| `annotate settings show` | Print the settings |
+| `annotate settings set <key> <value>` | Change a setting |
+| `annotate moments <session>` | List moments by UTC time or video offset |
+| `annotate transcript <session> --from <t> --to <t>` | Read a transcript window |
+| `annotate sessions export <session> --for-agent` | One compact bundle for a model |
+| `annotate mcp` | A read-only MCP server over stdio for agents |
+
+The app commands talk to the running app over a Unix socket at `~/Library/Application Support/Annotate/control.sock`.
