@@ -1,5 +1,6 @@
 import AnnotateCore
 import AppKit
+import QuartzCore
 
 /// Builds the parts of the app and wires them together.
 ///
