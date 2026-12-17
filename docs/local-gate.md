@@ -40,13 +40,18 @@ A new worktree has an empty `.build`, so FluidAudio and every target compile aga
    - else the test classes named after its folder, else the tests of its target;
    - `Package.swift` or `Package.resolved`: every test.
 4. **Each test runs once.** No repeat runs. Run again only the tests that failed.
-5. **Silent.** `ANNOTATE_SILENT=1`. No sounds.
+5. **Safe.** `ANNOTATE_SILENT=1`: no sounds. Settings, support files, sessions and the agent home
+   go to a new temporary folder (the gate prints it), unless you set
+   `ANNOTATE_SETTINGS_FILE`, `ANNOTATE_SUPPORT_DIR`, `ANNOTATE_SESSIONS_ROOT` or `ANNOTATE_AGENT_HOME`.
+   The gate does not set `ANNOTATE_SNAPSHOT_DIR`.
 
 ## Rules for the Mac
 
 - Use at most 3 slots at once. The Mac has 8 GB.
 - Keep a slot for each kind of work. Do not make a new worktree for each pull request.
 - Do not delete `.build` and do not run `swift package clean`. Both make the next build cold.
-- Run `--all` once before a merge to the main line. Use the changed tests for each fix.
+- `--all` is required before a merge to the main line and before an install. The test choice
+  goes by name. It can miss a test that uses a changed type only through another type.
+  Use the changed tests for each fix.
 - The gate never pushes. With `--base`, the merge stays in the slot.
 - `--app` makes the signed app from the debug build. It does not install it.

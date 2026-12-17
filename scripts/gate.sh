@@ -24,7 +24,9 @@
 #   - Only the tests that the change touches run, each once.
 #
 # It never pushes, never deletes a folder, never runs `swift package clean`,
-# and plays no sounds (ANNOTATE_SILENT=1).
+# plays no sounds (ANNOTATE_SILENT=1), and gives the tests temporary folders for
+# settings, support files, sessions and the agent home (ANNOTATE_SETTINGS_FILE,
+# ANNOTATE_SUPPORT_DIR, ANNOTATE_SESSIONS_ROOT, ANNOTATE_AGENT_HOME) unless set.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -160,6 +162,16 @@ status=0
 if ((tests)); then
   t=$(now)
   export ANNOTATE_SILENT=1
+  # Test folders: a test that forgets its own folder never reaches the real ones.
+  # Set them yourself to keep them; else each run gets a fresh temporary folder.
+  sandbox="$(mktemp -d "${TMPDIR:-/tmp}/annotate-gate.XXXXXX")"
+  : "${ANNOTATE_SETTINGS_FILE:=$sandbox/settings.json}"
+  : "${ANNOTATE_SUPPORT_DIR:=$sandbox/support}"
+  : "${ANNOTATE_SESSIONS_ROOT:=$sandbox/sessions}"
+  : "${ANNOTATE_AGENT_HOME:=$sandbox/agent-home}"
+  export ANNOTATE_SETTINGS_FILE ANNOTATE_SUPPORT_DIR ANNOTATE_SESSIONS_ROOT ANNOTATE_AGENT_HOME
+  mkdir -p "$ANNOTATE_SUPPORT_DIR" "$ANNOTATE_SESSIONS_ROOT" "$ANNOTATE_AGENT_HOME"
+  log "Test folders: settings $ANNOTATE_SETTINGS_FILE, support $ANNOTATE_SUPPORT_DIR, sessions $ANNOTATE_SESSIONS_ROOT, agent home $ANNOTATE_AGENT_HOME"
   if [[ "$sel" == __ALL__ ]]; then
     log "Test: all"
     swift test --skip-build || status=1
