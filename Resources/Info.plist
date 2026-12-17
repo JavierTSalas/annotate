@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.annotate.app</string>
+	<key>CFBundleName</key>
+	<string>Annotate</string>
+	<key>CFBundleDisplayName</key>
+	<string>Annotate</string>
+	<key>CFBundleExecutable</key>
+	<string>Annotate</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Annotate records your screen and saves a screenshot each time you finish a drawing.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Annotate records your voice with the meeting audio, so the transcript has both sides.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Annotate turns the recorded audio into a transcript on this Mac.</string>
+</dict>
+</plist>

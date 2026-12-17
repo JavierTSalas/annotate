@@ -228,4 +228,20 @@ final class AnnotationEngineTests: XCTestCase {
         _ = e.setPen(armed: false, at: 2_000)
         XCTAssertEqual(e.tick(at: 62_000), [.inkExpired])
     }
+
+    // MARK: Expiry time
+
+    func testExpiresAtFollowsTheLastActivity() {
+        var e = armed(expiryMs: 10_000)
+        XCTAssertEqual(e.expiresAtMs, 10_000)
+        _ = e.strokeBegan(at: 1_000)
+        XCTAssertNil(e.expiresAtMs, "no fade while the pen is down")
+        _ = e.strokeEnded(points: points(), at: 1_200)
+        XCTAssertEqual(e.expiresAtMs, 11_200)
+        _ = e.tick(at: 11_200)
+        XCTAssertNil(e.expiresAtMs)
+        var never = armed(expiryMs: 0)
+        draw(&never, at: 0)
+        XCTAssertNil(never.expiresAtMs)
+    }
 }

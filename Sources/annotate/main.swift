@@ -27,7 +27,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     var list: [ParsableCommand.Type] = [Sessions.self, Simulate.self]
 
     // A. Ink and control: `Sources/annotate/ControlCommands.swift`
-    list += []
+    list += [StatusCommand.self, PenCommand.self, ToolCommand.self, DrawCommand.self, UndoCommand.self, RedoCommand.self, ClearCommand.self, ModeCommand.self, BenchCommand.self, HotkeyCommand.self]
 
     // B. Capture: `Sources/annotate/CaptureCommands.swift`
     list += captureSubcommands
@@ -36,7 +36,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     list += []
 
     // F. Transcript: `Sources/annotate/TranscribeCommands.swift`
-    list += []
+    list += transcribeSubcommands
 
     // G. Onboarding and settings: `Sources/annotate/SettingsCommands.swift`
     list += settingsSubcommands

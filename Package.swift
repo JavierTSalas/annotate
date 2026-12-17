@@ -27,6 +27,7 @@ targets += [
     .testTarget(name: "AnnotateCaptureTests", dependencies: ["AnnotateCapture", "AnnotateCore"]),
     // On-device transcription of the audio tracks.
     .target(name: "AnnotateSpeech", dependencies: ["AnnotateCore"]),
+    .testTarget(name: "AnnotateSpeechTests", dependencies: ["AnnotateSpeech", "AnnotateCore"]),
     // Google sign-in, resumable upload, Drive-folder copy.
     .target(name: "AnnotateDrive", dependencies: ["AnnotateCore"]),
     // The menu bar app: overlay, floating bar, wheel, onboarding.
@@ -34,6 +35,8 @@ targets += [
         name: "AnnotateApp",
         dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
     ),
+    // Offscreen rendering, synthetic mouse, controller and bench tests of the app.
+    .testTarget(name: "AnnotateAppTests", dependencies: ["AnnotateApp", "AnnotateCore"]),
 ]
 targets.append(.testTarget(name: "AnnotateOnboardingTests", dependencies: ["AnnotateApp", "AnnotateCore"]))
 cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
