@@ -102,6 +102,17 @@ The layers do not import each other. They meet in `Sources/AnnotateCore/Seams.sw
 
 Icon, menu bar glyph states, color and motion tokens, designs for the bar, the wheel and onboarding, README art.
 
+Outputs that other workstreams use (pull request 1):
+
+| Output | Path | Used by |
+| --- | --- | --- |
+| Tokens: color, type, motion, shapes of bar and wheel | `Brand/tokens/annotate-tokens.json` | A, G |
+| App icon, every macOS size | `Brand/icon/AppIcon.appiconset`, master `Brand/icon/annotate-icon.svg` | H |
+| README hero, 2560 x 1280 | `docs/brand/hero.png` | I |
+| Brand guide | `docs/brand/README.md` | all |
+
+The ink color is signal coral, `#FF5B45`. The halo is `#0D0D0F` at 55%, 2 pt.
+
 ## E. Foundation and integration
 
 **Owns:** `Sources/AnnotateCore/` (shared rules), `Sources/annotate/main.swift`, `.github/workflows/ci.yml`, `docs/workstreams.md`, `docs/session-format.md`.
