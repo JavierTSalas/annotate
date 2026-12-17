@@ -38,6 +38,10 @@ final class BrowserAutomation {
     static let known: [Browser] = [
         Browser(bundleID: "com.apple.Safari", name: "Safari"),
         Browser(bundleID: "com.google.Chrome", name: "Google Chrome"),
+        Browser(bundleID: "com.microsoft.edgemac", name: "Microsoft Edge"),
+        Browser(bundleID: "com.brave.Browser", name: "Brave"),
+        Browser(bundleID: "company.thebrowser.Browser", name: "Arc"),
+        Browser(bundleID: "com.vivaldi.Vivaldi", name: "Vivaldi"),
     ]
 
     /// The installed browsers, Safari first.
