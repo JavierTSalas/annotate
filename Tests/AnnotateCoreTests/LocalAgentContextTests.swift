@@ -84,6 +84,7 @@ final class LocalAgentContextTests: XCTestCase {
         XCTAssertEqual(value(after: "--setting-sources", in: a), "user", "No settings of a project")
         XCTAssertEqual(value(after: "--permission-mode", in: a), "dontAsk")
         XCTAssertEqual(value(after: "--output-format", in: a), "stream-json", "The start report must be readable")
+        XCTAssertTrue(a.contains("--include-hook-events"), "A hook must show in the stream")
         XCTAssertEqual(value(after: "--system-prompt", in: a), job().system, "The agent's own prompt is replaced")
         XCTAssertEqual(value(after: "--model", in: a), "haiku")
         XCTAssertEqual(value(after: "--json-schema", in: a), job().schema)
@@ -135,7 +136,10 @@ final class LocalAgentContextTests: XCTestCase {
         XCTAssertEqual(c.answerFile?.deletingLastPathComponent().path, context.folder.path)
         XCTAssertEqual(try String(contentsOf: c.input, encoding: .utf8), job().system + "\n\n" + job().prompt)
         XCTAssertFalse(a.contains { $0.contains("SESSION TEXT") })
-        XCTAssertFalse(a.contains("-c"), "No server without the demo")
+        XCTAssertFalse(a.contains { $0.hasPrefix("mcp_servers") }, "No server without the demo")
+        for off in ["features.apps=false", "features.browser_use=false", "features.computer_use=false", "project_doc_max_bytes=0"] {
+            XCTAssertTrue(a.contains(off), off)
+        }
         XCTAssertEqual(c.environment["OPENAI_API_KEY"], "o")
         XCTAssertNil(c.environment["ANTHROPIC_API_KEY"])
 
@@ -147,12 +151,16 @@ final class LocalAgentContextTests: XCTestCase {
 
     // MARK: The check of the event stream
 
-    private func initLine(_ context: AgentContext, tools: [String] = [], servers: [String] = [], plugins: [String] = [], cwd: String? = nil) -> String {
+    /// The start report of Claude Code 2.1.337 in safe mode: the plugins of the person are
+    /// listed and turned off, and five built-in agents are listed with no tool to start them.
+    private func initLine(_ context: AgentContext, tools: [String] = [], servers: [String] = [], skills: [String] = [], cwd: String? = nil) -> String {
         let e: JSONValue = [
             "type": "system", "subtype": "init", "cwd": .string(cwd ?? context.folder.path), "model": "claude-haiku-5-5",
             "tools": .array(tools.map(JSONValue.string)),
             "mcp_servers": .array(servers.map { ["name": .string($0), "status": "connected"] }),
-            "plugins": .array(plugins.map { ["name": .string($0), "path": "/p"] }),
+            "plugins": [["name": "my-plugin", "path": "/p"], ["name": "built-in", "path": "/b"]],
+            "agents": ["claude", "Explore", "general-purpose", "Plan", "web-fetch"],
+            "slash_commands": [], "skills": .array(skills.map(JSONValue.string)),
         ]
         return e.text()
     }
@@ -190,7 +198,8 @@ final class LocalAgentContextTests: XCTestCase {
         XCTAssertEqual(violation(check, initLine(context, tools: ["StructuredOutput", "Bash"])), .tool("Bash"))
         XCTAssertEqual(violation(check, initLine(context, tools: ["mcp__github__create_issue"])), .tool("mcp__github__create_issue"))
         XCTAssertEqual(violation(check, initLine(context, servers: ["github"])), .server("github"))
-        XCTAssertEqual(violation(check, initLine(context, plugins: ["my-plugin"])), .plugin("my-plugin"))
+        XCTAssertEqual(violation(check, initLine(context, skills: ["deploy"])), .skill("deploy"))
+        XCTAssertNil(violation(check, initLine(context)), "Plugins that are listed and turned off are no violation")
         XCTAssertEqual(violation(check, initLine(context, cwd: "/Users/dana/Projects/app")), .folder("/Users/dana/Projects/app"))
         XCTAssertEqual(violation(check, #"{"type":"system","subtype":"hook_started","hook_name":"SessionStart:log","hook_event":"SessionStart"}"#),
                        .hook("SessionStart:log"))
@@ -330,6 +339,30 @@ final class LocalAgentContextTests: XCTestCase {
         } catch let failure as LocalAgentRunner.Failure {
             XCTAssertEqual(failure, .agent("Not logged in"))
         }
+    }
+
+    func testACancelledTaskStopsTheAgent() async throws {
+        let context = try AgentContext.make(env: env)
+        let command = try LocalAgentIsolation.command(for: .claudeCode, executable: try fake("""
+        \(cleanInit)
+        sleep 3
+        touch "$FOLDER/went-on"
+        echo '{"type":"result","is_error":false,"result":"ok","structured_output":{"title":"x"}}'
+        """), job: job(), in: context, env: env)
+        let check = AgentStreamCheck(agent: .claudeCode, context: context)
+        let task = Task { try await LocalAgentRunner(timeout: 20).run(command, check: check) }
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let start = Date()
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("A cancelled run gives no answer")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1, "The stop must not wait for the agent")
+        try await Task.sleep(nanoseconds: 3_200_000_000)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: context.file("went-on").path), "The agent went on after the stop")
     }
 
     func testCodexWritesItsAnswerToAFileOfTheRun() async throws {
