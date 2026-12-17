@@ -1,0 +1,231 @@
+import AnnotateCore
+import ArgumentParser
+import Foundation
+
+#if canImport(AnnotateCapture)
+import AnnotateCapture
+import CoreGraphics
+
+/// Subcommands that need the capture layer. Empty on Linux and Windows.
+var captureSubcommands: [ParsableCommand.Type] { [Capture.self, Doctor.self] }
+
+/// Lets the recorder queue call the session store. The CLI touches the store
+/// only before `start` returns and after `stop` returns, so access never overlaps.
+private final class StoreBox: @unchecked Sendable {
+    let store: SessionStore
+    init(_ store: SessionStore) { self.store = store }
+}
+
+private func eprint(_ text: String) {
+    FileHandle.standardError.write(Data((text + "\n").utf8))
+}
+
+struct Capture: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Record the screen with system audio and microphone. Take a screenshot. Inspect a recording.",
+        subcommands: [Record.self, Screenshot.self, Inspect.self]
+    )
+
+    struct SourceOptions: ParsableArguments {
+        @Flag(help: "Use a synthetic source. It needs no screen and no permission.") var synthetic = false
+        @Option(help: "The display to record, from `annotate doctor`. Default: the main display.") var display: UInt32?
+        @Option(name: .customLong("exclude-window"), help: "A window id to leave out of the video. Repeat for more.")
+        var excludeWindow: [UInt32] = []
+        @Option(help: "Microphone device id, from `annotate doctor`. Default: the system default.") var microphoneId: String?
+
+        func makeSource() -> CaptureSource {
+            if synthetic { return SyntheticCaptureSource() }
+            return ScreenCaptureSource(displayID: display, excludedWindowIDs: excludeWindow,
+                                       microphoneDeviceID: microphoneId)
+        }
+    }
+
+    struct Record: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Record a session: video, system audio (track 1) and microphone (track 2).",
+            discussion: "Ctrl-C stops early and keeps the recording. Check the result with `annotate sessions verify`.")
+
+        @Option(help: "Seconds to record.") var seconds: Double = 10
+        @Option(help: "The folder to create the session in. Default: ~/Movies/Annotate") var out: String?
+        @Option(help: "Session title.") var title: String?
+        @OptionGroup var source: SourceOptions
+        @Flag(help: "Do not record system audio. Track 1 holds silence.") var noSystemAudio = false
+        @Flag(help: "Do not record the microphone. Track 2 holds silence.") var noMicrophone = false
+        @Option(help: "Video codec: hevc or h264. Default: hevc, then h264.") var codec: String?
+        @Option(help: "Seconds between fragments. A killed recording keeps all but the last fragment.")
+        var fragmentSeconds: Double = 2
+        @Option(help: "Long edge of the video, in pixels.") var maxLongEdge: Int = 2560
+        @Flag(help: "Print JSON.") var json = false
+
+        struct Output: Encodable {
+            var session: String
+            var recording: ScreenRecorder.Result
+        }
+
+        func run() async throws {
+            var settings = RecordingSettings()
+            settings.systemAudio = !noSystemAudio
+            settings.microphone = !noMicrophone
+            settings.fragmentIntervalSeconds = fragmentSeconds
+            settings.maxLongEdge = maxLongEdge
+            if let codec {
+                guard let c = VideoCodec(rawValue: codec) else { throw ValidationError("Codec must be hevc or h264") }
+                settings.codecs = [c]
+            }
+
+            let root = out.map(folderURL) ?? defaultRoot()
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let box = StoreBox(try SessionStore(root: root, anchor: MonotonicClock.anchor(), title: title))
+            let recorder = ScreenRecorder(source: source.makeSource(), settings: settings) { started in
+                try box.store.recordingStarted(
+                    atMonotonicMs: started.hostMs, widthPx: started.size.width, heightPx: started.size.height,
+                    codec: started.codec.manifestName, audioTracks: started.audioTracks)
+            }
+
+            let t0 = MonotonicClock.nowMs()
+            try await recorder.start()
+            eprint("Recording \(box.store.folder.path) (first frame after \(MonotonicClock.nowMs() - t0) ms). Ctrl-C stops.")
+            await waitForStop(seconds: seconds)
+
+            let result = try await recorder.stop()
+            try box.store.finish(atMonotonicMs: result.endedHostMs)
+            if json { return try printJSON(Output(session: box.store.folder.path, recording: result)) }
+            print(box.store.folder.path)
+            eprint(summary(result))
+        }
+
+        private func summary(_ r: ScreenRecorder.Result) -> String {
+            let mb = Double(r.bytes) / 1_048_576
+            let perHour = r.durationMs > 0 ? mb * 3_600_000 / Double(r.durationMs) / 1024 : 0
+            var lines = [
+                "\(r.file.lastPathComponent): \(r.size.width)x\(r.size.height) \(r.codec.rawValue), "
+                    + "\(String(format: "%.1f", Double(r.durationMs) / 1000)) s, \(r.videoFrames) frames "
+                    + "(\(r.droppedVideoFrames) dropped), \(String(format: "%.1f", mb)) MB "
+                    + "(\(String(format: "%.2f", perHour)) GB per hour)",
+            ]
+            for a in r.audio {
+                lines.append("  audio \(a.index) \(a.source): \(a.frames) frames, input rates \(a.inputSampleRates), "
+                    + "gaps \(a.gaps), max drift \(String(format: "%.1f", a.maxDriftMs)) ms, dropped \(a.dropped)"
+                    + (a.silenceFilled ? ", silence" : ""))
+            }
+            return lines.joined(separator: "\n")
+        }
+    }
+
+    struct Screenshot: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Write one PNG of the display now.")
+        @Option(help: "The PNG file. Default: ./screenshot_<UTC>.png") var out: String?
+        @Option(help: "Long edge of the image, in pixels.") var maxLongEdge: Int = 2560
+        @OptionGroup var source: SourceOptions
+
+        func run() async throws {
+            let t0 = MonotonicClock.nowMs()
+            let provider = CaptureFrameProvider(source: source.makeSource(), maxLongEdge: maxLongEdge)
+            let png = try await provider.currentFramePNG()
+            let elapsed = MonotonicClock.nowMs() - t0
+            let url = out.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
+                ?? URL(fileURLWithPath: "screenshot_\(UTCStamp.now().fileName).png")
+            try png.write(to: url, options: .atomic)
+            let size = ImageEncoding.pngSize(png)
+            print(url.path)
+            eprint("\(size?.width ?? 0)x\(size?.height ?? 0), \(png.count / 1024) KB, \(elapsed) ms")
+        }
+    }
+
+    struct Inspect: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Read a recording as a player does. Exit code 1 when it does not meet the expectations.")
+        @Argument(help: "The recording file.") var file: String
+        @Option(help: "Expected number of audio tracks.") var audioTracks: Int?
+        @Option(help: "Minimum video duration in seconds.") var minSeconds: Double?
+        @Flag(help: "Decode every video frame.") var decode = false
+        @Flag(help: "Print JSON.") var json = false
+
+        func run() async throws {
+            let url = URL(fileURLWithPath: (file as NSString).expandingTildeInPath)
+            let report = try await MediaInspector.inspect(url)
+            var problems: [String] = []
+            if !report.playable { problems.append("not playable") }
+            if report.videoTracks.isEmpty { problems.append("no video track") }
+            if let audioTracks, report.audioTracks.count != audioTracks {
+                problems.append("\(report.audioTracks.count) audio tracks, expected \(audioTracks)")
+            }
+            let videoSeconds = report.videoTracks.first?.durationSeconds ?? 0
+            if let minSeconds, videoSeconds < minSeconds {
+                problems.append("video is \(String(format: "%.2f", videoSeconds)) s, expected at least \(minSeconds) s")
+            }
+            var decoded: Int?
+            if decode { decoded = try await MediaInspector.decodeVideo(url) }
+
+            if json {
+                struct Output: Encodable { var report: MediaInspector.Report; var decodedFrames: Int?; var problems: [String] }
+                try printJSON(Output(report: report, decodedFrames: decoded, problems: problems))
+            } else {
+                print("\(url.lastPathComponent): \(report.bytes / 1024) KB, \(String(format: "%.2f", report.durationSeconds)) s, playable: \(report.playable)")
+                for t in report.tracks {
+                    var line = "  track \(t.id) \(t.mediaType) \(t.codec) \(String(format: "%.2f", t.durationSeconds)) s"
+                    if let w = t.width, let h = t.height { line += " \(w)x\(h)" }
+                    if let fps = t.frameRate { line += " \(String(format: "%.1f", fps)) fps" }
+                    if let rate = t.sampleRate { line += " \(Int(rate)) Hz" }
+                    if let ch = t.channels { line += " \(ch) ch" }
+                    print(line)
+                }
+                if let decoded { print("  decoded \(decoded) video frames") }
+                problems.forEach { print("error: \($0)") }
+            }
+            if !problems.isEmpty { throw ExitCode(1) }
+        }
+    }
+}
+
+struct Doctor: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Check permissions, displays, audio inputs and encoders. Exit code 1 on problems.")
+    @Flag(help: "Print JSON.") var json = false
+
+    func run() throws {
+        let r = CaptureDoctor.report()
+        if json {
+            try printJSON(r)
+        } else {
+            print("macOS \(r.macosVersion)")
+            print("Screen Recording: \(r.screenRecording)")
+            print("Microphone: \(r.microphone)")
+            for d in r.displays {
+                print("Display \(d.id)\(d.main ? " (main)" : ""): \(d.widthPx)x\(d.heightPx), records at \(d.recordingSize.width)x\(d.recordingSize.height)")
+            }
+            for a in r.audioInputs {
+                print("Microphone \(a.name)\(a.isDefault ? " (default)" : "")\(a.bluetooth ? " bluetooth" : ""): \(a.id)")
+            }
+            for e in r.encoders { print("Encoder \(e.codec): \(e.name)\(e.hardware ? " (hardware)" : "")") }
+            print("Recording codec: \(r.recordingCodec ?? "none")")
+            r.problems.forEach { print("problem: \($0)") }
+            if r.ok { print("OK") }
+        }
+        if !r.ok { throw ExitCode(1) }
+    }
+}
+
+/// Returns after `seconds`, or at the first Ctrl-C.
+private func waitForStop(seconds: Double) async {
+    signal(SIGINT, SIG_IGN)
+    let signals = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+    let (stream, continuation) = AsyncStream<Void>.makeStream()
+    signals.setEventHandler { continuation.yield() }
+    signals.resume()
+    let timer = Task {
+        try? await Task.sleep(for: .milliseconds(Int64(seconds * 1000)))
+        continuation.yield()
+    }
+    for await _ in stream { break }
+    timer.cancel()
+    signals.cancel()
+    signal(SIGINT, SIG_DFL)
+}
+
+#else
+
+/// Subcommands that need the capture layer. Empty on Linux and Windows.
+var captureSubcommands: [ParsableCommand.Type] { [] }
+
+#endif

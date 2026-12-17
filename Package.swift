@@ -24,6 +24,7 @@ var products: [Product] = [
 targets += [
     // Screen, system audio and microphone to a recording. Frames for moments.
     .target(name: "AnnotateCapture", dependencies: ["AnnotateCore"]),
+    .testTarget(name: "AnnotateCaptureTests", dependencies: ["AnnotateCapture", "AnnotateCore"]),
     // On-device transcription of the audio tracks.
     .target(name: "AnnotateSpeech", dependencies: ["AnnotateCore"]),
     // Google sign-in, resumable upload, Drive-folder copy.
