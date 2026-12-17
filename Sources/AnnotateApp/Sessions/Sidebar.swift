@@ -36,6 +36,10 @@ struct Sidebar: View {
                     SidebarHeading("Views")
                     page("Calendar", "calendar", .calendar)
                     page("Storage", "externaldrive", .storage)
+                    SidebarItem(title: "Dictionary", symbol: "character.book.closed",
+                                count: state.dictionary.newCount > 0 ? state.dictionary.newCount : nil,
+                                selected: state.page == .dictionary) { state.show(.dictionary) }
+                        .accessibilityValue(state.dictionary.newCount > 0 ? "\(state.dictionary.newCount) new words" : "")
                     SidebarHeading("Settings")
                     ForEach(SettingsWindow.Pane.allCases, id: \.self) { p in
                         SidebarItem(title: p.title, symbol: p.symbol, selected: state.page == .settings(p),
@@ -89,6 +93,7 @@ struct SidebarRail: View {
             icon("rectangle.stack", "Library", state.page == .library) { state.show(.library) }
             icon("calendar", "Calendar", state.page == .calendar) { state.show(.calendar) }
             icon("externaldrive", "Storage", state.page == .storage) { state.show(.storage) }
+            icon("character.book.closed", "Dictionary", state.page == .dictionary) { state.show(.dictionary) }
             Spacer()
             icon("gearshape", "Settings (⌘,)", { if case .settings = state.page { return true }; return false }()) { state.show(.settings(.general)) }
             icon("sidebar.left", "Show the sidebar (⌃⌘S)", false) { state.showSidebar = true }.padding(.bottom, 10)

@@ -9,7 +9,7 @@ import SwiftUI
 @Observable
 final class GlobalSearch {
     enum Action: String, CaseIterable {
-        case record, meetings, calendar, storage, connectAgent, guide, light, dark, automatic
+        case record, meetings, calendar, storage, dictionary, connectAgent, guide, light, dark, automatic
 
         @MainActor var title: String {
             switch self {
@@ -17,6 +17,7 @@ final class GlobalSearch {
             case .meetings: return "Show meetings only"
             case .calendar: return "Open the calendar"
             case .storage: return "Free up space on this Mac"
+            case .dictionary: return "Open the dictionary"
             case .connectAgent: return "Connect an AI agent"
             case .guide: return "Show the guide"
             case .light: return "Light appearance"
@@ -31,6 +32,7 @@ final class GlobalSearch {
             case .meetings: return "video"
             case .calendar: return "calendar"
             case .storage: return "externaldrive"
+            case .dictionary: return "character.book.closed"
             case .connectAgent: return "sparkles"
             case .guide: return "questionmark.circle"
             case .light: return "sun.max"
@@ -45,6 +47,7 @@ final class GlobalSearch {
             case .meetings: return "meetings calls invites"
             case .calendar: return "calendar week schedule"
             case .storage: return "storage drive space offload"
+            case .dictionary: return "dictionary words names vocabulary spelling transcript"
             case .connectAgent: return "agent claude mcp connect ai"
             case .guide: return "guide help tour learn how"
             case .light, .dark, .automatic: return "appearance theme light dark automatic mode"
