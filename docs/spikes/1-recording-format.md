@@ -159,20 +159,16 @@ All values are TBD.
 
 ## Decision
 
-**Provisional.** Keep fragmented MP4 with 2 s fragments. Confirm or change after the real-Mac part.
+**Provisional.** Write a fragmented MP4 with 2 s fragments while recording. After a normal stop, rewrite it with `Remuxer.optimizeForPlayback`: no fragments, `moov` first, no re-encode, same track order. Confirm or change after the real-Mac part.
 
-If a check fails, use one of these fallbacks:
+- A killed recording keeps the fragmented file. It plays up to the last fragment (CI checks this).
+- A stopped recording is a plain MP4 that browsers, QuickTime and Drive read and seek.
+- If the rewrite fails, the fragmented file stays. `ScreenRecorder.Result.optimized` is then false.
+- Cost: the stop takes longer, and the disk needs twice the file size for a short time. Measure both in part B.
 
-- **(a) Remux after stop.** Write the fragmented MP4 during the recording. After a normal stop, copy it to a non-fragmented MP4 with `AVAssetExportSession` and the passthrough preset. No re-encode. Replace the file when the copy is complete. A killed recording keeps the fragmented file.
-  - Good: the shared file is a plain MP4 that every player reads. Kill recovery stays.
-  - Bad: the stop takes longer, and the disk needs twice the size for a short time.
-- **(b) QuickTime container (`.mov`).** Write `AVFileType.mov` with the same fragment interval.
-  - Good: QuickTime reads it natively. Fragments also work in `.mov`.
-  - Bad: Drive preview and other players can be weaker with `.mov`. The session format names the file `.mp4`, so AnnotateCore and `sessions verify` must change.
+**Fallback:** if QuickTime or Drive still fails, write `AVFileType.mov`. That changes the session format, so ask first.
 
-**Recommendation:** If QuickTime or Drive fails on the fragmented file, use (a). It keeps the file name, the session format and kill recovery.
-
-If Drive plays only track 1, accept it. Track 1 is system audio, which holds the other people in the call. The microphone track is still in the file for the transcript and for desktop players.
+**Audio layout:** track 1 is the mix of system audio and microphone. Browsers and the Drive preview play only track 1, so both sides of the meeting are audible there. Track 2 is system audio, track 3 is the microphone, track 4 is the meeting app alone.
 
 ## Browser seek check
 
