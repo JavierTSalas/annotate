@@ -1,26 +1,13 @@
 name: Release
 
 # Builds Annotate.app on macOS and checks it with scripts/release/verify.sh.
-# - Pull requests: the zip is a workflow artifact (Actions run page, 14 days).
-# - Push to the base branch or master: the zip replaces the assets of the
-#   rolling "nightly" prerelease, so the latest build has one stable link.
+# Runs only by hand (Actions tab, "Run workflow"). Each run uploads the zip
+# as a workflow artifact (14 days) and replaces the assets of the rolling
+# "nightly" prerelease, so the latest build has one stable link.
 # Signing: ad hoc by default. When the Developer ID secrets exist, the app is
 # signed with Developer ID and notarized. See docs/release.md.
 
 on:
-  push:
-    branches: [master, main, claude/project-thread-6q9s1f]
-  # A pull request builds the app bundle only when it changes packaging
-  # files. Each push to the base branch still builds it. This keeps the
-  # macOS runners free for the build and test job of other pull requests.
-  pull_request:
-    paths:
-      - "scripts/**"
-      - "Package.swift"
-      - "Sources/AnnotateApp/Resources/**"
-      - "Sources/AnnotateApp/Info.plist"
-      - "docs/release.md"
-      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 concurrency:
