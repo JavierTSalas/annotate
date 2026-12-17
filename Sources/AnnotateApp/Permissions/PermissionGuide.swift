@@ -17,9 +17,9 @@ enum AppLocation {
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
     }
 
-    static var icon: NSImage {
+    @MainActor static var icon: NSImage {
         if let url = appURL { return NSWorkspace.shared.icon(forFile: url.path) }
-        return NSApp.applicationIconImage ?? NSImage()
+        return NSApplication.shared.applicationIconImage ?? NSImage()
     }
 }
 

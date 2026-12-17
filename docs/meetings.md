@@ -101,6 +101,22 @@ it closes after 30 s. When the calendar title arrives, the open offer shows
 it. After a stop from the coordinator, it runs the handoff.
 `MeetingCoordinator.install()` must run before launch (AppDelegate).
 
+Each decision writes one log line: offer shown, offer accepted, auto record
+or stop, calendar lookup result or the reason it was skipped, handoff steps
+or the reason they were skipped. Read them with:
+
+```sh
+log show --predicate 'subsystem == "com.annotate.app" AND category == "meetings"' --last 1h
+```
+
+A stop from the coordinator writes `reason` (`meeting_offer` or
+`meeting_auto`) on `recording_stopped` and `session_ended` in
+`events.jsonl`. Other stops set `SessionStore.stopReason` (`bar`, `menu`,
+`quit`) before they stop.
+
+To grant the Calendar scope: sign in to Google in Settings > Sync, then
+Sessions > Calendar > Connect Google Calendar.
+
 ## Session format
 
 `session.json` has an optional `meeting` object. `events.jsonl` has a

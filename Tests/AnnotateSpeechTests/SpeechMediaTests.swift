@@ -100,6 +100,16 @@ final class AVAudioExtractorTests: XCTestCase {
         XCTAssertEqual(Double(firstLoudFrame * mic.envelopeFrameMs), 1_000, accuracy: 40)
     }
 
+    func testSliceCopiesATimeRange() async throws {
+        let wav = dir.appendingPathComponent("tone.caf")
+        try TestMedia.tone(wav, seconds: 2, hz: 440)
+        let extractor = AVAudioExtractor()
+        let audio = try await extractor.extract(from: wav, audioTrackIndex: 1, to: dir.appendingPathComponent("x.caf"))
+        let part = try extractor.slice(audio.url, from: 0.5, to: 1.25, output: dir.appendingPathComponent("part.caf"))
+        let file = try AVAudioFile(forReading: part)
+        XCTAssertEqual(Double(file.length) / 16_000, 0.75, accuracy: 0.01)
+    }
+
     func testSilenceIsDetected() async throws {
         let wav = dir.appendingPathComponent("silence.caf")
         try TestMedia.tone(wav, seconds: 1, hz: 440, amplitude: 0)
@@ -178,6 +188,45 @@ final class AppleSpeechRecognizerTests: XCTestCase {
         XCTAssertTrue(text.contains("forecast"), text)
         XCTAssertGreaterThanOrEqual(lines.count, 2, "Two sentences give two lines")
         XCTAssertLessThan(lines.first?.offsetMs ?? .max, 1_000)
+    }
+
+    /// A phone participant says one sentence after 290 s of exact zeros.
+    /// The transcriber cuts the silence away, so the sentence is found at 290 s.
+    func testShortSentenceAfterLongSilence() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ANNOTATE_SPEECH_E2E"] == "1",
+                          "Set ANNOTATE_SPEECH_E2E=1 to run SpeechAnalyzer")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("e2e-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let aiff = dir.appendingPathComponent("say.aiff")
+        let say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-o", aiff.path, "Sorry, I was on mute. Can you hear me now?"]
+        try say.run()
+        say.waitUntilExit()
+
+        // 290 s of zeros, then the sentence, as 16 kHz mono float.
+        let speech = try AVAudioFile(forReading: aiff)
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: speech.processingFormat.sampleRate,
+                                   channels: 1, interleaved: false)!
+        let long = dir.appendingPathComponent("long.caf")
+        let out = try AVAudioFile(forWriting: long, settings: format.settings, commonFormat: .pcmFormatFloat32,
+                                  interleaved: false)
+        let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate * 290))!
+        silence.frameLength = silence.frameCapacity
+        try out.write(from: silence)
+        let words = AVAudioPCMBuffer(pcmFormat: speech.processingFormat, frameCapacity: AVAudioFrameCount(speech.length))!
+        try speech.read(into: words)
+        try out.write(from: words)
+        out.close()
+
+        let transcriber = OnDeviceTranscriber(recognizer: AppleSpeechRecognizer(priority: .userInitiated),
+                                              extractor: AVAudioExtractor(), locale: "en-US")
+        let lines = try await transcriber.transcribe(audioFile: long, speaker: .others,
+                                                     recordingStartedAt: UTCStamp("2026-12-17T04:49:00.120Z")!)
+        let text = lines.map(\.text).joined(separator: " ").lowercased()
+        XCTAssertTrue(text.contains("hear me"), text)
+        XCTAssertEqual(Double(lines.first?.offsetMs ?? 0), 290_000, accuracy: 500)
     }
 }
 #endif

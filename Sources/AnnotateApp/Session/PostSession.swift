@@ -19,6 +19,13 @@ final class PostSession {
             let post = PostSession()
             shared = post
             model.session.onSessionEnded = { [weak post] folder in post?.sessionEnded(folder) }
+            // The speech model takes seconds to load. Load it while the recording runs.
+            model.session.onRecordingStarted = {
+                let settings = SettingsStore.shared.settings
+                guard settings.transcribeAfterRecording else { return }
+                let locale = settings.transcriptLocale
+                Task.detached(priority: .utility) { await AppleSpeechRecognizer.prewarm(locale: locale) }
+            }
             // Raw audio is large. It goes after 7 days, with or without a transcript.
             let root = model.session.root
             Task.detached(priority: .utility) { RawAudio.pruneExpired(sessionsRoot: root) }

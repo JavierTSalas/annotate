@@ -40,9 +40,10 @@ targets += [
         dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive", "AnnotateMeetings"]
     ),
     // Offscreen rendering, synthetic mouse, controller and bench tests of the app.
-    .testTarget(name: "AnnotateAppTests", dependencies: ["AnnotateApp", "AnnotateCore"]),
+    .testTarget(name: "AnnotateAppTests", dependencies: ["AnnotateApp", "AnnotateCore", "AnnotateDrive"]),
 ]
-targets.append(.testTarget(name: "AnnotateOnboardingTests", dependencies: ["AnnotateApp", "AnnotateCore"]))
+targets.append(.testTarget(name: "AnnotateOnboardingTests",
+                           dependencies: ["AnnotateApp", "AnnotateCore", "AnnotateDrive"]))
 cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive", "AnnotateMeetings"]
 products.append(.executable(name: "AnnotateApp", targets: ["AnnotateApp"]))
 #endif

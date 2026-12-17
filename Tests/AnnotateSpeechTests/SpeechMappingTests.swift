@@ -73,6 +73,36 @@ final class SegmentBuilderTests: XCTestCase {
         XCTAssertEqual(Double(lines[0].endedAt.milliseconds(since: recordingStart)), 3_020, accuracy: 20)
     }
 
+    /// The Mac case: the first word's range starts where the result before
+    /// ended, at 12.96 s, and holds the tail of the sentence before it.
+    /// The word itself starts at 17.1 s.
+    func testFirstWordRangeWithTheTailOfTheSentenceBefore() {
+        var envelope = [Float](repeating: 0.001, count: 1_000)   // 20 s
+        for i in 648..<700 { envelope[i] = 0.2 }   // 12.96 to 14.0 s: the tail before
+        for i in 855..<900 { envelope[i] = 0.25 }  // 17.1 to 18.0 s: this line
+        let phrase = RecognizedPhrase(text: "Third sentence.", start: 12.96, end: 18.06, tokens: words([
+            ("Third", 12.96, 17.5), (" sentence.", 17.5, 18.0),
+        ]))
+        let lines = SegmentBuilder().segments(from: [phrase], speaker: .others, recordingStartedAt: recordingStart,
+                                              envelope: envelope)
+        XCTAssertEqual(Double(lines[0].offsetMs), 17_080, accuracy: 30)
+        XCTAssertEqual(Double(lines[0].endedAt.milliseconds(since: recordingStart)), 18_000, accuracy: 30)
+    }
+
+    func testAPauseInsideTheLineDoesNotMoveTheStart() {
+        // Sound 1.0 to 2.0 s, a 0.5 s pause, sound 2.5 to 4.0 s. The first
+        // word ends at 1.4 s, so the pause after it is not an onset.
+        var envelope = [Float](repeating: 0, count: 250)
+        for i in 50..<100 { envelope[i] = 0.2 }
+        for i in 125..<200 { envelope[i] = 0.2 }
+        let phrase = RecognizedPhrase(text: "One two three.", start: 1.0, end: 4.0, tokens: words([
+            ("One", 1.0, 1.4), (" two", 1.4, 2.0), (" three.", 2.5, 4.0),
+        ]))
+        let lines = SegmentBuilder().segments(from: [phrase], speaker: .me, recordingStartedAt: recordingStart,
+                                              envelope: envelope)
+        XCTAssertEqual(lines[0].offsetMs, 1_000)
+    }
+
     func testEnvelopeNeverMakesALineLongerOrMovesASilentLine() {
         let loud = [Float](repeating: 0.3, count: 100)
         let phrase = RecognizedPhrase(text: "All sound.", start: 0.5, end: 1.0)
@@ -97,6 +127,40 @@ final class SegmentBuilderTests: XCTestCase {
         let lines = SegmentBuilder().segments(from: phrases, speaker: .others, recordingStartedAt: recordingStart)
         XCTAssertEqual(lines.map(\.text), ["First.", "Second."])
         XCTAssertGreaterThanOrEqual(lines[0].endedAt, lines[0].startedAt)
+    }
+}
+
+final class SpeechRegionsTests: XCTestCase {
+    func testFindsOneShortSentenceAfterLongSilence() {
+        // 20 ms frames: zeros for 290 s, then 5 s of sound, then 1 s of zeros.
+        var envelope = [Float](repeating: 0, count: 14_800)
+        for i in 14_500..<14_750 { envelope[i] = 0.2 }
+        let regions = SpeechRegions.find(envelope: envelope, frameMs: 20)
+        XCTAssertEqual(regions.count, 1)
+        XCTAssertEqual(regions[0].lowerBound, 289.5, accuracy: 0.001)
+        XCTAssertEqual(regions[0].upperBound, 295.5, accuracy: 0.001)
+        XCTAssertTrue(SpeechRegions.worthSplitting(regions, durationSeconds: 296))
+    }
+
+    func testShortPausesStayInOneRegion() {
+        var envelope = [Float](repeating: 0.1, count: 1_000)
+        for i in 300..<500 { envelope[i] = 0 }   // 4 s pause
+        let regions = SpeechRegions.find(envelope: envelope, frameMs: 20)
+        XCTAssertEqual(regions.count, 1)
+        XCTAssertFalse(SpeechRegions.worthSplitting(regions, durationSeconds: 20))
+    }
+
+    func testLongGapSplitsAndShiftMovesTimes() {
+        var envelope = [Float](repeating: 0, count: 3_000)   // 60 s
+        for i in 0..<100 { envelope[i] = 0.1 }               // 0 to 2 s
+        for i in 2_500..<2_600 { envelope[i] = 0.1 }         // 50 to 52 s
+        let regions = SpeechRegions.find(envelope: envelope, frameMs: 20)
+        XCTAssertEqual(regions.count, 2)
+        XCTAssertEqual(regions[1].lowerBound, 49.5, accuracy: 0.001)
+        let moved = SpeechRegions.shift([RecognizedPhrase(text: "Hi.", start: 1, end: 2,
+                                                          tokens: words([("Hi.", 1, 2)]))], by: 49.5)
+        XCTAssertEqual(moved[0].start, 50.5)
+        XCTAssertEqual(moved[0].tokens[0].end, 51.5)
     }
 }
 
@@ -156,6 +220,11 @@ struct FakeExtractor: AudioExtracting {
         _ = FileManager.default.createFile(atPath: output.path, contents: Data())
         audio.url = output
         return audio
+    }
+
+    func slice(_ audio: URL, from start: Double, to end: Double, output: URL) throws -> URL {
+        _ = FileManager.default.createFile(atPath: output.path, contents: Data("\(start)".utf8))
+        return output
     }
 }
 
@@ -316,6 +385,21 @@ final class OnDeviceTranscriberTests: XCTestCase {
         XCTAssertEqual(RawAudio.pruneExpired(sessionsRoot: root), ["old"])
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("old/raw").path))
         XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("new/raw/a.system.caf").path))
+    }
+
+    func testLateSentenceIsReadFromItsOwnPartAtItsRealTime() async throws {
+        var envelope = [Float](repeating: 0, count: 14_800)
+        for i in 14_500..<14_750 { envelope[i] = 0.2 }
+        let track = ExtractedAudio(url: URL(fileURLWithPath: "/dev/null"), startOffsetMs: 0, durationMs: 296_000,
+                                   peak: 0.4, envelope: envelope, envelopeFrameMs: 20)
+        // The recognizer hears the sentence 0.5 s into the part.
+        let recognizer = FakeRecognizer(byFile: ["part0.caf": [RecognizedPhrase(text: "Can you hear me?", start: 0.5, end: 2)]])
+        let transcriber = OnDeviceTranscriber(recognizer: recognizer, extractor: FakeExtractor(tracks: [1: track]))
+        let lines = try await transcriber.transcribe(audioFile: root.appendingPathComponent("call.m4a"),
+                                                     speaker: .others, recordingStartedAt: recordingStart)
+        XCTAssertEqual(recognizer.calls.all, ["part0.caf"], "The 290 s of zeros are not read")
+        XCTAssertEqual(lines.map(\.text), ["Can you hear me?"])
+        XCTAssertEqual(Double(lines[0].offsetMs), 290_000, accuracy: 30)
     }
 
     func testSessionWithoutRecordingFails() async throws {

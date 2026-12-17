@@ -18,8 +18,15 @@ final class SessionHost {
     var capture: (any SessionCapture)?
     /// Called after a session ends, with its folder: transcript, review page, sync.
     var onSessionEnded: ((URL) -> Void)?
+    /// Called after a recording starts: load the speech model ahead of the stop.
+    var onRecordingStarted: (() -> Void)?
 
     private(set) var store: SessionStore?
+    /// True while `end()` runs. Capture can take seconds to stop, and no
+    /// event may land after the session's end time.
+    private(set) var isEnding = false
+    /// The open session, or nil once it has started to end.
+    var liveStore: SessionStore? { isEnding ? nil : store }
     private(set) var recordingSince: Date?
     private(set) var lastError: String?
     private(set) var momentsSaved = 0
@@ -117,20 +124,27 @@ final class SessionHost {
                 try await capture.start(store: store)
             } catch {
                 lastError = "The recording did not start: \(error)"
-                onChange?()
+                // No recording: close the session now, so that no empty folder stays open.
+                await end()
                 return
             }
         }
         recordingSince = Date()
+        onRecordingStarted?()
         onChange?()
     }
 
-    func stopRecording() async {
-        await end()
+    /// Stops the recording. `reason` goes to `recording_stopped` and
+    /// `session_ended`: bar, menu, cli, quit or a meeting reason.
+    func stopRecording(reason: String? = nil) async {
+        await end(reason: reason)
     }
 
     /// Finishes the open session, if any.
-    func end() async {
+    func end(reason: String? = nil) async {
+        if let reason { store?.stopReason = reason }
+        isEnding = true
+        defer { isEnding = false }
         await drain()
         var endMs = MonotonicClock.nowMs()
         if recordingSince != nil, let capture, let videoEnd = await capture.stop() { endMs = videoEnd }

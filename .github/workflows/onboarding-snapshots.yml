@@ -36,6 +36,10 @@ jobs:
           if grep -E "(Onboarding|Settings|Permissions)/.*(type-check|took [0-9]+ms)" build.log; then
             echo "::error::Slow type checking in onboarding or settings code"; exit 1
           fi
+          # A warning here can be an error with the person's compiler, for example an actor isolation warning.
+          if grep -E "Sources/AnnotateApp/(Onboarding|Settings|Permissions)/.*: warning:" build.log; then
+            echo "::error::Compiler warning in onboarding or settings code"; exit 1
+          fi
       - name: Render
         env:
           ANNOTATE_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots

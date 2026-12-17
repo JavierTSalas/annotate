@@ -22,7 +22,11 @@ final class OnboardingModel {
     let store = SettingsStore.shared
     let permissions = PermissionCenter.shared
 
-    init(flow: OnboardingFlow) { self.flow = flow }
+    init(flow: OnboardingFlow) {
+        self.flow = flow
+        driveFolder = DriveFolderLocator.myDrive()
+        canSignIn = GoogleConnect.isAvailable
+    }
 
     var step: OnboardingStep { flow.step }
 
@@ -77,6 +81,7 @@ final class OnboardingModel {
         persist()
         updateWatching()
         if step == .context { browsers.refresh() }
+        if step == .drive { refreshDrive() }
     }
 
     private func persist() {
@@ -170,32 +175,94 @@ final class OnboardingModel {
 
     // MARK: Drive
 
-    var driveFolder: URL? { DriveFolderLocator.myDrive() }
-    var canSignIn: Bool { SettingsWindow.connectGoogleDrive != nil }
+    /// `<My Drive>` of Google Drive for desktop, when it is installed.
+    private(set) var driveFolder: URL?
+    /// True when this build can sign in to Google.
+    private(set) var canSignIn = false
+    /// The Google sign-in on this Mac.
+    private(set) var driveAccount: GoogleConnect.Account?
+    @ObservationIgnored private var driveAttempt = 0
 
+    var driveOption: DriveOption {
+        DriveOption.choose(account: driveAccount, canSignIn: canSignIn, hasFolder: driveFolder != nil)
+    }
+
+    /// True when the sign-in also asks for the calendar.
+    var asksForCalendar: Bool { GoogleConnect.wantsCalendar(store.settings) }
+
+    /// Looks again. The step calls it when it shows, and when the person comes back to the app.
+    func refreshDrive() {
+        driveFolder = DriveFolderLocator.myDrive()
+        canSignIn = GoogleConnect.isAvailable
+        Task { @MainActor in await self.reloadDriveAccount() }
+    }
+
+    /// Reads the saved Google sign-in.
+    func reloadDriveAccount() async {
+        guard canSignIn else { driveAccount = nil; return }
+        guard !connectingDrive else { return }
+        let account = await GoogleConnect.account()
+        if !connectingDrive { driveAccount = account }
+    }
+
+    /// The primary button of the Drive step.
     func connectDrive() {
-        if let hook = SettingsWindow.connectGoogleDrive {
-            connectingDrive = true
-            driveStatus = nil
-            Task { @MainActor in
-                do {
-                    let account = try await hook()
-                    store.update { $0.syncMode = .googleSignIn }
-                    driveStatus = account.map { "Connected as \($0)." } ?? "Connected."
-                    try? await Task.sleep(for: .milliseconds(700))
-                    connectingDrive = false
-                    next()
-                } catch {
-                    connectingDrive = false
-                    driveStatus = "Sign-in did not finish. Try again, or skip."
-                }
-            }
-        } else if driveFolder != nil {
+        switch driveOption {
+        case .connected:
+            store.update { $0.syncMode = .googleSignIn }
+            next()
+        case .signIn:
+            signInToGoogle()
+        case .folder:
             store.update { $0.syncMode = .driveFolder }
             driveStatus = "Sessions copy into your Google Drive folder."
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(700))
-                next()
+                if self.step == .drive { self.next() }
+            }
+        case .localOnly:
+            next()
+        }
+    }
+
+    /// "Not Now". A sign-in that is still open in the browser can finish later and turn sync on.
+    func skipDrive() {
+        driveAttempt += 1
+        connectingDrive = false
+        driveStatus = nil
+        next()
+    }
+
+    /// Opens the page of Google Drive for desktop.
+    func getDriveForDesktop() {
+        NSWorkspace.shared.open(Self.driveDownloadPage)
+    }
+
+    static let driveDownloadPage = URL(string: "https://www.google.com/drive/download/")!
+
+    /// Each press opens the consent page again. Only the last attempt changes the window.
+    private func signInToGoogle() {
+        driveAttempt += 1
+        let attempt = driveAttempt
+        connectingDrive = true
+        driveStatus = "Finish the sign-in in your browser. This window continues by itself."
+        let calendar = asksForCalendar
+        Task { @MainActor in
+            do {
+                let account = try await GoogleConnect.signIn(calendar: calendar)
+                self.store.update { $0.syncMode = .googleSignIn }
+                guard attempt == self.driveAttempt else { return }
+                self.driveAccount = account
+                self.connectingDrive = false
+                self.driveStatus = account.summary
+                Onboarding.bringToFront()
+                try? await Task.sleep(for: .milliseconds(900))
+                if self.step == .drive, attempt == self.driveAttempt { self.next() }
+            } catch {
+                guard attempt == self.driveAttempt else { return }
+                self.connectingDrive = false
+                self.driveStatus = "The sign-in did not finish. Try again, or choose Not Now."
+                Onboarding.log.error("Google sign-in failed: \(String(describing: error), privacy: .public)")
             }
         }
     }

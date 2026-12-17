@@ -122,20 +122,25 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
 @Observable
 final class SessionsState {
     enum Focus: Hashable { case library, transcript }
-    enum Mode: String, Hashable, CaseIterable { case sessions = "Sessions", calendar = "Calendar" }
+    enum Mode: String, Hashable, CaseIterable { case sessions = "Sessions", calendar = "Calendar", storage = "Storage" }
 
     let library: LibraryModel
     let insights: InsightsWorker
     let calendar: CalendarModel
+    let storage: StorageModel
     var mode: Mode = .sessions
     private(set) var review: ReviewModel?
     private(set) var loadingId: String?
     var focus: Focus?
 
-    init(library: LibraryModel, settings: SettingsStore = .shared, calendarAccess: (any CalendarAccess)? = GoogleCalendarAccess()) {
+    init(library: LibraryModel, settings: SettingsStore = .shared, calendarAccess: (any CalendarAccess)? = GoogleCalendarAccess(),
+         storageBackend: (any StorageBackend)? = nil) {
         self.library = library
         insights = InsightsWorker(library: library, settings: settings)
         calendar = CalendarModel(library: library, access: calendarAccess)
+        storage = StorageModel(backend: storageBackend ?? DriveStorageBackend(settings: settings.settings, root: library.library.root),
+                               settings: settings, root: library.library.root)
+        storage.onChange = { [weak self] in self?.filesMoved() }
         library.onRefresh = { [weak self] in self?.refreshed() }
     }
 
@@ -148,7 +153,19 @@ final class SessionsState {
         }
     }
 
-    /// Shows a session from the calendar.
+    /// Files moved to or from Drive: read the folder and the open session again.
+    private func filesMoved() {
+        Task {
+            await library.refresh()
+            if let entry = review?.entry {
+                review?.close()
+                review = nil
+                await open(entry)
+            }
+        }
+    }
+
+    /// Shows a session from the calendar or the Storage page.
     func openFromCalendar(_ id: String) {
         library.query = ""
         library.selection = id
@@ -213,8 +230,10 @@ struct SessionsRootView: View {
     @ViewBuilder private var detail: some View {
         if state.mode == .calendar {
             CalendarWeekView(model: state.calendar) { state.openFromCalendar($0) }
+        } else if state.mode == .storage {
+            StorageView(model: state.storage) { state.openFromCalendar($0) }
         } else if let review = state.review {
-            ReviewView(model: review, insights: state.insights, transcriptSearchFocused: $transcriptFocused)
+            ReviewView(model: review, insights: state.insights, storage: state.storage, transcriptSearchFocused: $transcriptFocused)
                 .id(review.entry.id)
                 .transition(.opacity)
         } else if state.loadingId != nil {
