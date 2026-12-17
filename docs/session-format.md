@@ -23,7 +23,7 @@ Check any folder with `annotate sessions verify FOLDER`.
 
 - **One clock.** A session reads the wall clock once. Each later time is that anchor plus a monotonic offset. A clock change during a meeting cannot move screenshots against the video.
 - **Correlation is subtraction.** The UTC time in a screenshot name, minus the UTC time in the recording name, is the offset into the video. `video_offset_ms` holds the same number.
-- **File names** use `YYYY-MM-DDTHH-MM-SS.mmmZ`. They sort in time order. They have no colon, so they are legal on Windows and in Drive.
+- **File names** use `YYYY-MM-DDTHH-MM-SS.mmmZ`. They sort in time order. They have no colon, so they are legal in Drive and on every common file system.
 - **Folder names** use `YYYY-MM-DDTHH-MM-SSZ`, then a space and the title slug when there is a title.
 - **JSON times** use RFC 3339 with milliseconds, for example `2026-12-17T04:52:13.480Z`.
 
