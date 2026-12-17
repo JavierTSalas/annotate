@@ -18,6 +18,8 @@ final class SessionHost {
     var capture: (any SessionCapture)?
     /// Called after a session ends, with its folder: transcript, review page, sync.
     var onSessionEnded: ((URL) -> Void)?
+    /// Called after a recording starts: load the speech model ahead of the stop.
+    var onRecordingStarted: (() -> Void)?
 
     private(set) var store: SessionStore?
     /// True while `end()` runs. Capture can take seconds to stop, and no
@@ -127,6 +129,7 @@ final class SessionHost {
             }
         }
         recordingSince = Date()
+        onRecordingStarted?()
         onChange?()
     }
 
