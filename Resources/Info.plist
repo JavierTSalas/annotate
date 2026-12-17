@@ -32,6 +32,8 @@
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Annotate records your screen and saves a screenshot each time you finish a drawing.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Annotate records the meeting audio from your Mac, so the recording and the transcript include the other people.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Annotate records your voice with the meeting audio, so the transcript has both sides.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -79,6 +79,8 @@ struct Capture: AsyncParsableCommand {
         @Flag(help: "Keep lossless source audio in raw/ even when transcription is off.") var rawAudio = false
         @Option(help: "Seconds between full video frames.") var keyframeSeconds: Double = 10
         @Flag(help: "No B-frames (larger files).") var noReorder = false
+        @Flag(help: "System audio from ScreenCaptureKit, not the Core Audio tap (for comparison).")
+        var sckSystemAudio = false
         @Option(help: "Video codec: hevc or h264. Default: hevc, then h264.") var codec: String?
         @Option(help: "Seconds between fragments. A killed recording keeps all but the last fragment.")
         var fragmentSeconds: Double = 2
@@ -88,6 +90,8 @@ struct Capture: AsyncParsableCommand {
         struct Output: Encodable {
             var session: String
             var recording: ScreenRecorder.Result
+            /// "tap", "screencapturekit" or "none" for the real screen.
+            var systemAudioSource: String?
         }
 
         func run() async throws {
@@ -103,6 +107,7 @@ struct Capture: AsyncParsableCommand {
             if noRawAudio { settings.keepRawAudio = false }
             settings.keyFrameIntervalSeconds = max(0.5, keyframeSeconds)
             if noReorder { settings.allowFrameReordering = false }
+            if sckSystemAudio { settings.systemAudioTap = false }
             if let maxLongEdge { settings.maxLongEdge = maxLongEdge }
             if let codec {
                 guard let c = VideoCodec(rawValue: codec) else { throw ValidationError("Codec must be hevc or h264") }
@@ -112,7 +117,8 @@ struct Capture: AsyncParsableCommand {
             let root = out.map(folderURL) ?? user.sessionsRootURL
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let box = StoreBox(try SessionStore(root: root, anchor: MonotonicClock.anchor(), title: title))
-            let recorder = ScreenRecorder(source: source.makeSource(), settings: settings) { started in
+            let captureSource = source.makeSource()
+            let recorder = ScreenRecorder(source: captureSource, settings: settings) { started in
                 try box.store.recordingStarted(
                     atMonotonicMs: started.hostMs, widthPx: started.size.width, heightPx: started.size.height,
                     codec: started.codec.manifestName, audioTracks: started.audioTracks)
@@ -130,7 +136,10 @@ struct Capture: AsyncParsableCommand {
 
             let result = try await recorder.stop()
             try box.store.finish(atMonotonicMs: result.endedHostMs)
-            if json { return try printJSON(Output(session: box.store.folder.path, recording: result)) }
+            let via = (captureSource as? ScreenCaptureSource)?.systemAudioSource
+            if json { return try printJSON(Output(session: box.store.folder.path, recording: result, systemAudioSource: via)) }
+            if let via { eprint("System audio via \(via)") }
+            for warning in result.warnings { eprint("warning: \(warning)") }
             print(box.store.folder.path)
             eprint(summary(result))
         }

@@ -68,6 +68,9 @@ public struct RecordingSettings: Sendable, Equatable {
     public var fragmentIntervalSeconds: Double = 2
     /// Record system audio (track 2, and in the mix on track 1).
     public var systemAudio: Bool = true
+    /// Take system audio from a Core Audio process tap. Off: ScreenCaptureKit
+    /// audio, which a real Mac showed misses apps that already play.
+    public var systemAudioTap: Bool = true
     /// Record the microphone (track 3, and in the mix on track 1).
     public var microphone: Bool = true
     /// Record the meeting app alone on track 4. Off by default: track 2

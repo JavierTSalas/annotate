@@ -42,6 +42,9 @@ public final class ScreenRecorder: @unchecked Sendable {
         public var optimized: Bool
         /// Lossless source audio for the transcript, in `raw/`. Empty when off.
         public var rawAudio: [URL] = []
+        /// Problems found while recording, such as a silent system audio
+        /// tap. The app can show them.
+        public var warnings: [String] = []
         public var durationMs: Int64 { endedHostMs - startedHostMs }
     }
 
@@ -401,6 +404,7 @@ public final class ScreenRecorder: @unchecked Sendable {
         var result = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result, Error>) in
             queue.async { self.finish(at: stopTime, continuation) }
         }
+        result.warnings = source.warnings
         if settings.optimizeAfterStop {
             // A failure keeps the fragmented file, which still plays.
             if (try? await Remuxer.optimizeForPlayback(result.file)) != nil {
