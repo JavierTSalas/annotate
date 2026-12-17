@@ -12,12 +12,23 @@ struct DrawStep: View {
         StepLayout(title: "Draw something.", text: "Hold the mouse button and draw. \(fadeText)", model: model) {
             Playground(model: model)
         } buttons: {
-            Button("Next") {
-                if !model.flow.hasDrawn { model.flow.hasDrawn = true }
-                model.next()
+            ZStack(alignment: .trailing) {
+                if model.flow.hasDrawn {
+                    Button("Next") { model.next() }
+                        .buttonStyle(CoralButtonStyle())
+                        .keyboardShortcut(.defaultAction)
+                        .transition(.scale(scale: 0.8, anchor: .trailing).combined(with: .opacity))
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.up.left").font(.system(size: 12, weight: .semibold))
+                        Text("Circle the sun to continue").font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(BrandTokens.coralHover)
+                    .frame(height: 40)
+                    .transition(.opacity)
+                }
             }
-            .buttonStyle(CoralButtonStyle())
-            .keyboardShortcut(.defaultAction)
+            .animation(.spring(response: 0.28, dampingFraction: 0.7), value: model.flow.hasDrawn)
         }
     }
 
@@ -65,11 +76,12 @@ struct Playground: View {
                         strokes.append(live)
                         if Self.encircles(live, center: sun) { circled = true }
                         live = []
-                        model.drew()
+                        // A circle opens Next. After three tries, any stroke does.
+                        if circled || strokes.count >= 3 { model.drew() }
                     })
                 .onHover { inside in if inside { NSCursor.crosshair.push() } else { NSCursor.pop() } }
 
-                Text(circled ? "Nice. That is a moment." : "Circle the sun")
+                Text(chipText)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.black.opacity(0.85))
                     .padding(.horizontal, 10).padding(.vertical, 6)
@@ -98,6 +110,12 @@ struct Playground: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Drawing area")
+    }
+
+    private var chipText: String {
+        if circled { return "Nice. That is a moment." }
+        if strokes.count >= 3 { return "Close enough. Next is ready." }
+        return "Circle the sun"
     }
 
     static func path(_ points: [CGPoint]) -> Path {
