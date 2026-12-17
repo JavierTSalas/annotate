@@ -69,6 +69,13 @@ final class SyncQueueTests: XCTestCase {
         XCTAssertEqual(q.job(id)?.attempts, 0)
     }
 
+    func testDestinationFromSettings() {
+        XCTAssertNil(SyncDestination(.off))
+        XCTAssertEqual(SyncDestination(.googleSignIn), .google)
+        XCTAssertEqual(SyncDestination(.driveFolder), .driveFolder)
+        for d in SyncDestination.allCases { XCTAssertEqual(SyncDestination(d.mode), d) }
+    }
+
     func testBackoffIsCapped() {
         let b = SyncQueue.Backoff(baseMs: 5_000, maxMs: 900_000, maxAttempts: 100)
         XCTAssertEqual(b.delayMs(afterAttempt: 1), 5_000)
@@ -201,5 +208,8 @@ final class SyncPlanTests: XCTestCase {
         XCTAssertEqual(SyncPlan.tier(forPath: "moments/x.png"), .screenshot)
         XCTAssertEqual(SyncPlan.tier(forPath: "recording_x.MP4"), .recording)
         XCTAssertEqual(SyncPlan.contentType(forPath: "SESSION.md"), "text/markdown")
+        XCTAssertEqual(SyncPlan.tier(forPath: "review.html"), .text)
+        XCTAssertEqual(SyncPlan.tier(forPath: "review-data.js"), .text)
+        XCTAssertEqual(SyncPlan.contentType(forPath: "review.html"), "text/html")
     }
 }

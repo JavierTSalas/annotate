@@ -46,6 +46,10 @@ public enum SyncPlan {
     public static func contentType(forPath path: String) -> String {
         switch (path as NSString).pathExtension.lowercased() {
         case "md": return "text/markdown"
+        case "html", "htm": return "text/html"
+        case "js": return "text/javascript"
+        case "css": return "text/css"
+        case "txt": return "text/plain"
         case "json": return "application/json"
         case "jsonl": return "application/x-ndjson"
         case "png": return "image/png"

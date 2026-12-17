@@ -28,6 +28,7 @@ targets += [
     .target(name: "AnnotateSpeech", dependencies: ["AnnotateCore"]),
     // Google sign-in, resumable upload, Drive-folder copy.
     .target(name: "AnnotateDrive", dependencies: ["AnnotateCore"]),
+    .testTarget(name: "AnnotateDriveTests", dependencies: ["AnnotateDrive", "AnnotateCore"]),
     // The menu bar app: overlay, floating bar, wheel, onboarding.
     .executableTarget(
         name: "AnnotateApp",
