@@ -40,6 +40,8 @@ public final class ScreenRecorder: @unchecked Sendable {
         public var bytes: Int64
         /// True when the file was rewritten with its index first after stop.
         public var optimized: Bool
+        /// Lossless source audio for the transcript, in `raw/`. Empty when off.
+        public var rawAudio: [URL] = []
         public var durationMs: Int64 { endedHostMs - startedHostMs }
     }
 
@@ -203,6 +205,9 @@ public final class ScreenRecorder: @unchecked Sendable {
             track.report.overlapFrames += skip
         }
         guard let pcm = try AudioBuffers.pcmBuffer(from: buffer) else { return }
+        // The raw copy gets the samples before the limiter, at the same
+        // place as in the AAC track.
+        try track.raw?.write(pcm, at: track.report.frames - skip)
         // Sources can exceed full scale (a real Mac measured 52 clipped
         // samples in system audio). Bend peaks below 1.0 before the encoder.
         SoftLimiter.apply(to: pcm)
@@ -265,7 +270,8 @@ public final class ScreenRecorder: @unchecked Sendable {
         for track in settings.audioTracks {
             let kind = RecordingSettings.kind(for: track.source)
             let channels: AVAudioChannelCount = kind == .microphone ? 1 : 2
-            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings(channels: channels))
+            let input = AVAssetWriterInput(mediaType: .audio,
+                                           outputSettings: audioSettings(channels: channels, source: track.source))
             input.expectsMediaDataInRealTime = true
             guard writer.canAdd(input) else { throw CaptureError.writer("cannot add audio track \(track.index)") }
             writer.add(input)
@@ -273,8 +279,13 @@ public final class ScreenRecorder: @unchecked Sendable {
             let resampler = kind.map { _ in
                 AudioResampler(sampleRate: settings.audioSampleRate, channels: channels, report: report)
             }
+            var raw: RawAudioWriter?
+            if settings.keepRawAudio, kind != nil {
+                raw = try RawAudioWriter(url: RawAudioFiles.url(recording: url, source: track.source),
+                                         sampleRate: settings.audioSampleRate, channels: channels)
+            }
             tracks.append(AudioWriterTrack(kind: kind, channels: channels, input: input, resampler: resampler,
-                                           report: report))
+                                           report: report, raw: raw))
         }
         var mixSources: Set<MediaKind> = []
         if settings.systemAudio { mixSources.insert(.systemAudio) }
@@ -311,18 +322,19 @@ public final class ScreenRecorder: @unchecked Sendable {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: settings.bitRate(width: size.width, height: size.height, codec: codec),
                 AVVideoExpectedSourceFrameRateKey: settings.framesPerSecond,
-                AVVideoMaxKeyFrameIntervalKey: settings.framesPerSecond * 2,
-                AVVideoAllowFrameReorderingKey: false,
+                AVVideoMaxKeyFrameIntervalKey: max(1, Int(Double(settings.framesPerSecond) * settings.keyFrameIntervalSeconds)),
+                AVVideoMaxKeyFrameIntervalDurationKey: settings.keyFrameIntervalSeconds,
+                AVVideoAllowFrameReorderingKey: settings.allowFrameReordering,
             ] as [String: Any],
         ]
     }
 
-    private func audioSettings(channels: AVAudioChannelCount) -> [String: Any] {
+    private func audioSettings(channels: AVAudioChannelCount, source: AudioTrack.Source) -> [String: Any] {
         [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: settings.audioSampleRate,
             AVNumberOfChannelsKey: channels,
-            AVEncoderBitRateKey: max(64_000, settings.audioBitRate * Int(channels) / 2),
+            AVEncoderBitRateKey: max(32_000, settings.audioBitRate(for: source)),
         ]
     }
 
@@ -417,6 +429,8 @@ public final class ScreenRecorder: @unchecked Sendable {
         for track in audioTracks {
             if track.report.frames == 0 { track.report.silenceFilled = true }
             insertSilence(track, frames: total - track.report.frames)
+            try? track.raw?.pad(to: total)
+            track.raw?.close()
         }
 
         videoInput.markAsFinished()
@@ -437,7 +451,8 @@ public final class ScreenRecorder: @unchecked Sendable {
                     file: writer.outputURL, startedHostMs: HostTime.milliseconds(self.startPts),
                     endedHostMs: endedHostMs, size: self.size, codec: self.codec,
                     videoFrames: self.videoFrames, droppedVideoFrames: self.droppedVideoFrames,
-                    audio: self.audioTracks.map(\.report), bytes: bytes, optimized: false))
+                    audio: self.audioTracks.map(\.report), bytes: bytes, optimized: false,
+                    rawAudio: self.audioTracks.compactMap { $0.raw?.url }))
             }
         }
     }
@@ -458,11 +473,14 @@ private final class AudioWriterTrack {
     let channels: AVAudioChannelCount
     let input: AVAssetWriterInput
     let resampler: AudioResampler?
+    /// The lossless copy for the transcript. Nil for the mix, or when off.
+    let raw: RawAudioWriter?
     private var ownReport: AudioTrackReport
 
     init(kind: MediaKind?, channels: AVAudioChannelCount, input: AVAssetWriterInput, resampler: AudioResampler?,
-         report: AudioTrackReport) {
+         report: AudioTrackReport, raw: RawAudioWriter?) {
         self.kind = kind
+        self.raw = raw
         self.channels = channels
         self.input = input
         self.resampler = resampler

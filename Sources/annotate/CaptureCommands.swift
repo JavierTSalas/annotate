@@ -56,6 +56,10 @@ struct Capture: AsyncParsableCommand {
                 help: "Bundle id prefix of a meeting app for track 4. Repeat for more. Default: browsers, Zoom, Teams.")
         var meetingApp: [String] = []
         @Flag(help: "Keep the fragmented file. Do not rewrite it for browser playback.") var noOptimize = false
+        @Flag(help: "Do not keep lossless source audio in raw/ for the transcript.") var noRawAudio = false
+        @Flag(help: "Keep lossless source audio in raw/ even when transcription is off.") var rawAudio = false
+        @Option(help: "Seconds between full video frames.") var keyframeSeconds: Double = 10
+        @Flag(help: "No B-frames (larger files).") var noReorder = false
         @Option(help: "Video codec: hevc or h264. Default: hevc, then h264.") var codec: String?
         @Option(help: "Seconds between fragments. A killed recording keeps all but the last fragment.")
         var fragmentSeconds: Double = 2
@@ -76,6 +80,10 @@ struct Capture: AsyncParsableCommand {
             if !meetingApp.isEmpty { settings.meetingApps = meetingApp }
             if noOptimize { settings.optimizeAfterStop = false }
             settings.fragmentIntervalSeconds = fragmentSeconds
+            if rawAudio { settings.keepRawAudio = true }
+            if noRawAudio { settings.keepRawAudio = false }
+            settings.keyFrameIntervalSeconds = max(0.5, keyframeSeconds)
+            if noReorder { settings.allowFrameReordering = false }
             if let maxLongEdge { settings.maxLongEdge = maxLongEdge }
             if let codec {
                 guard let c = VideoCodec(rawValue: codec) else { throw ValidationError("Codec must be hevc or h264") }

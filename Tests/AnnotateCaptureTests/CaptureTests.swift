@@ -403,6 +403,52 @@ final class RecorderTests: XCTestCase {
         XCTAssertEqual(firstClick[2]!, 1.0, accuracy: 0.25)
     }
 
+    func testRawAudioMatchesTheTracks() async throws {
+        var options = SyntheticCaptureSource.Options()
+        options.clicks = [1.0]
+        options.systemAudioBreaks = [0.4...0.8]
+        let (recorder, _) = try makeRecorder(RecordingSettings(), options: options)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(2))
+        let result = try await recorder.stop()
+
+        XCTAssertEqual(result.rawAudio.map(\.lastPathComponent).sorted(), [
+            result.file.deletingPathExtension().lastPathComponent + ".microphone.caf",
+            result.file.deletingPathExtension().lastPathComponent + ".system.caf",
+        ])
+        let expected = try await samples(of: result.file, audioTrack: 2).count
+        for (index, source) in [(2, AudioTrack.Source.system), (3, .microphone)] {
+            let url = RawAudioFiles.url(recording: result.file, source: source)
+            XCTAssertEqual(url.deletingLastPathComponent().lastPathComponent, "raw")
+            let file = try AVAudioFile(forReading: url)
+            XCTAssertEqual(file.fileFormat.sampleRate, 48_000)
+            XCTAssertEqual(file.fileFormat.streamDescription.pointee.mFormatID, kAudioFormatLinearPCM)
+            // Same length as the AAC track, within one AAC packet.
+            XCTAssertEqual(Double(file.length), Double(expected), accuracy: 2048, "\(source)")
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                                        frameCapacity: AVAudioFrameCount(file.length)))
+            try file.read(into: buffer)
+            let channel = try XCTUnwrap(buffer.floatChannelData)[0]
+            let raw = Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+            let rawHit = try XCTUnwrap(raw.firstIndex { abs($0) > 0.15 }, "\(source) raw has no click")
+            let aac = try await samples(of: result.file, audioTrack: index)
+            let aacHit = try XCTUnwrap(aac.firstIndex { abs($0) > 0.15 }, "track \(index) has no click")
+            XCTAssertLessThan(abs(Double(rawHit - aacHit)) / 48_000, 0.01, "\(source): \(rawHit) vs \(aacHit)")
+        }
+    }
+
+    func testNoRawAudioWhenOff() async throws {
+        var settings = RecordingSettings()
+        settings.keepRawAudio = false
+        let (recorder, _) = try makeRecorder(settings)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(1))
+        let result = try await recorder.stop()
+        XCTAssertTrue(result.rawAudio.isEmpty)
+        let raw = result.file.deletingLastPathComponent().appendingPathComponent("raw")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: raw.path))
+    }
+
     func testStartTwiceFails() async throws {
         let (recorder, _) = try makeRecorder()
         try await recorder.start()

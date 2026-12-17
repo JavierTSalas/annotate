@@ -62,6 +62,10 @@ A point is `[x, y, t]`: `x` and `y` are fractions of the display from 0 to 1 wit
 
 A recording has three audio tracks. Track 1 is the mix of both sides, because many players, the review page and the Drive preview play only the first track. Track 2 is system audio and track 3 is the microphone. The transcript uses tracks 2 and 3. Find a track by its `source`, not by its index. A reader ignores a track with a `source` that it does not know, and it does not fail.
 
+### Raw source audio
+
+While a transcript is pending, `raw/<recording stem>.<source>.caf` holds a lossless copy of each source track (`system`, `microphone`, and `meeting` when on; never the mix). Format: 48 kHz, 32-bit float LPCM, channels as captured. Sample 0 is video frame 0, the same time 0 as the MP4; gaps hold silence. The transcriber reads these instead of the AAC tracks and deletes them, and `raw/` when empty, after it writes the transcript. The recorder writes none when `transcribe_after_recording` is false. `raw/` does not sync to Drive.
+
 ## Transcript
 
 `transcript.json` is an array of segments in time order.
