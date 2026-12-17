@@ -111,7 +111,9 @@ public struct AnnotationEngine: Sendable {
         var effects = closeBurst()
         // Ink does not carry over between canvases.
         if document.clear(.user) { effects.append(.inkChanged) }
-        document = InkDocument()
+        // The new document has no history. Its ids continue, because the
+        // canvas caches the path of a stroke by its id.
+        document = InkDocument(continuingIDsOf: document)
         mode = newMode
         lastActivityMs = now
         effects.append(.modeChanged(newMode))
