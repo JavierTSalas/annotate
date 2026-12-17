@@ -43,6 +43,8 @@ final class PostSession {
         /// Transcript lines. Nil when no transcript ran.
         var transcriptSegments: Int?
         var transcriptError: String?
+        /// Words that are new in the dictionary after this session.
+        var newWords: [String] = []
         var synced = false
         var syncLink: URL?
         var syncError: String?
