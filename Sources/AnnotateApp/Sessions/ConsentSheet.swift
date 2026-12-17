@@ -15,7 +15,7 @@ struct ConsentRequest: Identifiable, Equatable {
 struct ConsentSheet: View {
     let request: ConsentRequest
     let state: SessionsState
-    @State private var scope = TextConsent.Scope.newSessions
+    @State private var scope = AIConsent.Scope.newSessions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -25,7 +25,7 @@ struct ConsentSheet: View {
                     fact("text.quote", "What goes", "The words that were said, names of people, window titles, and the text that Annotate read from the screen. "
                          + "Text on the screen can hold private data of other people, such as a contact list or an email.")
                     line
-                    fact("arrow.up.right", "Where it goes", "To \(request.model.destination ?? "a service"), through Claude Code, with your sign-in.")
+                    fact("arrow.up.right", "Where it goes", "To \(request.model.destination ?? "an AI service"), with your sign-in.")
                     line
                     fact("lock", "What is not sent", "Sound, video and screenshots.")
                 }
@@ -36,7 +36,7 @@ struct ConsentSheet: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionTitle("Which sessions")
-                    SegmentedSwitch(options: [(TextConsent.Scope.newSessions, "New sessions only", nil, nil), (.allSessions, all, nil, nil)], selection: $scope)
+                    SegmentedSwitch(options: [(AIConsent.Scope.newSessions, "New sessions only", nil, nil), (.allSessions, all, nil, nil)], selection: $scope)
                     Text(scope == .newSessions ? "Sessions that you already have stay here." : waiting)
                         .font(.system(size: 12)).foregroundStyle(Palette.textTertiary)
                 }

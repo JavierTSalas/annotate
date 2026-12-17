@@ -70,7 +70,7 @@ trap 'rm -rf "$SMOKE"' EXIT
 mkdir -p "$SMOKE/sessions"
 printf '{"onboarding_completed": true, "sessions_root": "%s"}\n' "$SMOKE/sessions" > "$SMOKE/settings.json"
 BEFORE="$(person)"
-ANNOTATE_SETTINGS_FILE="$SMOKE/settings.json" ANNOTATE_SUPPORT_DIR="$SMOKE" \
+ANNOTATE_SETTINGS_FILE="$SMOKE/settings.json" ANNOTATE_SUPPORT_DIR="$SMOKE" ANNOTATE_TOKEN_FILE="$SMOKE/tokens.json" \
     "$TARGET/Contents/MacOS/$APP_NAME" >/tmp/annotate-launch.log 2>&1 &
 PID=$!
 sleep 3

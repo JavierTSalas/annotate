@@ -27,7 +27,7 @@ final class InsightsWorkerTests: XCTestCase {
         let settings = SettingsStore(url: root.appendingPathComponent("settings.json"))
         settings.update {
             $0.sessionInsightsModel = model
-            if agreed, let p = model.provider { $0.textConsent = TextConsent(provider: p, destination: "Anthropic", scope: .allSessions) }
+            if agreed, let p = model.provider { $0.aiConsent = AIConsent(provider: p, destination: "Anthropic, through Claude Code", scope: .allSessions) }
         }
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil),
                                    defaults: UserDefaults(suiteName: "annotate.tests.\(UUID().uuidString)")!)
@@ -163,22 +163,22 @@ final class InsightsWorkerTests: XCTestCase {
         XCTAssertEqual(state.insights.model, before)
         state.consent = nil
         XCTAssertEqual(state.insights.model, before)
-        XCTAssertNil(state.settings.settings.textConsent)
+        XCTAssertNil(state.settings.settings.aiConsent)
 
         state.insights.locate = { nil }
         state.chooseWriter(.sonnet)
         state.agree(try XCTUnwrap(state.consent), scope: .newSessions)
         XCTAssertNil(state.consent)
         XCTAssertEqual(state.insights.model, .sonnet)
-        let yes = try XCTUnwrap(state.settings.settings.textConsent)
+        let yes = try XCTUnwrap(state.settings.settings.aiConsent)
         XCTAssertEqual(yes.provider, "claude_code")
-        XCTAssertEqual(yes.destination, "Anthropic")
+        XCTAssertEqual(yes.destination, "Anthropic, through Claude Code")
         XCTAssertEqual(yes.scope, .newSessions)
         // The other Claude model has the same provider. Back to this Mac takes the yes back.
         state.chooseWriter(.haiku)
         XCTAssertNil(state.consent)
         state.chooseWriter(.device)
-        XCTAssertNil(state.settings.settings.textConsent)
+        XCTAssertNil(state.settings.settings.aiConsent)
         state.chooseWriter(.haiku)
         XCTAssertNotNil(state.consent, "a new change to Claude needs a new yes")
         XCTAssertEqual(state.insights.model, .device)
@@ -204,7 +204,7 @@ final class InsightsWorkerTests: XCTestCase {
         let (worker, library) = await worker(.device, calls: calls) {}
         worker.kick()
         try await finish(worker, calls, atLeast: 4)
-        func yes(_ scope: TextConsent.Scope) -> TextConsent { TextConsent(provider: "claude_code", destination: "Anthropic", scope: scope) }
+        func yes(_ scope: AIConsent.Scope) -> AIConsent { AIConsent(provider: "claude_code", destination: "Anthropic, through Claude Code", scope: scope) }
         worker.setModel(.sonnet, consent: yes(.newSessions))
         try await finish(worker, calls, atLeast: 8)
         var sent = await calls.sent

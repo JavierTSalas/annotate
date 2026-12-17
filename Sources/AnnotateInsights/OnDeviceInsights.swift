@@ -185,7 +185,7 @@ public enum SessionEnricher {
 
     /// `consent` is the yes of the person for a model that gets the text outside this Mac.
     /// `isCurrent` is asked before a result is saved: the result of an old setting is dropped.
-    public static func enrich(_ entry: LibraryEntry, library: SessionLibrary, model: InsightsModel, claude: URL?, consent: TextConsent? = nil,
+    public static func enrich(_ entry: LibraryEntry, library: SessionLibrary, model: InsightsModel, claude: URL?, consent: AIConsent? = nil,
                               isCurrent: @Sendable () async -> Bool = { true }) async throws -> Outcome {
         await ScreenReader.readNew(entry, library: library)
         guard model != .off else { return .nothingToSay }

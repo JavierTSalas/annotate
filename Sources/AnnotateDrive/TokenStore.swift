@@ -10,6 +10,10 @@ public protocol TokenStoring: Sendable {
 }
 
 /// The login Keychain. One generic password item holds the tokens as JSON.
+///
+/// A test process never gets near it: there is no sign-in to read, and a write fails. A test
+/// that draws a settings page would otherwise read the real sign-in of the person, and macOS
+/// would ask them for it.
 public struct KeychainTokenStore: TokenStoring {
     public var service: String
     public var account: String
@@ -19,6 +23,12 @@ public struct KeychainTokenStore: TokenStoring {
         self.account = account
     }
 
+    static let isTesting = NSClassFromString("XCTestCase") != nil
+
+    private func refuseInTests() throws {
+        if Self.isTesting { throw DriveError(message: "A test must not change the Keychain.", kind: .auth) }
+    }
+
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
@@ -26,6 +36,7 @@ public struct KeychainTokenStore: TokenStoring {
     }
 
     public func load() throws -> OAuthTokens? {
+        if Self.isTesting { return nil }
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -37,6 +48,7 @@ public struct KeychainTokenStore: TokenStoring {
     }
 
     public func save(_ tokens: OAuthTokens) throws {
+        try refuseInTests()
         let data = try AnnotateJSON.encoder(pretty: false).encode(tokens)
         let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if update == errSecSuccess { return }
@@ -50,6 +62,7 @@ public struct KeychainTokenStore: TokenStoring {
     }
 
     public func delete() throws {
+        try refuseInTests()
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status, "delete") }
     }

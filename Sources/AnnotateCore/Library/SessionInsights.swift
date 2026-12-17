@@ -113,10 +113,10 @@ public enum InsightsModel: String, Codable, Sendable, CaseIterable {
     /// True when Claude Code sends the words of a session to Anthropic, with the person's own login.
     public var usesClaude: Bool { self == .haiku || self == .sonnet }
 
-    /// The service that gets the text, as `TextConsent` names it. Nil when nothing leaves this Mac.
-    public var provider: String? { usesClaude ? "claude_code" : nil }
-    /// Who is behind that service.
-    public var destination: String? { usesClaude ? "Anthropic" : nil }
+    /// The service that gets the text, as `AIConsent` names it. Nil when nothing leaves this Mac.
+    public var provider: String? { usesClaude ? AIProviderID.claudeCode.rawValue : nil }
+    /// Who gets the text, in the words of `AIProvider.destination`.
+    public var destination: String? { usesClaude ? "Anthropic, through Claude Code" : nil }
 
     /// True when insights that `maker` wrote are good enough for this setting. A
     /// person who moves from the Mac's model to Claude gets the better names.
@@ -530,14 +530,14 @@ public enum InsightsMaker {
     /// `consent` that covers the session, and for a session with the `SessionPrivacy` mark.
     /// `isCurrent` is asked again before the answer is saved: an answer that comes after a
     /// change of the setting is dropped.
-    public static func make(folder: URL, runner: ClaudeCodeRunner, consent: TextConsent?,
+    public static func make(folder: URL, runner: ClaudeCodeRunner, consent: AIConsent?,
                             onScreen: [(offsetMs: Int64?, text: String)] = [], knownTags: [String] = [],
                             isCurrent: @Sendable () async -> Bool = { true }) async throws -> SessionInsights {
         guard runner.model != .off else { throw ClaudeCodeRunner.Failure.off }
-        guard let provider = runner.model.provider else { throw ClaudeCodeRunner.Failure.notForClaude }
+        guard runner.model.provider != nil else { throw ClaudeCodeRunner.Failure.notForClaude }
         guard !SessionPrivacy.isMarked(folder: folder) else { throw ClaudeCodeRunner.Failure.kept }
         let input = try self.input(folder: folder, onScreen: onScreen, knownTags: knownTags)
-        guard let consent, consent.covers(provider: provider, startedAt: input.manifest.startedAt) else {
+        guard let consent, consent.covers(runner.model, startedAt: input.manifest.startedAt) else {
             throw ClaudeCodeRunner.Failure.noConsent
         }
         guard await isCurrent() else { throw CancellationError() }

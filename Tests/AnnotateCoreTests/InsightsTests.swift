@@ -133,7 +133,7 @@ final class InsightsTests: XCTestCase {
 
         let folder = try copyExample()
         let made = try await InsightsMaker.make(folder: folder, runner: ClaudeCodeRunner(executable: fake, model: .sonnet),
-                                                consent: TextConsent(provider: "claude_code", destination: "Anthropic", scope: .allSessions))
+                                                consent: AIConsent(provider: "claude_code", destination: "Anthropic, through Claude Code", scope: .allSessions))
         XCTAssertEqual(made.model, "sonnet")
         XCTAssertEqual(SessionInsights.load(folder: folder), made)
         XCTAssertFalse(InsightsMaker.needsInsights(folder: folder))
@@ -191,8 +191,8 @@ final class InsightsTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: starts, encoding: .utf8), "start\n")
     }
 
-    private func yes(_ scope: TextConsent.Scope, _ provider: String = "claude_code") -> TextConsent {
-        TextConsent(provider: provider, destination: "Anthropic", scope: scope)
+    private func yes(_ scope: AIConsent.Scope, _ provider: String = "claude_code") -> AIConsent {
+        AIConsent(provider: provider, destination: "Anthropic, through Claude Code", scope: scope)
     }
 
     /// The one door to Claude Code: no yes, a yes to someone else, a yes for newer sessions
@@ -201,7 +201,7 @@ final class InsightsTests: XCTestCase {
         let starts = root.appendingPathComponent("starts")
         let runner = ClaudeCodeRunner(executable: try script("echo start >> '\(starts.path)'\ncat"), model: .haiku)
         let folder = try copyExample()
-        func attempt(_ consent: TextConsent?) async -> ClaudeCodeRunner.Failure? {
+        func attempt(_ consent: AIConsent?) async -> ClaudeCodeRunner.Failure? {
             do { _ = try await InsightsMaker.make(folder: folder, runner: runner, consent: consent); return nil } catch { return error as? ClaudeCodeRunner.Failure }
         }
         var got = [await attempt(nil), await attempt(yes(.allSessions, "codex")), await attempt(yes(.newSessions))]
@@ -252,18 +252,20 @@ final class InsightsTests: XCTestCase {
 
     func testTheYesIsStoredWithTheSettings() throws {
         var s = AnnotateSettings()
-        XCTAssertNil(s.textConsent)
+        XCTAssertNil(s.aiConsent)
         let at = now
-        s.textConsent = TextConsent(provider: "claude_code", destination: "Anthropic", scope: .newSessions, givenAt: at)
+        s.aiConsent = AIConsent(provider: "claude_code", destination: "Anthropic, through Claude Code", scope: .newSessions, at: at)
         let url = root.appendingPathComponent("settings.json")
         try s.save(to: url)
-        XCTAssertEqual(try AnnotateSettings.load(from: url).textConsent, s.textConsent)
-        XCTAssertTrue(s.textConsent!.covers(provider: "claude_code", startedAt: UTCStamp("2026-12-17T06:00:00.000Z")!))
-        XCTAssertFalse(s.textConsent!.covers(provider: "claude_code", startedAt: UTCStamp("2026-12-17T05:59:59.999Z")!))
-        XCTAssertFalse(s.textConsent!.covers(provider: "codex", startedAt: UTCStamp("2026-12-18T06:00:00.000Z")!))
+        XCTAssertEqual(try AnnotateSettings.load(from: url).aiConsent, s.aiConsent)
+        XCTAssertTrue(s.aiConsent!.covers(.haiku, startedAt: UTCStamp("2026-12-17T06:00:00.000Z")!))
+        XCTAssertFalse(s.aiConsent!.covers(.haiku, startedAt: UTCStamp("2026-12-17T05:59:59.999Z")!))
+        XCTAssertFalse(s.aiConsent!.covers(.device, startedAt: UTCStamp("2026-12-18T06:00:00.000Z")!))
+        // The same yes holds on the path of the AI providers.
+        XCTAssertEqual(InsightsModel.sonnet.destination, LocalAgentProvider(.claudeCode).destination)
         // A file that someone broke means no.
-        try Data(#"{"text_consent":{"provider":"claude_code"}}"#.utf8).write(to: url)
-        XCTAssertNil(try AnnotateSettings.load(from: url).textConsent)
+        try Data(#"{"ai_consent":{"provider":"claude_code"}}"#.utf8).write(to: url)
+        XCTAssertNil(try AnnotateSettings.load(from: url).aiConsent)
     }
 
     /// The run sees a private folder with its own files only, and the folder goes away.

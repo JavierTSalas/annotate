@@ -158,7 +158,7 @@ extension Sessions {
             }
             guard chosen != .off else { throw ClaudeCodeRunner.Failure.off }
             let consent = chosen.provider.flatMap { provider in
-                sendText ? TextConsent(provider: provider, destination: chosen.destination ?? provider, scope: .allSessions) : settings.textConsent
+                sendText ? AIConsent(provider: provider, destination: chosen.destination ?? provider, scope: .allSessions) : settings.aiConsent
             }
             let exe = ClaudeLocator.find()
             if chosen.usesClaude, exe == nil {

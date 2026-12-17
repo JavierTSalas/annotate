@@ -36,7 +36,7 @@ final class InsightsWorker {
         var model: InsightsModel
         /// Claude Code and the yes of the person. Both are nil for a model on this Mac.
         var claude: URL?
-        var consent: TextConsent?
+        var consent: AIConsent?
         /// False once the setting changed. The answer of an old setting is never saved.
         var isCurrent: @Sendable () async -> Bool
     }
@@ -61,10 +61,10 @@ final class InsightsWorker {
     /// Changes the writer. The work of the old one stops at once, and its answer is not kept.
     /// A writer that sends text off this Mac needs the yes of the person. A change to one
     /// that does not takes an old yes back.
-    func setModel(_ m: InsightsModel, consent: TextConsent? = nil) {
+    func setModel(_ m: InsightsModel, consent: AIConsent? = nil) {
         settings.update {
             $0.sessionInsightsModel = m
-            $0.textConsent = m.provider == nil ? nil : consent ?? $0.textConsent
+            $0.aiConsent = m.provider == nil ? nil : consent ?? $0.aiConsent
         }
         done = [:]
         restart()
@@ -79,7 +79,7 @@ final class InsightsWorker {
     }
 
     /// The writer that is set but has no yes yet, for example after a change on the command line.
-    var waitsForYes: InsightsModel? { model.provider != nil && settings.settings.textConsent?.provider != model.provider ? model : nil }
+    var waitsForYes: InsightsModel? { model.provider != nil && settings.settings.aiConsent?.covers(model) != true ? model : nil }
 
     private func restart() {
         generation += 1
@@ -97,8 +97,8 @@ final class InsightsWorker {
 
     /// The yes of the person covers the text of this session. Always true on this Mac.
     private func maySend(_ e: LibraryEntry, _ m: InsightsModel) -> Bool {
-        guard let provider = m.provider else { return true }
-        return e.keptFromAI != true && settings.settings.textConsent?.covers(provider: provider, startedAt: e.startedAt) == true
+        guard m.provider != nil else { return true }
+        return e.keptFromAI != true && settings.settings.aiConsent?.covers(m, startedAt: e.startedAt) == true
     }
 
     /// The path to Claude Code for a model that uses it. Nil for "On this Mac": that
@@ -108,7 +108,7 @@ final class InsightsWorker {
     /// Why the chosen writer cannot run now. Nil when it can.
     private func problem(_ m: InsightsModel) -> String? {
         if m == .device { return OnDeviceInsights.problem }
-        if let provider = m.provider, settings.settings.textConsent?.provider != provider {
+        if m.provider != nil, settings.settings.aiConsent?.covers(m) != true {
             return "Names wait for your yes to Claude"
         }
         if m.usesClaude, locate() == nil { return "Claude Code is not on this Mac. Install it, or pick “On this Mac”." }
@@ -142,7 +142,7 @@ final class InsightsWorker {
             return
         }
         let trouble = problem(model)
-        let claude = trouble == nil ? claude(for: model) : nil, enrich = self.enrich, consent = settings.settings.textConsent, g = generation
+        let claude = trouble == nil ? claude(for: model) : nil, enrich = self.enrich, consent = settings.settings.aiConsent, g = generation
         let isCurrent: @Sendable () async -> Bool = { [weak self] in await self?.isCurrent(g, model) ?? false }
         task = Task(priority: .utility) { [weak self] in
             for (i, entry) in candidates.enumerated() {
@@ -175,7 +175,7 @@ final class InsightsWorker {
     func mustAsk(_ entry: LibraryEntry) -> Bool { model.provider != nil && entry.keptFromAI != true && !maySend(entry, model) }
 
     /// Writes the name and summary of one session again. `once` is a yes for this session only.
-    func redo(_ entry: LibraryEntry, once: TextConsent? = nil) {
+    func redo(_ entry: LibraryEntry, once: AIConsent? = nil) {
         let model = self.model
         guard once != nil || maySend(entry, model) else {
             status = .blocked(entry.keptFromAI == true ? "This session is kept away from AI services" : "Names wait for your yes to Claude")
@@ -187,7 +187,7 @@ final class InsightsWorker {
         current = entry.id
         let enrich = self.enrich, g = generation
         let job = Job(entry: entry, library: library.library, model: model, claude: claude(for: model),
-                      consent: model.provider == nil ? nil : once ?? settings.settings.textConsent,
+                      consent: model.provider == nil ? nil : once ?? settings.settings.aiConsent,
                       isCurrent: { [weak self] in await self?.isCurrent(g, model) ?? false })
         redoing?.cancel()
         redoing = Task { [weak self] in

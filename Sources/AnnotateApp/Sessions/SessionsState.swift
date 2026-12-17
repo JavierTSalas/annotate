@@ -157,8 +157,8 @@ final class SessionsState {
 
     /// Picks who writes names. A writer that sends text off this Mac opens the question first.
     func chooseWriter(_ m: InsightsModel) {
-        guard let provider = m.provider else { insights.setModel(m); return }
-        if settings.settings.textConsent?.provider == provider { insights.setModel(m) } else { consent = ConsentRequest(model: m) }
+        guard m.provider != nil else { insights.setModel(m); return }
+        if settings.settings.aiConsent?.covers(m) == true { insights.setModel(m) } else { consent = ConsentRequest(model: m) }
     }
 
     /// Writes one name again. An older session that the yes does not cover asks for itself.
@@ -167,13 +167,13 @@ final class SessionsState {
     }
 
     /// The button in the question. This is the only way from a click to text that leaves this Mac.
-    func agree(_ request: ConsentRequest, scope: TextConsent.Scope) {
+    func agree(_ request: ConsentRequest, scope: AIConsent.Scope) {
         consent = nil
         guard let provider = request.model.provider, let destination = request.model.destination else { return }
         if let e = request.only {
-            insights.redo(e, once: TextConsent(provider: provider, destination: destination, scope: .allSessions))
+            insights.redo(e, once: AIConsent(provider: provider, destination: destination, scope: .allSessions))
         } else {
-            insights.setModel(request.model, consent: TextConsent(provider: provider, destination: destination, scope: scope))
+            insights.setModel(request.model, consent: AIConsent(provider: provider, destination: destination, scope: scope))
         }
     }
 
