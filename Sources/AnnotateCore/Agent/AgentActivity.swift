@@ -11,6 +11,8 @@ public struct AgentActivity: Codable, Sendable, Equatable {
         /// The client name from the MCP handshake, for example `claude-code`.
         public var client: String?
         public var tool: String
+        /// A short word for the live line, for example the number of the moment. Never content. Nil in older files.
+        public var hint: String?
     }
 
     public struct Session: Codable, Sendable, Equatable {
@@ -49,11 +51,14 @@ public struct AgentActivityLog: Sendable {
         return activity
     }
 
-    /// - Parameter image: the moment whose screenshot the tool gave to the agent, when it gave one.
-    public func note(session: String, tool: String, client: String?, wrote: Bool, image: String? = nil, now: UTCStamp = .now()) {
+    /// - Parameters:
+    ///   - image: the moment whose screenshot the tool gave to the agent, when it gave one.
+    ///   - hint: a short word for the live line, for example the number of the moment.
+    public func note(session: String, tool: String, client: String?, wrote: Bool, image: String? = nil, hint: String? = nil,
+                     now: UTCStamp = .now()) {
         var activity = load()
         var s = activity.sessions[session] ?? .init()
-        let entry = AgentActivity.Entry(at: now, client: client, tool: tool)
+        let entry = AgentActivity.Entry(at: now, client: client, tool: tool, hint: hint)
         if let image, s.images?.contains(image) != true {
             s.images = Array(((s.images ?? []) + [image]).suffix(Self.maxImages))
         }
