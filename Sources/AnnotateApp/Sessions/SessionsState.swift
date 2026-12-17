@@ -43,6 +43,12 @@ final class SessionsState {
     var sheet: Sheet?
     /// The guide that shows a new person around. Nil when closed.
     var guide: Guide?
+    /// Onboarding, as a page over the whole window. Nil when it does not show.
+    var onboarding: OnboardingModel?
+    /// The ink tour after onboarding: the sidebar comes in, and the pen writes notes on the window.
+    private(set) var inkTour = false
+    /// False while the tour waits to bring the sidebar in.
+    var tourSidebarIn = true
     /// The open question whether text may leave this Mac. Nothing is sent before the answer.
     var consent: ConsentRequest?
     /// Where the buttons are that the guide points at.
@@ -253,6 +259,26 @@ final class SessionsState {
         if review?.entry.isDemo == true { closeSession() }
         demo.remove()
         say("Moved the demo to the Trash")
+    }
+
+    func startInkTour() {
+        guide = nil
+        tourSidebarIn = false
+        inkTour = true
+    }
+
+    /// Onboarding shows again over the window: the tour waits for its end.
+    func stopInkTour() {
+        inkTour = false
+        tourSidebarIn = true
+    }
+
+    /// The tour ends. It stands for the guide of the window, which Settings › General still opens.
+    func endInkTour() {
+        guard inkTour else { return }
+        inkTour = false
+        tourSidebarIn = true
+        UserDefaults.standard.set(true, forKey: Guide.seenKey)
     }
 
     func endGuide() {

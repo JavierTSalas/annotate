@@ -9,19 +9,20 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Onboarding: nine steps in a 560 × 520 pt window, less than 60 s.
+/// Onboarding: a full-window page of the main window, with the sidebar hidden and the
+/// step card in the middle. There is no second window.
 ///
-/// Workstream A calls `Onboarding.showIfNeeded()` at launch, and
-/// `Onboarding.show()` from the menu.
+/// The app calls `Onboarding.showIfNeeded()` at launch, and `Onboarding.show()` from
+/// Settings. Finish, Skip, `close()` and a close of the main window end the page, and
+/// the library shows.
 @MainActor
 enum Onboarding {
     /// Runs when the person presses "Start annotating". Workstream A sets it, for example to switch the pen on.
     static var onFinish: (@MainActor () -> Void)?
 
-    private static var window: NSWindow?
     private static var model: OnboardingModel?
 
-    /// The window color behind the view: `BrandTokens.surface`, in light and dark.
+    /// The color behind the page: `BrandTokens.surface`, in light and dark.
     static let background = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(srgbRed: 0x14 / 255, green: 0x14 / 255, blue: 0x17 / 255, alpha: 1)
@@ -30,7 +31,11 @@ enum Onboarding {
 
     static let log = Logger(subsystem: "com.annotate.app", category: "onboarding")
 
-    static var isVisible: Bool { window?.isVisible ?? false }
+    /// True while the page shows in the main window.
+    static var isVisible: Bool {
+        guard let model, let main = SessionsWindow.shared else { return false }
+        return main.state.onboarding === model && main.window?.isVisible == true
+    }
 
     /// Shows onboarding when it is not complete. Resumes at the saved step, for example after a restart.
     static func showIfNeeded() {
@@ -47,56 +52,72 @@ enum Onboarding {
         present(flow)
     }
 
-    static func close() { window?.close() }
+    /// Ends the page and shows the library, as a close of the old window did:
+    /// onboarding does not come back at the next start.
+    static func close() { dismiss() }
 
     /// The app is about to quit and start again. Onboarding resumes at its step.
     static func prepareForRestart() { model?.prepareForRestart() }
 
-    /// Comes back in front, for example after a sign-in in the browser.
+    /// The main window comes back in front, for example after a sign-in in the browser.
     static func bringToFront() {
-        guard let window else { return }
+        guard model != nil, let window = SessionsWindow.shared?.window else { return }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
     }
 
     private static func present(_ flow: OnboardingFlow) {
-        if window != nil, let model {
+        if let model, isVisible {
             model.flow = flow
             bringToFront()
             return
         }
+        if model != nil { dismiss() }
+        SessionsWindow.show(root: MainMenu.shared.sessionsRoot?() ?? SettingsStore.shared.settings.sessionsRootURL)
+        guard let main = SessionsWindow.shared, let window = main.window else { return }
         let model = OnboardingModel(flow: flow)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
-                         styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        // The first click works at once, also while another app is active.
-        w.contentView = FirstClickHostingView(rootView: OnboardingView(model: model))
-        w.setContentSize(NSSize(width: 560, height: 520))
-        w.title = "Welcome to Annotate"
-        w.titlebarAppearsTransparent = true
-        // No appearance of its own: the window follows the app, light or dark.
-        w.backgroundColor = Onboarding.background
-        w.isMovableByWindowBackground = false
-        w.isReleasedWhenClosed = false
-        w.identifier = NSUserInterfaceItemIdentifier("annotate.onboarding")
-        // Shows in the Space that the person looks at, also beside a full screen app.
-        w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        w.center()
-        model.onClose = { [weak w] in w?.close() }
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                Onboarding.model?.windowClosed()
-                Onboarding.window = nil
-                Onboarding.model = nil
-            }
-        }
-        window = w
+        model.onClose = { Onboarding.dismiss() }
         self.model = model
+        attach(model, to: main.state)
         // Stays clickable while the pen is live, for example in the hotkey step.
-        WindowLift.track(w)
+        WindowLift.track(window)
         bringToFront()
         model.started()
-        FrontHold.start(w)
+        FrontHold.start(window)
+    }
+
+    /// The main window closed while the page showed: "not now".
+    static func mainWindowWillClose() { dismiss() }
+
+    /// Ends the page once, for Finish, Skip, `close()` and a closed window.
+    private static func dismiss() {
+        guard let model else { return }
+        self.model = nil
+        model.windowClosed()
+        guard let main = SessionsWindow.shared else { return }
+        if let window = main.window { WindowLift.untrack(window) }
+        detach(from: main.state)
+    }
+
+    /// Puts the page over the window of `state`: the sidebar and the pages stay built
+    /// under it, hidden. The tests call it with a state of their own.
+    static func attach(_ model: OnboardingModel, to state: SessionsState) {
+        if state.isSessionOpen { state.closeSession() }
+        if state.search.isOpen { state.closeSearch() }
+        state.guide = nil
+        state.stopInkTour()
+        state.onboarding = model
+    }
+
+    /// The page lifts away, the library shows, and the ink tour brings the sidebar in.
+    static func detach(from state: SessionsState) {
+        let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(calm ? nil : .easeOut(duration: 0.32)) {
+            state.onboarding = nil
+            state.show(.library)
+        }
+        state.startInkTour()
     }
 }
 

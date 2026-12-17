@@ -36,6 +36,10 @@ enum BrandTokens {
     // Type
     static let display = Font.system(size: 48, weight: .bold)
     static let title = Font.system(size: 22, weight: .semibold)
+    /// The title of an onboarding step, on a page that fills the window.
+    static let pageTitle = Font.system(size: 28, weight: .bold)
+    /// Words written with the pen: the callouts of the ink tour.
+    static func hand(_ size: CGFloat) -> Font { .custom("Noteworthy-Bold", size: size) }
     static let body = Font.system(size: 15)
     static let label = Font.system(size: 12, weight: .semibold)
     static let mono = Font.system(size: 13, design: .monospaced)
@@ -43,7 +47,13 @@ enum BrandTokens {
     // Motion
     static let easeOut = Animation.timingCurve(0.2, 0.9, 0.25, 1, duration: 0.15)
     static func stepChange(reduceMotion: Bool) -> Animation {
-        reduceMotion ? .linear(duration: 0.1) : .timingCurve(0.2, 0.9, 0.25, 1, duration: 0.15)
+        reduceMotion ? .linear(duration: 0.1) : .timingCurve(0.2, 0.9, 0.25, 1, duration: 0.22)
+    }
+
+    /// A new step comes in from the right, the old one leaves to the left. A fade only with Reduce Motion.
+    static func stepTransition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: 28)),
+                                              removal: .opacity.combined(with: .offset(x: -28)))
     }
 
     static let pressScale: CGFloat = 0.96

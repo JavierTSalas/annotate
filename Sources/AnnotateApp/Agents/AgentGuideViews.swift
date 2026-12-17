@@ -511,6 +511,9 @@ struct AgentDemoStep: View {
 enum AgentDemoLaunch {
     static func open() {
         SessionsWindow.show(root: MainMenu.shared.sessionsRoot?() ?? SettingsStore.shared.settings.sessionsRootURL)
+        // The demo has a guide of its own. The guide of the window waits.
+        SessionsWindow.shared?.state.guide = nil
+        SessionsWindow.shared?.state.endInkTour()
         SessionsWindow.shared?.state.startDemo()
     }
 }
