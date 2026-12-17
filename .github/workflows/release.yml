@@ -10,7 +10,17 @@ name: Release
 on:
   push:
     branches: [master, main, claude/project-thread-6q9s1f]
+  # A pull request builds the app bundle only when it changes packaging
+  # files. Each push to the base branch still builds it. This keeps the
+  # macOS runners free for the build and test job of other pull requests.
   pull_request:
+    paths:
+      - "scripts/**"
+      - "Package.swift"
+      - "Sources/AnnotateApp/Resources/**"
+      - "Sources/AnnotateApp/Info.plist"
+      - "docs/release.md"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 concurrency:
