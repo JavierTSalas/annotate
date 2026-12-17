@@ -10,6 +10,7 @@ struct ReviewView: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ReviewHeader(model: model, insights: insights)
                 PlayerArea(model: model)
@@ -20,6 +21,8 @@ struct ReviewView: View {
                 MomentStrip(model: model)
             }
             .padding(20)
+            }
+            .scrollIndicators(.automatic)
             .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             Rectangle().fill(BrandTokens.hairline).frame(width: 1)
             TranscriptPanel(model: model, searchFocused: $transcriptSearchFocused)
@@ -39,24 +42,25 @@ struct ReviewHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(e.displayTitle)
-                        .font(BrandTokens.title).foregroundStyle(BrandTokens.text)
-                        .lineLimit(2).textSelection(.enabled)
-                    HStack(spacing: 8) {
-                        Text(e.startedAt.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year().hour().minute()))
-                        Text("·")
-                        Text(SessionsStyle.length(model.review.durationMs))
-                        if let provider = e.meetingProvider { Text("·"); Text(provider) }
-                        Text("·")
-                        Label(SessionsStyle.syncLabel(e.sync), systemImage: SessionsStyle.syncSymbol(e.sync.state))
-                    }
-                    .font(.system(size: 12)).foregroundStyle(BrandTokens.textSecondary)
-                }
-                Spacer(minLength: 12)
-                actions
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(e.displayTitle)
+                    .font(BrandTokens.title).foregroundStyle(BrandTokens.text)
+                    .lineLimit(2).textSelection(.enabled)
+                    .layoutPriority(1)
+                Spacer(minLength: 8)
+                actions.fixedSize()
             }
+            HStack(spacing: 6) {
+                Text(e.startedAt.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                Text("·")
+                Text(SessionsStyle.length(model.review.durationMs))
+                if let provider = e.meetingProvider { Text("·"); Text(provider) }
+                Text("·")
+                Label(SessionsStyle.syncLabel(e.sync), systemImage: SessionsStyle.syncSymbol(e.sync.state))
+                    .lineLimit(1)
+            }
+            .font(.system(size: 12)).foregroundStyle(BrandTokens.textSecondary)
+            .lineLimit(1)
             HStack(spacing: 16) {
                 if !e.people.isEmpty {
                     HStack(spacing: 8) {
@@ -81,12 +85,12 @@ struct ReviewHeader: View {
 
     private var actions: some View {
         HStack(spacing: 6) {
-            HeaderButton(title: "Finder", symbol: "folder", help: "Show the session folder in Finder") { model.openInFinder() }
-            HeaderButton(title: "Drive", symbol: "arrow.up.forward.app", help: model.driveLink == nil
+            HeaderButton(title: "", symbol: "folder", help: "Show the session folder in Finder") { model.openInFinder() }
+            HeaderButton(title: "", symbol: "arrow.up.forward.app", help: model.driveLink == nil
                          ? "Not in Drive yet" : "Open the session in Google Drive") { model.openInDrive() }
                 .disabled(model.driveLink == nil)
             if model.reviewPage != nil {
-                HeaderButton(title: "Web", symbol: "safari", help: "Open review.html in the browser") { model.openReviewPage() }
+                HeaderButton(title: "", symbol: "safari", help: "Open review.html in the browser") { model.openReviewPage() }
             }
             HeaderButton(title: "Copy for agent", symbol: "doc.on.clipboard", help: "Copy the session as Markdown for an agent: moments, screenshots, transcript",
                          prominent: true) { model.copyForAgent() }
@@ -110,8 +114,15 @@ struct HeaderButton: View {
                 Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
             }
         } label: {
-            Label(copied ? "Copied" : title, systemImage: copied ? "checkmark" : symbol)
+            Group {
+                if title.isEmpty && !copied {
+                    Image(systemName: symbol).frame(width: 14)
+                } else {
+                    Label(copied ? "Copied" : title, systemImage: copied ? "checkmark" : symbol)
+                }
+            }
                 .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
                 .padding(.horizontal, 10).frame(height: 28)
                 .foregroundStyle(prominent ? BrandTokens.onCoral : BrandTokens.text)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -121,6 +132,7 @@ struct HeaderButton: View {
         }
         .buttonStyle(PressStyle())
         .help(help)
+        .accessibilityLabel(title.isEmpty ? help : title)
     }
 }
 
