@@ -133,12 +133,15 @@ final class SessionHost {
         onChange?()
     }
 
-    func stopRecording() async {
-        await end()
+    /// Stops the recording. `reason` goes to `recording_stopped` and
+    /// `session_ended`: bar, menu, cli, quit or a meeting reason.
+    func stopRecording(reason: String? = nil) async {
+        await end(reason: reason)
     }
 
     /// Finishes the open session, if any.
-    func end() async {
+    func end(reason: String? = nil) async {
+        if let reason { store?.stopReason = reason }
         isEnding = true
         defer { isEnding = false }
         await drain()

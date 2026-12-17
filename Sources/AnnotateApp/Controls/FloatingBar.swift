@@ -209,7 +209,7 @@ final class FloatingBar {
         // Show the new state now; the session catches up.
         refresh()
         Task { [weak self, session = self.session] in
-            if starting { await session.startRecording() } else { await session.stopRecording() }
+            if starting { await session.startRecording() } else { await session.stopRecording(reason: "bar") }
             self?.recordPending = false
             self?.refresh()
         }
