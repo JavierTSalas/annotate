@@ -55,6 +55,8 @@ jobs:
           S="/tmp/capture/$(ls /tmp/capture | head -1)"
           "$BIN" sessions verify "$S"
           "$BIN" capture inspect "$S"/recording_*.mp4 --audio-tracks 2 --min-seconds 2 --decode
+          "$BIN" capture extract-audio "$S" --out /tmp/tracks
+          ls -l /tmp/tracks
       - name: Kill recovery (kill -9 during a recording)
         run: |
           BIN="$(swift build --show-bin-path)/annotate"

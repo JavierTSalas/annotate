@@ -23,7 +23,7 @@ private func eprint(_ text: String) {
 struct Capture: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Record the screen with system audio and microphone. Take a screenshot. Inspect a recording.",
-        subcommands: [Record.self, Screenshot.self, Inspect.self]
+        subcommands: [Record.self, Screenshot.self, Inspect.self, ExtractAudio.self]
     )
 
     struct SourceOptions: ParsableArguments {
@@ -54,7 +54,7 @@ struct Capture: AsyncParsableCommand {
         @Option(help: "Video codec: hevc or h264. Default: hevc, then h264.") var codec: String?
         @Option(help: "Seconds between fragments. A killed recording keeps all but the last fragment.")
         var fragmentSeconds: Double = 2
-        @Option(help: "Long edge of the video, in pixels.") var maxLongEdge: Int = 2560
+        @Option(help: "Long edge of the video, in pixels. Default: from settings (2560).") var maxLongEdge: Int?
         @Flag(help: "Print JSON.") var json = false
 
         struct Output: Encodable {
@@ -63,17 +63,18 @@ struct Capture: AsyncParsableCommand {
         }
 
         func run() async throws {
-            var settings = RecordingSettings()
-            settings.systemAudio = !noSystemAudio
-            settings.microphone = !noMicrophone
+            let user = (try? AnnotateSettings.load()) ?? AnnotateSettings()
+            var settings = RecordingSettings(user)
+            if noSystemAudio { settings.systemAudio = false }
+            if noMicrophone { settings.microphone = false }
             settings.fragmentIntervalSeconds = fragmentSeconds
-            settings.maxLongEdge = maxLongEdge
+            if let maxLongEdge { settings.maxLongEdge = maxLongEdge }
             if let codec {
                 guard let c = VideoCodec(rawValue: codec) else { throw ValidationError("Codec must be hevc or h264") }
                 settings.codecs = [c]
             }
 
-            let root = out.map(folderURL) ?? defaultRoot()
+            let root = out.map(folderURL) ?? user.sessionsRootURL
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let box = StoreBox(try SessionStore(root: root, anchor: MonotonicClock.anchor(), title: title))
             let recorder = ScreenRecorder(source: source.makeSource(), settings: settings) { started in
@@ -174,6 +175,33 @@ struct Capture: AsyncParsableCommand {
                 problems.forEach { print("error: \($0)") }
             }
             if !problems.isEmpty { throw ExitCode(1) }
+        }
+    }
+}
+
+extension Capture {
+    struct ExtractAudio: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Copy audio tracks of a session's recordings to .m4a files, with no re-encode.",
+            discussion: "Track 1 is system audio (others). Track 2 is the microphone (me). Sample 0 is frame 0 of the video.")
+        @Argument(help: "The session folder.") var session: String
+        @Option(help: "Only this audio track number.") var track: Int?
+        @Option(help: "The folder for the files. Default: the session folder.") var out: String?
+
+        func run() async throws {
+            let folder = folderURL(session)
+            let manifest = try SessionStore.load(folder: folder)
+            let destination = out.map(folderURL) ?? folder
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            for recording in manifest.recordings {
+                let stem = (recording.file as NSString).deletingPathExtension
+                for t in recording.audioTracks where track == nil || t.index == track {
+                    let file = destination.appendingPathComponent("\(stem).track\(t.index)-\(t.source.rawValue).m4a")
+                    try await AudioTrackExtractor.extract(from: folder.appendingPathComponent(recording.file),
+                                                          index: t.index, to: file)
+                    print(file.path)
+                }
+            }
         }
     }
 }

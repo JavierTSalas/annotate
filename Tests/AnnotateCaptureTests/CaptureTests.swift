@@ -232,6 +232,27 @@ final class RecorderTests: XCTestCase {
         XCTAssertGreaterThan(frames, 30)
     }
 
+    func testExtractEachAudioTrack() async throws {
+        let (recorder, box) = try makeRecorder()
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(1))
+        let result = try await recorder.stop()
+        let manifest = try box.store.finish(atMonotonicMs: result.endedHostMs)
+        let recording = try XCTUnwrap(manifest.recordings.first)
+        let files = try await AudioTrackExtractor.extractAll(recording: recording, sessionFolder: box.store.folder,
+                                                             to: root)
+        XCTAssertEqual(files.map(\.track.source), [.system, .microphone])
+        for (i, file) in files.enumerated() {
+            XCTAssertTrue(file.file.lastPathComponent.hasSuffix(i == 0 ? ".track1-system.m4a" : ".track2-microphone.m4a"))
+            let media = try await MediaInspector.inspect(file.file)
+            XCTAssertEqual(media.audioTracks.count, 1)
+            XCTAssertEqual(media.videoTracks.count, 0)
+            XCTAssertEqual(media.audioTracks.first?.sampleRate, 48_000)
+            XCTAssertEqual(media.audioTracks.first?.channels, i == 0 ? 2 : 1)
+            XCTAssertEqual(media.durationSeconds, Double(result.durationMs) / 1000, accuracy: 0.3)
+        }
+    }
+
     func testStartTwiceFails() async throws {
         let (recorder, _) = try makeRecorder()
         try await recorder.start()

@@ -56,6 +56,14 @@ public struct RecordingSettings: Sendable, Equatable {
 
     public init() {}
 
+    /// The recording part of the user settings.
+    public init(_ settings: AnnotateSettings) {
+        framesPerSecond = max(1, settings.framesPerSecond)
+        maxLongEdge = max(320, settings.maxLongEdgePx)
+        systemAudio = settings.recordSystemAudio
+        microphone = settings.recordMicrophone
+    }
+
     /// The audio tracks that `session.json` lists for these settings.
     /// Both tracks are always in the file; a disabled source writes silence,
     /// so track numbers never move.

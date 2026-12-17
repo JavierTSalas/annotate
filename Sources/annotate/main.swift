@@ -2,7 +2,6 @@ import AnnotateCore
 import ArgumentParser
 import Foundation
 
-@available(macOS 10.15, *)
 struct Annotate: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "annotate",
@@ -137,4 +136,15 @@ struct Simulate: ParsableCommand {
     }
 }
 
-await Annotate.main()
+// `await Annotate.main()` in top-level code picks the synchronous `main` on
+// Linux and stops with an availability error. Dispatch by hand instead.
+do {
+    var command = try Annotate.parseAsRoot()
+    if var asyncCommand = command as? AsyncParsableCommand {
+        try await asyncCommand.run()
+    } else {
+        try command.run()
+    }
+} catch {
+    Annotate.exit(withError: error)
+}
