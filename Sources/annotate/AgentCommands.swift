@@ -237,7 +237,7 @@ struct MCPCommand: ParsableCommand {
         abstract: "Serve sessions to an agent over the Model Context Protocol on stdio. Read-only.",
         discussion: """
         Read tools: list_sessions, read_session, list_moments, read_moment, read_transcript, \
-        read_timeline, read_frame (macOS), read_work, list_action_items. \
+        read_timeline, read_frame, read_work, list_action_items. \
         Work tools: add_action_item, update_action_item, log_work, set_summary. They write only \
         work.json and WORK.md in a session folder. --read-only leaves them out. \
         Add it to an MCP client as the command `annotate mcp`.

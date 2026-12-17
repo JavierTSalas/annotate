@@ -106,7 +106,7 @@ Read tools:
 | `read_moment` | `session`, `moment`, `include_image` | Text about the moment, and the screenshot as a PNG image |
 | `read_transcript` | `session`, `from`, `to`, `around`, `window_seconds` | Transcript lines in a window |
 | `read_timeline` | `session`, `from`, `to`, `bucket_minutes`, `include_empty` | Minute by minute: moments with screenshots, words, action items |
-| `read_frame` | `session`, `at` | The recorded screen at any time, as a PNG image. macOS only. |
+| `read_frame` | `session`, `at` | The recorded screen at any time, as a PNG image. Video frames need macOS. Elsewhere, or when the video is empty or unreadable, it returns the screenshot of a moment within 5 s. |
 | `read_work` | `session` | `WORK.md`, and `work.json` as structured content |
 | `list_action_items` | `session`, `status`, `theme`, `screen`, `group_by` | Items filtered, grouped by `screen`, `theme`, `status` or `minute`, with counts |
 

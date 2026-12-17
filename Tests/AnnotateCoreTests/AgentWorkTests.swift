@@ -153,7 +153,10 @@ final class AgentWorkTests: XCTestCase {
         XCTAssertTrue(work.contains("**fix** by claude-code (A1): Fixed row 12"))
         XCTAssertTrue(text(try call(server, "read_timeline", ["session": "weekly"])).contains("[~] A1 Explain the forecast jump · Forecast sheet"))
 
-        // read_frame is offered only with a frame extractor.
+        // Without a frame extractor, read_frame falls back to a moment screenshot.
+        let plain = try call(server, "read_frame", ["session": "weekly", "at": "04:49:24"])
+        XCTAssertTrue(text(plain).contains("Showing the screenshot of moment 2"), text(plain))
+        XCTAssertEqual(plain["structuredContent"]?["source"], "moment")
         struct Frames: FrameExtracting {
             func frame(video: URL, offsetMs: Int64, maxLongEdge: Int) throws -> Data { Data("png@\(offsetMs)".utf8) }
         }

@@ -41,7 +41,7 @@ public final class MCPServer: Sendable {
 
     /// The tools this server offers.
     public var tools: [JSONValue] {
-        Self.readTools.filter { frames != nil || $0["name"]?.stringValue != "read_frame" } + (readOnly ? [] : Self.writeTools)
+        Self.readTools + (readOnly ? [] : Self.writeTools)
     }
 
     /// Reads lines until end of input. Each reply is one line, flushed at once.
@@ -185,7 +185,7 @@ public final class MCPServer: Sendable {
               "include_empty": ["type": "boolean", "description": "Keep minutes where nothing happened. Default false."]],
              required: ["session"]),
         tool("read_frame", "Read a video frame",
-             "Read the recorded screen at any time as an image, also where no moment was drawn. Use it to see the screen of each minute.",
+             "Read the recorded screen at any time as an image, also where no moment was drawn. Use it to see the screen of each minute. Video frames need macOS; elsewhere, or when the video cannot be read, it returns the screenshot of a moment within 5 s.",
              ["session": sessionArg, "at": ["type": "string", "description": .string("The time. \(timeArg)")]],
              required: ["session", "at"]),
         tool("read_work", "Read the work",
