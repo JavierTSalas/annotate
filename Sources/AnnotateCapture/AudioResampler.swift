@@ -27,6 +27,9 @@ public struct AudioTrackReport: Sendable, Codable, Equatable {
     public var silenceFrames: Int64 = 0
     /// Frames cut because they overlapped audio already written.
     public var overlapFrames: Int64 = 0
+    /// Times the input clock drifted more than `AudioResampler.maxDriftMs`
+    /// from the sample count and the timeline was re-anchored to it.
+    public var driftResets: Int = 0
     /// Seconds from the start of the recording of each break of 100 ms or
     /// more that was filled with silence. At most 50.
     public var gapsAt: [Double] = []
@@ -58,6 +61,10 @@ final class AudioResampler {
         self.report = report
     }
 
+    /// Drift between input time stamps and the sample count that triggers a
+    /// re-anchor, in ms.
+    static let maxDriftMs = 20.0
+
     private var outputTimescale: CMTimeScale { CMTimeScale(outputFormat.sampleRate) }
 
     /// Converts one buffer. Returns nil when the converter holds the samples
@@ -87,7 +94,20 @@ final class AudioResampler {
             framesIn = 0
         } else {
             let expected = anchor + CMTime(value: framesIn, timescale: CMTimeScale(rate))
-            report.maxDriftMs = max(report.maxDriftMs, abs(CMTimeGetSeconds(pts - expected)) * 1000)
+            let drift = abs(CMTimeGetSeconds(pts - expected)) * 1000
+            report.maxDriftMs = max(report.maxDriftMs, drift)
+            // Output times count samples from the anchor. A device whose
+            // sample clock runs off the host clock (a Core Audio tap showed
+            // 66 ms on a real Mac) would move audio away from the video, so
+            // follow the host clock again. The recorder fills or cuts the
+            // difference on the timeline.
+            if drift > Self.maxDriftMs {
+                report.driftResets += 1
+                converter.reset()
+                anchor = pts
+                framesOut = 0
+                framesIn = 0
+            }
         }
         framesIn += Int64(input.frameLength)
         expectedNextInput = pts + CMTime(value: CMTimeValue(input.frameLength), timescale: CMTimeScale(rate))

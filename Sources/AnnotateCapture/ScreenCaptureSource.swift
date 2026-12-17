@@ -63,6 +63,8 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
 
     public var warnings: [String] { locked { problems } }
 
+    public var systemAudioRoute: String? { systemAudioSource }
+
     /// The error that stopped the stream, if the system stopped it.
     public var lastError: Error? { locked { stopError } }
 

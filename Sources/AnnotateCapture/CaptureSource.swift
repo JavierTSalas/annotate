@@ -39,8 +39,13 @@ public protocol CaptureSource: AnyObject, Sendable {
 
     /// Problems found while recording, for the report. Empty by default.
     var warnings: [String] { get }
+
+    /// Where system audio came from: "tap", "screencapturekit", "none", or
+    /// nil for a source that does not say (the synthetic one).
+    var systemAudioRoute: String? { get }
 }
 
 extension CaptureSource {
     public var warnings: [String] { [] }
+    public var systemAudioRoute: String? { nil }
 }
