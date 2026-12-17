@@ -238,13 +238,20 @@ a term from agent work, or a term the person accepts or types, is `active` at on
 
 Short, quiet, musical, made for this product; no stock chimes, no speech, no synthetic "whoosh".
 - A small family in one key (D major, soft mallet/felt-piano timbre, slight room, peak −12 dBFS):
-  **start** two rising notes (D5 → A5, 240 ms), **stop** the mirror (A5 → D5, 300 ms, longer tail),
+  **start** two rising notes (D5 → A5), **stop** the mirror (A5 → D5, longer tail),
   **moment saved** one soft tick (optional, off by default), **new words** a single high A6 grace note,
-  **error** two low muted notes. Each under 400 ms, fade-out without clicks, loudness matched.
-- Synthesize them in a script (`scripts/sounds/make-cues.swift` or Python, additive sine partials with an
-  exponential decay envelope, a little inharmonic partial for the mallet attack), render 48 kHz WAV/CAF
-  into `Resources/Sounds`, commit script and files. Verify by analysis, not by ear alone: duration, peak,
-  no DC offset, no clipping, spectrum centroid in range, start and end at zero.
+  **error** two low muted notes (F#4 → D4), **done** a short rising figure (D5 → F#5 → A5) for "all checks
+  pass". As built: start 340 ms, stop 430 ms, moment 120 ms at −18 dBFS, new words 270 ms, error 380 ms,
+  done 600 ms. Fade-out without clicks, loudness matched within 3 dB.
+- The cues are made in Core by `CueSynth` (`Sources/AnnotateCore/Cues`), not by a script, and no sound file
+  is committed. `CueSynth.render` gives the samples and `CueSynth.wav` gives a 48 kHz, 16-bit, stereo WAV.
+  The reasons: each machine gets the same bytes, and the tests run on Linux. The synth uses additive sine
+  partials with an exponential decay for each, one partial a little out of tune for the mallet touch, and
+  6 quiet early reflections for the room. It has no random number, no clock, and no system math library:
+  its sine and its exponential are made from plain arithmetic, which is exact on each machine.
+- Verify by analysis, not by ear alone: `CueAnalysis` gives duration, peak, loudness, DC offset, clipping,
+  spectrum centroid, and start and end at zero. `CueTests` holds the limits. `annotate cues check` prints
+  the table and `annotate cues export --out <folder>` writes the 6 files. Neither plays a sound.
 - Never in the recording: the start cue ends before the system-audio tap starts; the stop cue starts after
   the tap stops. A test asserts that order.
 - Settings > Sounds: on/off, volume (default 50 % of system), a Preview button for each cue.
