@@ -6,6 +6,22 @@ public enum SyncDestination: String, Codable, Sendable, CaseIterable {
     case google
     /// Copy into the local Google Drive for desktop folder.
     case driveFolder = "drive_folder"
+
+    /// The destination of a sync mode. Nil when sync is off.
+    public init?(_ mode: AnnotateSettings.SyncMode) {
+        switch mode {
+        case .off: return nil
+        case .googleSignIn: self = .google
+        case .driveFolder: self = .driveFolder
+        }
+    }
+
+    public var mode: AnnotateSettings.SyncMode {
+        switch self {
+        case .google: return .googleSignIn
+        case .driveFolder: return .driveFolder
+        }
+    }
 }
 
 /// Why one sync attempt failed. The kind decides what the queue does next.
@@ -51,16 +67,16 @@ public struct InFlightUpload: Codable, Equatable, Sendable {
     public var path: String
     public var fingerprint: FileFingerprint
     /// The resumable session URL. Google keeps it for one week.
-    public var sessionURL: String
+    public var sessionUrl: String
     public var startedAt: UTCStamp
     /// Bytes that the destination confirmed.
     public var confirmedBytes: Int64
 
-    public init(path: String, fingerprint: FileFingerprint, sessionURL: String, startedAt: UTCStamp,
+    public init(path: String, fingerprint: FileFingerprint, sessionUrl: String, startedAt: UTCStamp,
                 confirmedBytes: Int64 = 0) {
         self.path = path
         self.fingerprint = fingerprint
-        self.sessionURL = sessionURL
+        self.sessionUrl = sessionUrl
         self.startedAt = startedAt
         self.confirmedBytes = confirmedBytes
     }

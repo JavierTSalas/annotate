@@ -99,6 +99,15 @@ final class TrackPlanTests: XCTestCase {
         XCTAssertEqual(plan.map(TrackPlan.speaker), [.others, .me])
     }
 
+    func testMeetingTrackComesBeforeSystem() {
+        let recording = Recording(file: "r.mp4", startedAt: recordingStart,
+                                  audioTracks: AudioTrack.standard + [AudioTrack(index: 4, source: .meeting)])
+        let choices = TrackPlan.choices(for: recording)
+        XCTAssertEqual(choices.map(\.speaker), [.others, .me])
+        XCTAssertEqual(choices[0].tracks.map(\.source), [.meeting, .system])
+        XCTAssertEqual(TrackPlan.tracks(for: recording).map(\.index), [3, 4])
+    }
+
     func testMicrophoneIsAlwaysMe() {
         let mislabeled = AudioTrack(index: 1, source: .microphone, speaker: .others)
         XCTAssertEqual(TrackPlan.speaker(for: mislabeled), .me)
@@ -215,6 +224,32 @@ final class OnDeviceTranscriberTests: XCTestCase {
         XCTAssertEqual(recognizer.calls.all, ["track2.caf"], "The silent track never reaches the recognizer")
         XCTAssertEqual(report.tracks.map(\.skippedAsSilent), [true, false])
         XCTAssertEqual(report.segments, 1)
+    }
+
+    func testMeetingTrackIsReadInsteadOfSystem() async throws {
+        let folder = try makeSession(tracks: AudioTrack.standard + [AudioTrack(index: 4, source: .meeting)])
+        let recognizer = FakeRecognizer(byFile: [
+            "track2.caf": [RecognizedPhrase(text: "System line with a notification sound.", start: 0, end: 1)],
+            "track4.caf": [RecognizedPhrase(text: "Meeting line.", start: 0, end: 1)],
+        ])
+        let transcriber = OnDeviceTranscriber(recognizer: recognizer, extractor: FakeExtractor(
+            tracks: [2: audio(), 3: audio(peak: 0), 4: audio()]))
+        try await transcriber.transcribeSession(folder: folder)
+        XCTAssertEqual(recognizer.calls.all, ["track4.caf"], "System audio is not read when the meeting track has sound")
+        XCTAssertEqual(try SessionStore.loadTranscript(folder: folder).map(\.text), ["Meeting line."])
+    }
+
+    func testSilentMeetingTrackFallsBackToSystem() async throws {
+        let folder = try makeSession(tracks: AudioTrack.standard + [AudioTrack(index: 4, source: .meeting)])
+        let recognizer = FakeRecognizer(byFile: [
+            "track2.caf": [RecognizedPhrase(text: "System line.", start: 0, end: 1)],
+        ])
+        let transcriber = OnDeviceTranscriber(recognizer: recognizer, extractor: FakeExtractor(
+            tracks: [2: audio(), 3: audio(peak: 0), 4: audio(peak: 0)]))
+        let report = try await transcriber.transcribeSession(folder: folder)
+        XCTAssertEqual(recognizer.calls.all, ["track2.caf"])
+        XCTAssertEqual(report.tracks.map(\.index), [4, 2, 3])
+        XCTAssertEqual(try SessionStore.loadTranscript(folder: folder).map(\.text), ["System line."])
     }
 
     func testSessionWithoutRecordingFails() async throws {

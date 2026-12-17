@@ -33,7 +33,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     list += captureSubcommands
 
     // C. Drive sync: `Sources/annotate/SyncCommands.swift`
-    list += []
+    list += DriveCommands.all
 
     // F. Transcript: `Sources/annotate/TranscribeCommands.swift`
     list += transcribeSubcommands
