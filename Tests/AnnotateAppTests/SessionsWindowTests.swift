@@ -31,15 +31,21 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     func testOpensTheLibraryAndTheNewestSessionWithinBudget() async throws {
-        // The app builds the window once, after launch (SessionsWindow.prewarm), so the
-        // first open does not pay for loading SwiftUI and AVKit. Do the same here.
+        // The app builds the window once, after launch (SessionsWindow.prewarm), and
+        // reuses it. An open then reads the folder, opens the newest session and draws.
         let warm = Date()
         _ = Self.host(SessionsRootView(state: await openState()))
         print("Sessions window cold build: \(Int(Date().timeIntervalSince(warm) * 1000)) ms")
-        let start = Date()
-        let state = await openState()
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let state = SessionsState(library: library, calendarAccess: nil)
         let host = Self.host(SessionsRootView(state: state))
+        let start = Date()
+        await library.refresh()
+        await state.open(library.selectedEntry)
+        host.layoutSubtreeIfNeeded()
+        host.display()
         let ms = Date().timeIntervalSince(start) * 1000
+        print("Sessions window open: \(Int(ms)) ms")
         XCTAssertLessThan(ms, 300, "library and first review took \(Int(ms)) ms")
 
         XCTAssertEqual(state.library.hits.count, 3)
