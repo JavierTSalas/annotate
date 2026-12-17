@@ -88,7 +88,9 @@ final class OverlayManager {
             for w in windows.values {
                 w.capturesMouse = on
                 w.canvas.setPenLive(on)
-                if on { w.orderFrontRegardless() }
+                // The overlays stay ordered in from launch. Reordering them here
+                // costs a window-server round trip on the hot path.
+                if on, !w.isVisible { w.orderFrontRegardless() }
             }
             if on { windows.values.first { $0.frame.contains(NSEvent.mouseLocation) }?.canvas.updateCursor() }
             if !on { NSCursor.arrow.set() }
