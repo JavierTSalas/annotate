@@ -127,6 +127,9 @@ public struct ControlStatus: Codable, Sendable, Equatable {
     public var session: String?
     public var moments: Int
     public var hotkey: String
+    /// Key-downs and key-ups of the main hotkey since launch. Spike 6 compares them.
+    public var hotkeyPresses: Int
+    public var hotkeyReleases: Int
     public var displays: [Display]
     public var windows: Windows
 
@@ -134,6 +137,7 @@ public struct ControlStatus: Codable, Sendable, Equatable {
                 mode: CanvasMode = .screen, strokes: Int = 0, canUndo: Bool = false, canRedo: Bool = false,
                 expiresInMs: Int64? = nil, expiryMs: Int64 = 60_000, recording: Bool = false,
                 session: String? = nil, moments: Int = 0, hotkey: String = "⌃⌥A",
+                hotkeyPresses: Int = 0, hotkeyReleases: Int = 0,
                 displays: [Display] = [], windows: Windows = .init()) {
         self.version = version
         self.pen = pen
@@ -148,6 +152,8 @@ public struct ControlStatus: Codable, Sendable, Equatable {
         self.session = session
         self.moments = moments
         self.hotkey = hotkey
+        self.hotkeyPresses = hotkeyPresses
+        self.hotkeyReleases = hotkeyReleases
         self.displays = displays
         self.windows = windows
     }

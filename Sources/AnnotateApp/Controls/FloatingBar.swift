@@ -10,10 +10,10 @@ import QuartzCore
 /// of screen recordings.
 @MainActor
 final class FloatingBar {
-    static let margin: CGFloat = 16
+    static let margin: CGFloat = 12
     static let sliver: CGFloat = 6
     static let tuckDelay: TimeInterval = 0.6
-    static let cornerRadius: CGFloat = 14
+    static let cornerRadius: CGFloat = 16
 
     private let controller: InkController
     private let session: SessionHost
@@ -456,11 +456,11 @@ private final class PassThroughView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// A 34 x 34 symbol button with a rounded hover background and a coral
+/// A 44 x 44 symbol button with a rounded hover background and a coral
 /// pill for the selected tool.
 @MainActor
 final class BarButton: NSButton {
-    static let side: CGFloat = 34
+    static let side: CGFloat = 44
 
     var onPress: (() -> Void)?
     /// The tool that the pen uses now. Coral symbol on a coral pill.

@@ -33,6 +33,8 @@ targets += [
         name: "AnnotateApp",
         dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
     ),
+    // Offscreen rendering, synthetic mouse, controller and bench tests of the app.
+    .testTarget(name: "AnnotateAppTests", dependencies: ["AnnotateApp", "AnnotateCore"]),
 ]
 cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
 products.append(.executable(name: "AnnotateApp", targets: ["AnnotateApp"]))

@@ -49,10 +49,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     /// The saved ink lifetime in milliseconds. Zero is never.
     nonisolated static func savedExpiryMs() -> Int64 {
-        guard let value = UserDefaults.standard.object(forKey: expiryKey) as? NSNumber else {
-            return defaultExpiryMs
-        }
-        return max(0, value.int64Value)
+        guard let settings = try? AnnotateSettings.load() else { return defaultExpiryMs }
+        return Int64(max(0, settings.expirySeconds)) * 1000
     }
 
     // MARK: Button
@@ -139,6 +137,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private func settingsMenu() -> NSMenu {
         let sub = NSMenu(title: "Settings")
         sub.autoenablesItems = false
+        if AppHooks.openSettings != nil {
+            sub.addItem(menuItem("Settings…", #selector(openSettings), key: ","))
+            sub.addItem(.separator())
+        }
         sub.addItem(.sectionHeader(title: "Ink fades after"))
         let current = controller.engine.config.expiryMs
         for choice in Self.expiryChoices {
@@ -186,11 +188,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func chooseExpiry(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? NSNumber else { return }
         let ms = value.int64Value
-        UserDefaults.standard.set(value, forKey: Self.expiryKey)
+        // The settings file is shared with the CLI and the settings window.
+        var settings = (try? AnnotateSettings.load()) ?? AnnotateSettings()
+        settings.expirySeconds = Int(ms / 1000)
+        try? settings.save()
         controller.setExpiry(ms: ms)
     }
 
     @objc private func openSessions() { onOpenSessions() }
+
+    @objc private func openSettings() { AppHooks.openSettings?() }
 
     @objc private func about() {
         NSApp.activate()

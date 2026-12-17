@@ -7,6 +7,13 @@
 # Set ANNOTATE_SIGN_IDENTITY to sign with a real identity. The default is an ad hoc signature.
 set -euo pipefail
 
+# The release thread owns the full build in scripts/release/build-app.sh.
+# When it exists, this script is only a wrapper around it.
+release="$(dirname "${BASH_SOURCE[0]}")/release/build-app.sh"
+if [[ -x "$release" ]]; then
+  exec "$release" --debug --native "$@"
+fi
+
 install=0
 for arg in "$@"; do
   case "$arg" in

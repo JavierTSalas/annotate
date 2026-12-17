@@ -69,7 +69,7 @@ struct StatusCommand: ParsableCommand {
         let fade = s.expiresInMs.map { String(format: "in %.1f s", Double($0) / 1000) } ?? "none due"
         var lines = [
             "Annotate \(s.version)",
-            "Pen:        \(s.pen ? "on" : "off")  (hotkey \(s.hotkey))",
+            "Pen:        \(s.pen ? "on" : "off")  (hotkey \(s.hotkey), presses \(s.hotkeyPresses), releases \(s.hotkeyReleases))",
             "Tool:       \(s.tool.rawValue)",
             "Mode:       \(s.mode.rawValue)",
             "Strokes:    \(s.strokes)  (undo: \(yesNo(s.canUndo)), redo: \(yesNo(s.canRedo)))",

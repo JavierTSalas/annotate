@@ -15,7 +15,7 @@ final class WheelWindow: NSPanel {
     /// Space around the disc for its shadow.
     private static let margin: CGFloat = 12
 
-    init(layout: WheelLayout = WheelLayout()) {
+    init(layout: WheelLayout = Theme.wheelLayout) {
         self.wheelLayout = layout
         let side = CGFloat(2 * layout.radius) + 2 * Self.margin
         let rect = NSRect(x: 0, y: 0, width: side, height: side)

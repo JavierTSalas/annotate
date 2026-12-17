@@ -34,7 +34,7 @@ final class HotkeyDriver {
     let wheel: WheelWindow
     let center: HotkeyCenter
 
-    private(set) var gesture = HotkeyGesture()
+    private(set) var gesture = HotkeyGesture(config: .init(layout: Theme.wheelLayout))
     private(set) var combo = HotkeyCenter.defaultCombo
     /// True while Esc, ⌘Z and ⇧⌘Z are registered.
     private(set) var penKeysRegistered = false
