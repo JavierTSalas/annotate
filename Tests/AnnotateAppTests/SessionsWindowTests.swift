@@ -924,7 +924,8 @@ final class SessionsWindowTests: XCTestCase {
         try await check("open a session", rightOf: 0.72) { await state.open(id: ids[3]) }
         try await check("next session", rightOf: 0.72) { await state.open(id: ids[4]) }
         try await check("back to the library") { state.closeSession() }
-        try await check("add the demo") {
+        // The stage does not count here too: the sharp picture takes the place of the small one.
+        try await check("add the demo", rightOf: 0.72) {
             state.startDemo()
             for _ in 0..<500 where state.review?.entry.isDemo != true { try await Task.sleep(for: .milliseconds(2)) }
             XCTAssertEqual(state.review?.entry.isDemo, true)
