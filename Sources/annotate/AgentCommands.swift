@@ -66,13 +66,33 @@ func agentFrameExtractor() -> FrameExtracting? {
 struct AVFrameExtractor: FrameExtracting {
     struct Failed: Error, CustomStringConvertible { let description: String }
 
+    /// Holds the result of the asynchronous generator until the caller reads it.
+    private final class Box: @unchecked Sendable {
+        var image: CGImage?
+        var error: Error?
+    }
+
+    /// Waits for one frame. The CLI and the MCP loop are synchronous.
+    private static func image(_ gen: AVAssetImageGenerator, at time: CMTime) throws -> CGImage {
+        let box = Box()
+        let done = DispatchSemaphore(value: 0)
+        gen.generateCGImageAsynchronously(for: time) { image, _, error in
+            box.image = image
+            box.error = error
+            done.signal()
+        }
+        done.wait()
+        if let image = box.image { return image }
+        throw box.error ?? Failed(description: "No frame at \(time.seconds) s")
+    }
+
     func frame(video: URL, offsetMs: Int64, maxLongEdge: Int) throws -> Data {
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: video))
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: maxLongEdge, height: maxLongEdge)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 10)
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
-        let image = try gen.copyCGImage(at: CMTime(value: offsetMs, timescale: 1000), actualTime: nil)
+        let image = try Self.image(gen, at: CMTime(value: offsetMs, timescale: 1000))
         let out = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else {
             throw Failed(description: "Cannot encode PNG")
