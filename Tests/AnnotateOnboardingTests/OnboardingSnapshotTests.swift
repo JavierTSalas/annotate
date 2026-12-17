@@ -91,6 +91,60 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertNil(OnboardingFlow.resume(settings: model.store.settings, facts: .init()))
     }
 
+    // MARK: System audio step
+
+    func testSystemAudioStateRules() {
+        // Silence proves nothing: a tap without access gives exact zeros.
+        XCTAssertEqual(SystemAudioState.listening.after(level: 0), .listening)
+        XCTAssertEqual(SystemAudioState.listening.after(level: 0.0005), .listening)
+        XCTAssertEqual(SystemAudioState.listening.after(level: 0.2), .heard)
+        // Only a running check can hear. A heard sound stays known.
+        XCTAssertEqual(SystemAudioState.unknown.after(level: 0.9), .unknown)
+        XCTAssertEqual(SystemAudioState.failed.after(level: 0.9), .failed)
+        XCTAssertEqual(SystemAudioState.heard.after(level: 0), .heard)
+        XCTAssertEqual(PermissionCenter.displayLevel(0), 0)
+        XCTAssertEqual(PermissionCenter.displayLevel(1), 1)
+        XCTAssertEqual(PermissionCenter.displayLevel(0.1), 0.6, accuracy: 0.001)
+        let states: [SystemAudioState] = [.unknown, .listening, .heard, .failed]
+        for state in states {
+            XCTAssertFalse(SystemAudioCopy.text(state).isEmpty)
+            XCTAssertFalse(state.label.isEmpty)
+        }
+    }
+
+    /// Renders the step while it listens and after it heard the Mac. No tap opens in a test.
+    func testSystemAudioStepRendersEachState() throws {
+        let center = PermissionCenter.shared
+        defer { center.showSystemAudio(.unknown) }
+        let model = OnboardingModel(flow: OnboardingFlow(start: .systemAudio))
+        XCTAssertFalse(center.isCheckingSystemAudio)
+        let number = OnboardingStep.systemAudio.number
+
+        center.showSystemAudio(.listening, level: 0)
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(number)-system_audio-listening.png")
+
+        center.showSystemAudio(.heard, level: 0.7)
+        XCTAssertEqual(center.status(.systemAudio), .granted)
+        XCTAssertTrue(center.facts.systemAudioReady)
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(number)-system_audio-heard.png")
+        let pane = try render(SettingsPaneView(pane: .permissions, store: SettingsStore.shared), size: nil, appearance: .aqua)
+        try keep(pane, name: "settings-permissions-audio-heard.png")
+
+        // "Not Now" and Next never wait for the proof.
+        center.showSystemAudio(.unknown)
+        model.next()
+        XCTAssertEqual(model.step, .context)
+    }
+
+    func testSystemAudioIsPassedOverWhenRecordingItIsOff() {
+        let store = SettingsStore.shared
+        defer { store.update { $0.recordSystemAudio = true } }
+        store.update { $0.recordSystemAudio = false }
+        XCTAssertTrue(PermissionCenter.shared.facts.systemAudioReady)
+        store.update { $0.recordSystemAudio = true }
+        XCTAssertFalse(PermissionCenter.shared.facts.systemAudioReady)
+    }
+
     // MARK: Drive step
 
     func testDriveOptionRules() {
@@ -131,7 +185,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         // 1. No Google client and no Drive app: one button, and it moves on.
         var model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         XCTAssertEqual(model.driveOption, .localOnly)
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-local.png")
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-local.png")
         model.connectDrive()
         XCTAssertEqual(model.step, .meetTip)
         XCTAssertEqual(model.store.settings.syncMode, .off)
@@ -141,7 +195,7 @@ final class OnboardingSnapshotTests: XCTestCase {
             at: cloud.appendingPathComponent("GoogleDrive-you@example.com/My Drive"), withIntermediateDirectories: true)
         model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         XCTAssertEqual(model.driveOption, .folder)
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-folder.png")
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-folder.png")
         model.connectDrive()
         XCTAssertEqual(model.store.settings.syncMode, .driveFolder)
         SettingsStore.shared.update { $0.syncMode = .off }
@@ -151,14 +205,14 @@ final class OnboardingSnapshotTests: XCTestCase {
         model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         await model.reloadDriveAccount()
         XCTAssertEqual(model.driveOption, .signIn)
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-sign-in.png")
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-sign-in.png")
 
         // 4. A sign-in exists on this Mac, for example from `annotate sync login`.
         try FileTokenStore(url: tokenFile).save(OAuthTokens(accessToken: "a", refreshToken: "r", expiresAt: .now(),
                                                             email: "you@example.com"))
         await model.reloadDriveAccount()
         XCTAssertEqual(model.driveOption, .connected(email: "you@example.com"))
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-connected.png")
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-connected.png")
         model.connectDrive()
         XCTAssertEqual(model.step, .meetTip)
         XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)

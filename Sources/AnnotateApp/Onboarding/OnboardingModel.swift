@@ -66,6 +66,7 @@ final class OnboardingModel {
     /// The window closed. The saved step makes onboarding resume at the next start.
     func windowClosed() {
         if watching { permissions.endWatching(); watching = false }
+        permissions.stopSystemAudioCheck()
         LiveApp.setPen(false)
         // A closed window means "not now". Do not show it again at each start.
         // Settings > General > Onboarding shows it again.
@@ -82,6 +83,10 @@ final class OnboardingModel {
         updateWatching()
         if step == .context { browsers.refresh() }
         if step == .drive { refreshDrive() }
+        if old == .systemAudio {
+            permissions.stopSystemAudioCheck()
+            PermissionGuide.close()
+        }
     }
 
     private func persist() {
@@ -145,6 +150,22 @@ final class OnboardingModel {
 
     func allowMicrophone() {
         Task { await permissions.request(.microphone) }
+    }
+
+    // MARK: System audio
+
+    /// Opens the tap. macOS asks the first time. The bars then show what Annotate hears.
+    func allowSystemAudio() { permissions.startSystemAudioCheck() }
+
+    /// Opens System Settings with the guide beside it.
+    func openSystemAudioSettings() { PermissionGuide.show(.system(.systemAudio)) }
+
+    /// Annotate heard the Mac. Let the person see the bars, then move on.
+    func systemAudioHeard() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1_200))
+            if self.step == .systemAudio { self.flow.update(self.permissions.facts) }
+        }
     }
 
     private func restartForScreenRecording() {

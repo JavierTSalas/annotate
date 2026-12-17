@@ -9,7 +9,7 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Onboarding: seven steps in a 560 × 520 pt window, less than 60 s.
+/// Onboarding: eight steps in a 560 × 520 pt window, less than 60 s.
 ///
 /// Workstream A calls `Onboarding.showIfNeeded()` at launch, and
 /// `Onboarding.show()` from the menu.

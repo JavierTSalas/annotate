@@ -12,9 +12,19 @@ Click the Annotate icon in the menu bar. Select **Settings** › **Settings…**
 | **Recording** | Audio sources, video size and frame rate, moment pause, screen context, transcript |
 | **Meetings** | What happens when a call starts, and what happens when it ends |
 | **Sessions** | The sessions folder and Google Drive sync |
-| **Permissions** | Screen Recording, Microphone, and web page access for each browser |
+| **Permissions** | Screen Recording, Microphone, System Audio Recording, and web page access for each browser |
 
 To change the hotkey, click the key caps in **General** and press the new shortcut. Annotate saves it at once. It tells you when another app uses the shortcut.
+
+### Permissions
+
+macOS does not tell an app if **System Audio Recording** is on. Without it, the recording has silence in place of the call. So Annotate checks it with a sound:
+
+1. Click **Check** in the System Audio Recording row. macOS asks the first time.
+2. Play any sound, for example a video. The row changes to **Allowed** when Annotate hears your Mac.
+3. No change? Click **Open Settings**. Turn on Annotate under **System Audio Recording Only** in **Screen & System Audio Recording**.
+
+The CLI opens the same pane: `annotate permissions open system-audio`.
 
 ### Meetings
 

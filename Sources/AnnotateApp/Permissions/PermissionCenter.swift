@@ -1,3 +1,4 @@
+import AnnotateCapture
 import AnnotateCore
 import AppKit
 import AVFoundation
@@ -8,6 +9,8 @@ import os
 enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
     case screenRecording = "screen_recording"
     case microphone
+    /// System Audio Recording: the sound of the Mac, from a Core Audio tap.
+    case systemAudio = "system_audio"
 
     var id: String { rawValue }
 
@@ -15,13 +18,15 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .screenRecording: return "Screen Recording"
         case .microphone: return "Microphone"
+        case .systemAudio: return "System Audio Recording"
         }
     }
 
     var purpose: String {
         switch self {
-        case .screenRecording: return "Records the screen and the meeting audio. Saves a screenshot for each moment."
+        case .screenRecording: return "Records the screen. Saves a screenshot for each moment."
         case .microphone: return "Records your voice on its own track."
+        case .systemAudio: return "Records the sound of your Mac: the other people in the call."
         }
     }
 
@@ -29,13 +34,22 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .screenRecording: return "rectangle.dashed.badge.record"
         case .microphone: return "mic"
+        case .systemAudio: return "speaker.wave.2"
+        }
+    }
+
+    /// The anchor of the pane in System Settings.
+    var settingsAnchor: String {
+        switch self {
+        case .screenRecording: return "Privacy_ScreenCapture"
+        case .microphone: return "Privacy_Microphone"
+        case .systemAudio: return "Privacy_AudioCapture"
         }
     }
 
     /// The pane in System Settings.
     var settingsURL: URL {
-        let anchor = self == .screenRecording ? "Privacy_ScreenCapture" : "Privacy_Microphone"
-        return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?\(settingsAnchor)")!
     }
 }
 
@@ -57,6 +71,39 @@ enum PermissionStatus: Equatable, Sendable {
     }
 }
 
+/// What Annotate knows about System Audio Recording.
+///
+/// macOS has no API that reads this permission. Without it, the tap gives
+/// silence and no error. So the only proof is a sound that Annotate heard.
+enum SystemAudioState: Equatable, Sendable {
+    /// No check ran in this start of the app.
+    case unknown
+    /// The tap is open. No sound came yet: the Mac is quiet, or access is missing.
+    case listening
+    /// Annotate heard the Mac. Access works.
+    case heard
+    /// The tap did not start.
+    case failed
+
+    var label: String {
+        switch self {
+        case .unknown: return "Not checked"
+        case .listening: return "Listening…"
+        case .heard: return "Allowed"
+        case .failed: return "Not available"
+        }
+    }
+
+    /// The next state for a level from the tap. Exact silence proves nothing.
+    func after(level: Double) -> SystemAudioState {
+        guard self == .listening else { return self }
+        return level > SystemAudioState.audibleLevel ? .heard : .listening
+    }
+
+    /// About -60 dBFS. A tap without access gives exact zeros.
+    static let audibleLevel: Double = 0.001
+}
+
 /// Checks, requests and watches the permissions of Annotate.
 ///
 /// Screen Recording: `CGPreflightScreenCaptureAccess` keeps its first answer
@@ -69,7 +116,14 @@ final class PermissionCenter {
 
     private(set) var screenRecording: PermissionStatus = .notAsked
     private(set) var microphone: PermissionStatus = .notAsked
+    /// System Audio Recording. See `SystemAudioState`.
+    private(set) var systemAudio: SystemAudioState = .unknown
+    /// The level of the Mac's sound while a check runs, 0 to 1.
+    private(set) var systemAudioLevel: Double = 0
 
+    @ObservationIgnored private var meter: SystemAudioMeter?
+    @ObservationIgnored private var meterTimer: Timer?
+    @ObservationIgnored private var meterRestarts = 0
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var watchCount = 0
     /// Window titles were visible when watching started. Then only a preflight result counts.
@@ -79,7 +133,11 @@ final class PermissionCenter {
     init() { refresh() }
 
     func status(_ kind: PermissionKind) -> PermissionStatus {
-        kind == .screenRecording ? screenRecording : microphone
+        switch kind {
+        case .screenRecording: return screenRecording
+        case .microphone: return microphone
+        case .systemAudio: return systemAudio == .heard ? .granted : .notAsked
+        }
     }
 
     var facts: OnboardingFacts {
@@ -87,7 +145,8 @@ final class PermissionCenter {
         return OnboardingFacts(screenRecordingGranted: screenRecording == .granted,
                                microphoneGranted: microphone == .granted,
                                driveConnected: settings.syncMode != .off,
-                               browsersReady: !settings.recordScreenContext || BrowserAutomation.shared.primaryGranted)
+                               browsersReady: !settings.recordScreenContext || BrowserAutomation.shared.primaryGranted,
+                               systemAudioReady: !settings.recordSystemAudio || systemAudio == .heard)
     }
 
     func refresh() {
@@ -129,12 +188,97 @@ final class PermissionCenter {
             } else if microphone != .granted {
                 PermissionGuide.show(.system(.microphone))
             }
+        case .systemAudio:
+            startSystemAudioCheck()
         }
         refresh()
     }
 
-    func openSystemSettings(_ kind: PermissionKind) {
-        NSWorkspace.shared.open(kind.settingsURL)
+    // MARK: System audio
+
+    /// True when this copy of Annotate can ask: macOS needs the usage text of the app bundle.
+    static var canAskForSystemAudio: Bool {
+        Bundle.main.object(forInfoDictionaryKey: "NSAudioCaptureUsageDescription") != nil
+    }
+
+    /// Opens the tap. macOS shows its prompt the first time. Then each sound of
+    /// the Mac moves `systemAudioLevel`, and the first one sets `.heard`.
+    func startSystemAudioCheck() {
+        guard meter == nil else { return }
+        // Without the usage text macOS stops the process. A bare build product has none.
+        guard Self.canAskForSystemAudio else {
+            systemAudio = .failed
+            PermissionGuide.show(.system(.systemAudio))
+            return
+        }
+        meterRestarts = 0
+        guard openSystemAudioTap() else { return }
+        // A tap that opened before the grant can stay silent. Open a new one
+        // every 4 s, for 2 minutes at most, until Annotate hears the Mac.
+        let t = Timer(timeInterval: 4, repeats: true) { _ in
+            MainActor.assumeIsolated { PermissionCenter.shared.reopenSystemAudioTap() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        meterTimer = t
+    }
+
+    /// Closes the tap. A heard sound stays known until the app quits.
+    func stopSystemAudioCheck() {
+        meterTimer?.invalidate()
+        meterTimer = nil
+        meter?.stop()
+        meter = nil
+        systemAudioLevel = 0
+        if systemAudio == .listening { systemAudio = .unknown }
+    }
+
+    var isCheckingSystemAudio: Bool { meter != nil }
+
+    /// Sets the state without a tap. For renders and tests only.
+    func showSystemAudio(_ state: SystemAudioState, level: Double = 0) {
+        systemAudio = state
+        systemAudioLevel = level
+    }
+
+    private func openSystemAudioTap() -> Bool {
+        let newMeter = SystemAudioMeter()
+        do {
+            try newMeter.start { level in
+                Task { @MainActor in PermissionCenter.shared.systemAudioLevelChanged(Double(level)) }
+            }
+            meter = newMeter
+            if systemAudio != .heard { systemAudio = .listening }
+            return true
+        } catch {
+            meter = nil
+            systemAudio = .failed
+            log.error("System audio check failed: \(String(describing: error), privacy: .public)")
+            return false
+        }
+    }
+
+    private func reopenSystemAudioTap() {
+        guard meter != nil, systemAudio == .listening, meterRestarts < 30 else { return }
+        meterRestarts += 1
+        meter?.stop()
+        meter = nil
+        if !openSystemAudioTap() { stopSystemAudioCheck(); systemAudio = .failed }
+    }
+
+    private func systemAudioLevelChanged(_ level: Double) {
+        guard meter != nil else { return }
+        systemAudioLevel = systemAudioLevel * 0.6 + Self.displayLevel(level) * 0.4
+        let next = systemAudio.after(level: level)
+        if next != systemAudio {
+            systemAudio = next
+            log.info("System audio: \(next.label, privacy: .public)")
+        }
+    }
+
+    /// A peak of 0 to 1 as a bar height: -50 dB to 0 dB maps to 0 to 1.
+    nonisolated static func displayLevel(_ peak: Double) -> Double {
+        let db: Double = 20 * log10(max(peak, 1e-6))
+        return min(1, max(0, (db + 50) / 50))
     }
 
     // MARK: Watching

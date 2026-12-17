@@ -508,9 +508,11 @@ private struct PermissionsPane: View {
     var body: some View {
         Form {
             Section {
-                ForEach(PermissionKind.allCases) { kind in PermissionRow(kind: kind, center: center) }
+                PermissionRow(kind: .screenRecording, center: center)
+                PermissionRow(kind: .microphone, center: center)
+                SystemAudioRow(center: center)
             } footer: {
-                Text("Drawing needs no permission. Recording needs Screen Recording. Your voice needs Microphone.")
+                Text(Self.footer)
             }
             Section {
                 ForEach(browsers.installed) { browser in BrowserPermissionRow(browser: browser, automation: browsers) }
@@ -520,6 +522,49 @@ private struct PermissionsPane: View {
         }
         .onAppear { center.beginWatching(); browsers.refresh() }
         .onDisappear { center.endWatching() }
+    }
+
+    static let footer: String = "Drawing needs no permission. Recording needs Screen Recording. Your voice needs Microphone. "
+        + "The sound of the call needs System Audio Recording. macOS does not tell Annotate if that one is on, "
+        + "so Annotate checks it with a sound."
+}
+
+/// System Audio Recording. macOS does not tell its state, so the row offers a check with a sound.
+struct SystemAudioRow: View {
+    let center: PermissionCenter
+
+    private var state: SystemAudioState { center.systemAudio }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: PermissionKind.systemAudio.symbol).font(.title3).frame(width: 28).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(PermissionKind.systemAudio.title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                Circle().fill(state == .heard ? Color.green : BrandTokens.coral).frame(width: 7, height: 7)
+                Text(state.label).font(.callout).foregroundStyle(.secondary)
+            }
+            actionButton
+        }
+        .padding(.vertical, 2)
+        .onDisappear { center.stopSystemAudioCheck() }
+    }
+
+    private var detail: String {
+        state == .listening
+            ? "Play any sound. The state changes when Annotate hears your Mac."
+            : PermissionKind.systemAudio.purpose
+    }
+
+    @ViewBuilder private var actionButton: some View {
+        switch state {
+        case .unknown: Button("Check") { center.startSystemAudioCheck() }
+        case .listening, .failed: Button("Open Settings") { PermissionGuide.show(.system(.systemAudio)) }
+        case .heard: EmptyView()
+        }
     }
 }
 

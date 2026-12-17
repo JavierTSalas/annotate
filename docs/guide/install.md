@@ -38,6 +38,7 @@ Annotate asks for each permission only when a step needs it. Drawing needs none.
 | --- | --- | --- |
 | Screen Recording | Video, system audio, moment screenshots | You click Record the first time, or onboarding step 3 |
 | Microphone | Your voice on track 3 | Onboarding step 4, or the first recording |
+| System Audio Recording | The sound of the call: the other people | Onboarding step 5, or the first recording |
 | Speech Recognition | The on-device transcript | The first transcript (planned) |
 
 After you grant Screen Recording, macOS may need the app to restart. Onboarding detects the grant and restarts Annotate for you. *(Planned)*

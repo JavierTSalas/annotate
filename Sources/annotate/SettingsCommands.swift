@@ -230,23 +230,41 @@ struct PermissionsCommand: ParsableCommand {
 
     enum Kind: String, ExpressibleByArgument, CaseIterable {
         case screen, microphone
-        var url: URL {
-            let anchor = self == .screen ? "Privacy_ScreenCapture" : "Privacy_Microphone"
-            return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
+        case systemAudio = "system-audio"
+
+        var anchor: String {
+            switch self {
+            case .screen: return "Privacy_ScreenCapture"
+            case .microphone: return "Privacy_Microphone"
+            case .systemAudio: return "Privacy_AudioCapture"
+            }
         }
-        var tccService: String { self == .screen ? "ScreenCapture" : "Microphone" }
+
+        var url: URL {
+            URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!
+        }
+
+        var tccService: String {
+            switch self {
+            case .screen: return "ScreenCapture"
+            case .microphone: return "Microphone"
+            case .systemAudio: return "AudioCapture"
+            }
+        }
     }
 
     struct Status: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Print the permission states. Exit code 1 if one is missing.")
         @Flag(help: "Print JSON.") var json = false
-        struct Output: Encodable { var screenRecording: String, microphone: String }
+        struct Output: Encodable { var screenRecording: String, microphone: String, systemAudio: String }
 
         func run() throws {
-            let out = Output(screenRecording: Probe.screenRecording, microphone: Probe.microphone)
+            // macOS has no API that reads System Audio Recording. The app checks it with a sound.
+            let out = Output(screenRecording: Probe.screenRecording, microphone: Probe.microphone, systemAudio: "unknown")
             if json { try printJSON(out) } else {
                 print("Screen Recording  \(out.screenRecording)")
                 print("Microphone        \(out.microphone)")
+                print("System Audio      unknown (macOS does not tell; check it in Settings > Permissions)")
             }
             if out.screenRecording != "granted" || out.microphone != "granted" { throw ExitCode(1) }
         }
@@ -254,7 +272,7 @@ struct PermissionsCommand: ParsableCommand {
 
     struct Open: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Open the pane in System Settings.")
-        @Argument(help: "screen or microphone.") var kind: Kind
+        @Argument(help: "screen, microphone or system-audio.") var kind: Kind
         func run() { NSWorkspace.shared.open(kind.url) }
     }
 
@@ -263,7 +281,7 @@ struct PermissionsCommand: ParsableCommand {
             abstract: "Remove the grants of Annotate, to test onboarding from zero.",
             discussion: "Runs `tccutil reset` for the bundle id. Quit Annotate first.")
         @Option(help: "The bundle id.") var bundleId = "app.annotate.Annotate"
-        @Argument(help: "screen or microphone. Omit for both.") var kind: Kind?
+        @Argument(help: "screen, microphone or system-audio. Omit for all.") var kind: Kind?
 
         func run() throws {
             for k in kind.map({ [$0] }) ?? Kind.allCases {

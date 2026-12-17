@@ -34,7 +34,7 @@ enum PermissionGuide {
 
         var title: String {
             switch self {
-            case .system(.screenRecording): return "Screen & System Audio Recording"
+            case .system(.screenRecording), .system(.systemAudio): return "Screen & System Audio Recording"
             case .system(.microphone): return "Microphone"
             case .browsers: return "Automation"
             }
@@ -97,6 +97,8 @@ final class PermissionGuideModel {
     @ObservationIgnored private let onGranted: (@MainActor () -> Void)?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var watching = false
+    /// This guide opened the system audio tap, so it closes it too.
+    @ObservationIgnored private var startedAudioCheck = false
 
     init(target: PermissionGuide.Target, onGranted: (@MainActor () -> Void)?) {
         self.target = target
@@ -119,6 +121,7 @@ final class PermissionGuideModel {
         timer?.invalidate()
         timer = nil
         if watching { PermissionCenter.shared.endWatching(); watching = false }
+        if startedAudioCheck { PermissionCenter.shared.stopSystemAudioCheck(); startedAudioCheck = false }
     }
 
     private static func tick() {
@@ -129,6 +132,14 @@ final class PermissionGuideModel {
     func check() {
         let now: Bool
         switch target {
+        case .system(.systemAudio):
+            // macOS does not tell. A sound that Annotate hears is the proof.
+            let center = PermissionCenter.shared
+            if PermissionCenter.canAskForSystemAudio, !center.isCheckingSystemAudio {
+                center.startSystemAudioCheck()
+                startedAudioCheck = true
+            }
+            now = center.systemAudio == .heard
         case .system(let kind):
             let s = PermissionCenter.shared.status(kind)
             now = s == .granted || s == .needsRestart
@@ -150,9 +161,17 @@ final class PermissionGuideModel {
         switch target {
         case .browsers:
             return ["Open \(pane).", "Find Annotate in the list.", "Turn on each browser under it."]
+        case .system(.systemAudio):
+            return ["Open \(pane).", "Turn on Annotate under System Audio Recording Only.",
+                    "Play any sound. Annotate continues when it hears your Mac."]
         case .system:
             return ["Open \(pane).", "Turn on Annotate.", "Not in the list? Drag the icon below into it."]
         }
+    }
+
+    /// The line beside the dot while the guide waits.
+    var waitingText: String {
+        target == .system(.systemAudio) ? "Listening for a sound…" : "Waiting for access…"
     }
 }
 
@@ -177,7 +196,7 @@ struct PermissionGuideView: View {
                 }
             }
             if case .system = model.target { DraggableAppIcon() }
-            GuideStatus(granted: model.granted)
+            GuideStatus(granted: model.granted, waitingText: model.waitingText)
         }
         .padding(20)
         .padding(.top, 8)
@@ -251,6 +270,7 @@ struct UnbundledWarning: View {
 
 private struct GuideStatus: View {
     let granted: Bool
+    var waitingText: String = "Waiting for access…"
     @State private var pulse = false
 
     var body: some View {
@@ -260,7 +280,7 @@ private struct GuideStatus: View {
                 .frame(width: 8, height: 8)
                 .opacity(granted || !pulse ? 1 : 0.35)
                 .animation(granted ? .default : .easeInOut(duration: 0.8).repeatForever(), value: pulse)
-            Text(granted ? "Access found. Continuing…" : "Waiting for access…")
+            Text(granted ? "Access found. Continuing…" : waitingText)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(granted ? BrandTokens.text : BrandTokens.textSecondary)
         }
