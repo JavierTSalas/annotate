@@ -19,6 +19,7 @@ public enum SessionMarkdown {
             let length = r.durationMs.map { ", length \(clock($0))" } ?? ", not finished"
             out.append("- Recording: `\(r.file)` (starts \(r.startedAt.rfc3339)\(length))")
         }
+        if let meeting = m.meeting { out.append(contentsOf: meetingLines(meeting)) }
         out.append("- Moments: \(m.moments.count)")
         out.append("- Transcript: \(m.transcript.map { "`\($0)`" } ?? "not available")")
         out.append("")
@@ -110,5 +111,22 @@ public enum SessionMarkdown {
     static func shortTime(_ stamp: UTCStamp) -> String {
         let text = stamp.rfc3339
         return String(text.dropFirst(11).prefix(8)) + "Z"
+    }
+
+    static func meetingLines(_ meeting: MeetingInfo) -> [String] {
+        var line = "- Meeting: \(meeting.providerName)"
+        if let t = meeting.title { line += ", \"\(t)\"" }
+        if let c = meeting.code { line += ", code `\(c)`" }
+        var out = [line]
+        if !meeting.participants.isEmpty {
+            let names = meeting.participants.map { p -> String in
+                var s = p.label
+                if p.organizer == true { s += " (organizer)" }
+                return s
+            }
+            let source = meeting.participants.allSatisfy { $0.source == .calendar } ? "Invitees" : "Participants"
+            out.append("- \(source): \(names.joined(separator: ", "))")
+        }
+        return out
     }
 }

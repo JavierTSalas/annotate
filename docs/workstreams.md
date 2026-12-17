@@ -236,3 +236,12 @@ The person likes how Gong shows a meeting, and wants it local: no server on the 
 **Not in scope:** comments, sharing links, user accounts, editing, any upload.
 
 **Done when:** a teammate with only the synced folder can double-click `review.html`, watch the meeting, jump to each moment, and read who said what.
+
+## L. Meetings
+
+**Owns:** `Sources/AnnotateCore/Meeting/`, `Sources/AnnotateMeetings/`, `Tests/AnnotateMeetingsTests/`, `Tests/AnnotateCoreTests/MeetingTests.swift`, `Sources/annotate/MeetingCommands.swift`, `docs/meetings.md`.
+
+**Spike:** 7 (Meet detection on a real Mac).
+
+**Scope:** detect a call through a generic `MeetingProvider` (Google Meet first), offer or start a recording (`AnnotateSettings.meetingRecording`), store title, code and calendar invitees in `session.json` `meeting`. No bot and no keyword listening. Details in [meetings.md](meetings.md).
+
