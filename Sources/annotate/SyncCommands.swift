@@ -45,9 +45,11 @@ struct SyncContext {
     let drive: DriveSettings
     let auth: GoogleAuth
     let engine: SyncEngine
+    let sync: DriveSync
 
     init() throws {
         let sync = DriveSync(settings: try AnnotateSettings.load())
+        self.sync = sync
         settings = sync.settings
         drive = sync.drive
         auth = sync.auth
@@ -82,7 +84,7 @@ struct Sync: AsyncParsableCommand {
           (teammate) annotate sync pull
         See docs/drive-sync.md.
         """,
-        subcommands: [Config.self, Login.self, Logout.self, Status.self, Now.self, Retry.self, Share.self, Pull.self, Open.self]
+        subcommands: [Config.self, Login.self, Logout.self, Status.self, Now.self, Unlock.self, Retry.self, Share.self, Pull.self, Open.self]
     )
 
     struct Config: AsyncParsableCommand {
@@ -148,8 +150,27 @@ struct Sync: AsyncParsableCommand {
         }
     }
 
+    /// The running app, when it listens on the control socket. It owns the
+    /// sign-in in the Keychain, so sync goes through it to avoid a dialog.
+    static func app() -> ControlClient? {
+        let client = ControlClient(timeoutMs: 15_000)
+        return client.isServerRunning ? client : nil
+    }
+
+    static func viaApp(_ value: String, path: String? = nil, timeoutMs: Int32 = 15_000) throws -> ControlSyncReport? {
+        guard var client = app() else { return nil }
+        client.timeoutMs = timeoutMs
+        let response = try client.send(ControlRequest(cmd: .sync, value: value, path: path))
+        if response.ok, let report = response.sync { return report }
+        // An older app does not know the command: use the direct path.
+        if response.ok || response.error?.lowercased().contains("sync") != true { return nil }
+        throw ValidationError(response.error ?? "The app did not answer")
+    }
+
     struct Status: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Show the sign-in and the sync queue.")
+        static let configuration = CommandConfiguration(
+            abstract: "Show the sign-in and the sync queue.",
+            discussion: "Asks the running app when there is one. Never shows a Keychain dialog.")
         @Flag(help: "Print JSON.") var json = false
 
         struct Out: Encodable {
@@ -157,19 +178,22 @@ struct Sync: AsyncParsableCommand {
                 var id: String, session: String, destination: String, state: String, files: Int
                 var retryAt: UTCStamp?, error: String?, link: String?, uploadingBytes: Int64?
             }
-            var mode: String, signedIn: Bool, account: String?, clientConfigured: Bool, driveFolder: String?
+            var mode: String, signedIn: Bool, account: String?, keychain: String, clientConfigured: Bool
+            var driveFolder: String?, source: String
             var jobs: [Job]
         }
 
         func run() async throws {
             let context = try SyncContext()
-            let tokens = try? await context.auth.tokens()
-            let queue = try await context.engine.queue()
+            let fromApp = try? Sync.viaApp("status")
+            let report: ControlSyncReport
+            if let fromApp { report = fromApp } else { report = try await context.sync.syncReport() }
             let out = Out(
-                mode: context.settings.syncMode.rawValue, signedIn: tokens != nil, account: tokens?.email,
-                clientConfigured: context.drive.oauthClient != nil,
+                mode: context.settings.syncMode.rawValue, signedIn: report.signedIn, account: report.account,
+                keychain: report.keychain.rawValue, clientConfigured: context.drive.oauthClient != nil,
                 driveFolder: DriveFolderRunner.sessionsFolder(chosen: context.drive.syncFolderURL)?.path,
-                jobs: queue.jobs.map {
+                source: fromApp == nil ? "cli" : "app",
+                jobs: report.jobs.map {
                     .init(id: $0.id, session: $0.sessionId, destination: $0.destination.rawValue, state: $0.state.rawValue,
                           files: $0.files.count, retryAt: $0.retryAt, error: $0.lastError?.description, link: $0.link,
                           uploadingBytes: $0.inFlight?.confirmedBytes)
@@ -177,6 +201,9 @@ struct Sync: AsyncParsableCommand {
             if json { return try printJSON(out) }
             print("Mode:      \(out.mode)")
             print("Google:    \(out.signedIn ? "signed in\(out.account.map { " as \($0)" } ?? "")" : "not signed in")\(out.clientConfigured ? "" : " (no client id)")")
+            if report.keychain == .needsAccess {
+                print("Keychain:  needs your OK. Open Annotate, or run: annotate sync unlock")
+            }
             print("Drive app: \(out.driveFolder ?? "not found")")
             if out.jobs.isEmpty { print("Queue:     empty") }
             for job in out.jobs {
@@ -189,42 +216,80 @@ struct Sync: AsyncParsableCommand {
         }
     }
 
+    struct Unlock: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Allow Annotate to read its Google sign-in in the Keychain.",
+            discussion: """
+            macOS asks for your login password once. With the app running, the app asks
+            and keeps access. Without it, this command asks for this run only.
+            """)
+        func run() async throws {
+            if let report = try Sync.viaApp("unlock", timeoutMs: 300_000) {
+                print(report.keychain == .ok ? "Annotate can read its sign-in. Waiting jobs run now." : "Access was not given.")
+                return
+            }
+            let context = try SyncContext()
+            say("macOS shows a Keychain dialog now. Enter your login password and choose Allow.")
+            guard try await context.sync.unlockKeychain(takeOwnership: false) else {
+                print("No Google sign-in is stored. Run: annotate sync login")
+                return
+            }
+            print("Annotate can read its sign-in for this run. Waiting jobs are queued again.")
+        }
+    }
+
     struct Now: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Sync a session now, then every other job that is due.",
-            discussion: "Without SESSION, runs the queue. Exit code 1 when a job does not finish.")
+            discussion: "Without SESSION, runs the queue. Goes through the running app when there is one. Exit code 1 when a job does not finish.")
         @Argument(help: "A session folder to add to the queue.") var session: String?
         @Option(help: "google or drive-folder. Default: the sync mode in the settings.") var destination: String?
         @Flag(help: "Print JSON.") var json = false
 
+        func show(jobs: [SyncJob]) throws {
+            if json {
+                struct Out: Encodable { var id: String, state: String, link: String?, error: String? }
+                try printJSON(jobs.map { Out(id: $0.id, state: $0.state.rawValue, link: $0.link,
+                                             error: $0.lastError?.description) })
+            } else {
+                if jobs.isEmpty { Swift.print("Nothing to sync.") }
+                for job in jobs {
+                    switch job.state {
+                    case .done: Swift.print("Synced \(job.sessionId)\(job.link.map { ": \($0)" } ?? "")")
+                    case .waitingForKeychain:
+                        Swift.print("\(job.state.rawValue): \(job.sessionId): open Annotate, or run: annotate sync unlock")
+                    default: Swift.print("\(job.state.rawValue): \(job.sessionId): \(job.lastError?.description ?? "")")
+                    }
+                }
+            }
+        }
+
         func run() async throws {
+            var folder: URL?
+            if let session {
+                let url = folderURL(session)
+                guard (try? SessionStore.load(folder: url)) != nil else {
+                    throw ValidationError("Not a session folder: \(url.path)")
+                }
+                folder = url
+            }
+            if destination == nil, let report = try Sync.viaApp("now", path: folder?.path, timeoutMs: -1) {
+                let jobs = report.jobs.filter { $0.state != .done || $0.folderPath == folder?.standardizedFileURL.path }
+                try show(jobs: jobs)
+                if jobs.contains(where: { $0.state != .done }) { throw ExitCode(1) }
+                return
+            }
             let context = try SyncContext()
             try await context.engine.recoverAfterLaunch()
             try await context.engine.networkAvailable()
-            if let session {
-                let folder = folderURL(session)
-                guard (try? SessionStore.load(folder: folder)) != nil else {
-                    throw ValidationError("Not a session folder: \(folder.path)")
-                }
+            if let folder {
                 try await context.engine.enqueue(folder: folder, destination: try context.destination(destination))
             }
             let quiet = json
             let jobs = try await context.engine.drain { id, fraction in
                 if !quiet { say("\(id.split(separator: "|").first ?? ""): \(Int(fraction * 100))%") }
             }
-            if json {
-                struct Out: Encodable { var id: String, state: String, link: String?, error: String? }
-                try printJSON(jobs.map { Out(id: $0.id, state: $0.state.rawValue, link: $0.link,
-                                             error: $0.lastError?.description) })
-            } else {
-                if jobs.isEmpty { print("Nothing to sync.") }
-                for job in jobs {
-                    switch job.state {
-                    case .done: print("Synced \(job.sessionId)\(job.link.map { ": \($0)" } ?? "")")
-                    default: print("\(job.state.rawValue): \(job.sessionId): \(job.lastError?.description ?? "")")
-                    }
-                }
-            }
+            try show(jobs: jobs)
             if jobs.contains(where: { $0.state != .done }) { throw ExitCode(1) }
         }
     }

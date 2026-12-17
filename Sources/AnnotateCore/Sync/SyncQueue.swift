@@ -33,6 +33,9 @@ public struct SyncFailure: Codable, Equatable, Sendable, Error, CustomStringConv
         case offline
         /// Not signed in, or the sign-in expired. Wait for `signedIn`.
         case auth
+        /// The sign-in is in the Keychain, but reading it needs the person's
+        /// OK in a system dialog. Wait for `keychainUnlocked`.
+        case keychain
         /// Retrying does not help: the folder is gone, Drive is full.
         case permanent
     }
@@ -95,6 +98,8 @@ public struct SyncJob: Codable, Equatable, Sendable, Identifiable {
         case waitingForNetwork = "waiting_for_network"
         /// Waits until the person signs in again.
         case waitingForSignIn = "waiting_for_sign_in"
+        /// Waits until the person allows Annotate to read its sign-in in the Keychain.
+        case waitingForKeychain = "waiting_for_keychain"
         /// Everything is at the destination.
         case done
         /// Stopped. `retry` sets it back to `queued`.
@@ -282,6 +287,8 @@ public struct SyncQueue: Codable, Equatable, Sendable {
                 job.state = .waitingForNetwork
             case .auth:
                 job.state = .waitingForSignIn
+            case .keychain:
+                job.state = .waitingForKeychain
             case .permanent:
                 job.state = .failed
             case .transient:
@@ -304,6 +311,11 @@ public struct SyncQueue: Codable, Equatable, Sendable {
     /// The person signed in: jobs that waited for it run now.
     public mutating func signedIn(now: UTCStamp) {
         wake(where: { $0.state == .waitingForSignIn }, now: now)
+    }
+
+    /// The person allowed Keychain access: jobs that waited for it run now.
+    public mutating func keychainUnlocked(now: UTCStamp) {
+        wake(where: { $0.state == .waitingForKeychain }, now: now)
     }
 
     /// The Mac woke from sleep: waiting jobs try again.

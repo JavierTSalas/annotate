@@ -17,6 +17,20 @@ final class ControlTests: XCTestCase {
         XCTAssertEqual(try AnnotateJSON.decoder().decode(ControlRequest.self, from: data), request)
     }
 
+    func testSyncRequestAndReportRoundTrip() throws {
+        let request = ControlRequest(id: 3, cmd: .sync, value: "now", path: "/tmp/s")
+        let data = try AnnotateJSON.encoder(pretty: false).encode(request)
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("\"cmd\":\"sync\""))
+        XCTAssertEqual(try AnnotateJSON.decoder().decode(ControlRequest.self, from: data), request)
+
+        let report = ControlSyncReport(signedIn: true, keychain: .needsAccess, jobs: [])
+        let response = ControlResponse(id: 3, ok: true, sync: report, handledMs: 1)
+        let text = String(decoding: try AnnotateJSON.encoder(pretty: false).encode(response), as: UTF8.self)
+        XCTAssertTrue(text.contains("\"keychain\":\"needs_access\""), text)
+        XCTAssertTrue(text.contains("\"signed_in\":true"), text)
+        XCTAssertEqual(try AnnotateJSON.decoder().decode(ControlResponse.self, from: Data(text.utf8)), response)
+    }
+
     func testBenchMeasurePercentilesAndVerdict() throws {
         let samples = (1...100).map(Double.init)
         let m = BenchReport.Measure(name: "x", detail: "", targetMs: 95, samplesMs: samples.shuffled())

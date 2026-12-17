@@ -96,6 +96,26 @@ final class SyncQueueTests: XCTestCase {
         XCTAssertEqual(q.job(id)?.attempts, 0)
     }
 
+    func testKeychainWaitsForUnlockOnly() {
+        var q = SyncQueue()
+        let id = q.enqueue(folder: folder, destination: .google, now: t0)
+        q.started(id, now: t0)
+        q.failed(id, SyncFailure(.keychain, "needs Keychain access"), now: t0)
+        XCTAssertEqual(q.job(id)?.state, .waitingForKeychain)
+        XCTAssertEqual(LibrarySync(job: q.job(id)!).state, .waiting)
+        XCTAssertNil(q.next(now: at(3600)))
+        q.networkAvailable(now: at(3600))
+        q.signedIn(now: at(3600))
+        XCTAssertEqual(q.job(id)?.state, .waitingForKeychain)
+        q.keychainUnlocked(now: at(3600))
+        XCTAssertEqual(q.next(now: at(3600))?.id, id)
+    }
+
+    func testKeychainStateUsesSnakeCase() throws {
+        let data = try AnnotateJSON.encoder(pretty: false).encode(SyncJob.State.waitingForKeychain)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "\"waiting_for_keychain\"")
+    }
+
     func testOfflineWaitsForNetwork() {
         var q = SyncQueue()
         let id = q.enqueue(folder: folder, destination: .google, now: t0)

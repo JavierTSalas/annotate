@@ -127,6 +127,25 @@ annotate sync config --mode drive-folder --folder "~/Library/CloudStorage/Google
 
 Each file is copied to a hidden temporary name and then renamed, so Google's app never uploads half a file. Google's app does the upload. Annotate shows no upload progress in this mode.
 
+## Keychain access
+
+The Google sign-in is one generic password item in the login Keychain. That keychain gives access to the program that created the item. Another program, or a rebuild of the same program with a new signature, needs your OK in a macOS dialog. Before this fix, a sync waited for that dialog with no sign, and `annotate sync status` hung.
+
+Now:
+
+- A sync and `annotate sync status` read the item without UI, with a 3 s limit. When the read needs your OK, the job goes to `waiting_for_keychain` and the log says so. Nothing shows a dialog by itself.
+- The app owns the item. When a session waits for Keychain access, the app explains why, then macOS asks for your login password. Choose **Always Allow**. The app then adds the item again as its owner, so the next build asks once at most.
+- While the app runs, `annotate sync status`, `annotate sync now` and `annotate sync unlock` go through the control socket (command `sync`). `status --json` shows `"source": "app"` and `"keychain": "ok" | "needs_access" | "none"`.
+- Without the app, `annotate sync unlock` asks macOS for this run only and does not take the item from the app.
+
+| State | Meaning | Fix |
+| --- | --- | --- |
+| `waiting_for_keychain` | Reading the sign-in needs your OK. | Open Annotate and choose Continue, or run `annotate sync unlock`. |
+
+### Data protection keychain (not used yet)
+
+The data protection keychain with a shared access group would remove the dialog for good. It needs the `keychain-access-groups` entitlement, and on macOS that entitlement must be authorized by a provisioning profile. A plain command-line tool cannot carry a profile, so the CLI must live inside an app-like bundle (for example `Annotate.app/Contents/Helpers/annotate.app`), with `/usr/local/bin/annotate` as a symlink to its executable. Sources: [TN3137: On Mac keychain APIs and implementations](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains), [Apple forums thread 836816](https://developer.apple.com/forums/thread/836816). That change belongs to packaging; until then the app owns the item and the CLI asks the app.
+
 ## Share sessions with a teammate
 
 Annotate has no server. Sessions go from your Mac to your Drive, and from your Drive to your teammate's Mac. Your teammate needs only Annotate and a Google account; a personal account is fine. No Google Drive for desktop.
