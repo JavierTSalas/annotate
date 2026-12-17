@@ -15,17 +15,73 @@ protocol StorageBackend: Sendable {
     func stream(session: URL, path: String) -> RangeCache?
     func setPolicy(_ policy: StoragePolicy) async
     /// Queues the sessions that are not synced, and runs the queue. Nil when sync is off.
-    func syncAll(folders: [URL]) async throws -> Int?
+    func syncAll(folders: [URL]) async throws -> SyncRun?
+    /// The Google sign-in. Never shows a system dialog.
+    func signIn() async -> GoogleSignInState
+    /// Asks the person to let Annotate read its Google sign-in. Only for a click.
+    func allow() async -> Bool
+}
+
+/// What a run of the sync did, and what still waits after it.
+struct SyncRun: Equatable, Sendable {
+    /// Sessions that reached Drive in this run.
+    var synced = 0
+    /// Sessions that wait for the person's OK to read the Google sign-in.
+    var needOK = 0
+    /// Sessions that wait for the network, for Google, or for a new sign-in.
+    var waiting = 0
+    var failed = 0
+
+    init(synced: Int = 0, needOK: Int = 0, waiting: Int = 0, failed: Int = 0) {
+        self.synced = synced
+        self.needOK = needOK
+        self.waiting = waiting
+        self.failed = failed
+    }
+
+    /// Counts the jobs after a run. `doneBefore` holds the ids that were in Drive already.
+    init(jobs: [SyncJob], doneBefore: Set<String>) {
+        for job in jobs {
+            switch job.state {
+            case .done: if !doneBefore.contains(job.id) { synced += 1 }
+            case .waitingForKeychain: needOK += 1
+            case .failed: failed += 1
+            case .queued, .running, .retrying, .waitingForNetwork, .waitingForSignIn: waiting += 1
+            }
+        }
+    }
+
+    /// One line for the person. Only sessions that are in Drive count as synced.
+    var message: String {
+        func sessions(_ n: Int) -> String { "\(n) session\(n == 1 ? "" : "s")" }
+        var parts: [String] = []
+        if synced > 0 { parts.append("Synced \(sessions(synced)).") }
+        if needOK > 0 { parts.append("\(sessions(needOK)) wait\(needOK == 1 ? "s" : "") for your OK to read the Google sign-in.") }
+        if waiting > 0 { parts.append("\(sessions(waiting)) wait\(waiting == 1 ? "s" : "") for the network or for Google.") }
+        if failed > 0 { parts.append("\(sessions(failed)) did not sync. Try again.") }
+        return parts.isEmpty ? "Everything is synced." : parts.joined(separator: " ")
+    }
 }
 
 struct DriveStorageBackend: StorageBackend {
     let manager: StorageManager
     private let auth: GoogleAuth
+    /// False in a test that gave no store of its own: it must not reach the Keychain of the person.
+    private let readsSignIn: Bool
 
+    /// Uses the app's one sync, so that one engine owns the list of uploads and one Allow serves every page.
+    @MainActor
     init(settings: AnnotateSettings, root: URL) {
-        let sync = DriveSync(settings: settings)
+        let test = NSClassFromString("XCTestCase") != nil
+        self.init(sync: PostSession.shared?.driveSync(for: settings) ?? DriveSync(settings: settings),
+                  policy: settings.storagePolicy, root: root,
+                  readsSignIn: !test || !(ProcessInfo.processInfo.environment["ANNOTATE_TOKEN_FILE"] ?? "").isEmpty)
+    }
+
+    init(sync: DriveSync, policy: StoragePolicy, root: URL, readsSignIn: Bool = true) {
+        self.readsSignIn = readsSignIn
         auth = sync.auth
-        manager = StorageManager(sync: sync, policy: settings.storagePolicy, root: root)
+        manager = StorageManager(sync: sync, policy: policy, root: root)
     }
 
     func report() async throws -> StorageReport { try await manager.report() }
@@ -47,12 +103,36 @@ struct DriveStorageBackend: StorageBackend {
     }
     func setPolicy(_ policy: StoragePolicy) async { await manager.setPolicy(policy) }
 
-    func syncAll(folders: [URL]) async throws -> Int? {
+    func syncAll(folders: [URL]) async throws -> SyncRun? {
         let sync = await manager.sync
         guard let destination = sync.destination else { return nil }
         let engine = sync.engine
+        // A run that an Allow started may be in work: this one would run nothing beside it.
+        await engine.waitForDrain()
+        let doneBefore = Set(try await engine.queue().jobs.filter { $0.state == .done }.map(\.id))
         for folder in folders where !DemoSession.isDemo(folder: folder) { try await engine.enqueue(folder: folder, destination: destination) }
-        return try await engine.drain().count
+        // Sessions that waited for the sign-in run again when Annotate can read it now.
+        if destination == .google, try await sync.syncReport().keychain == .ok { try await engine.keychainUnlocked() }
+        try await engine.drain()
+        // If another run took the work first, wait for it, then run what it left.
+        await engine.waitForDrain()
+        try await engine.drain()
+        return SyncRun(jobs: try await engine.queue().jobs, doneBefore: doneBefore)
+    }
+
+    func signIn() async -> GoogleSignInState {
+        let sync = await manager.sync
+        // The folder of Google Drive for desktop needs no sign-in.
+        guard readsSignIn, sync.destination == .google, let report = try? await sync.syncReport() else { return .ok }
+        switch report.keychain {
+        case .ok: return .ok
+        case .needsAccess: return .needsOK
+        case .none: return GoogleSignInState.none
+        }
+    }
+
+    func allow() async -> Bool {
+        await KeychainAccessPrompt.ask(sync: await manager.sync)
     }
 }
 
@@ -71,6 +151,8 @@ final class StorageModel {
     private(set) var busy: [String: Double] = [:]
     private(set) var notice: String?
     private(set) var freeDiskBytes: Int64?
+    /// With `needsOK`, the page shows the Allow button, and "Sync now" asks first.
+    private(set) var signIn: GoogleSignInState = .ok
     @ObservationIgnored private let backend: any StorageBackend
     @ObservationIgnored private let settings: SettingsStore
     @ObservationIgnored private let root: URL
@@ -116,6 +198,7 @@ final class StorageModel {
         } catch {
             status = .failed("\(error)")
         }
+        signIn = await backend.signIn()
         let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         freeDiskBytes = values?.volumeAvailableCapacityForImportantUsage
     }
@@ -169,13 +252,25 @@ final class StorageModel {
 
     func cancelDownload(_ id: String) { fetches[id]?.cancel() }
 
+    nonisolated static let syncOff = "Sync is off. Turn it on in Settings > Sessions & Drive."
+
+    /// "Sync now". With a sign-in that Annotate cannot read yet, it asks first: the same question as Allow.
     func syncAll() {
         let folders = unsynced.map { URL(fileURLWithPath: $0.folder) }
         run("sync") { backend in
-            guard let ran = try await backend.syncAll(folders: folders) else {
-                return "Sync is off. Turn it on in Settings > Sessions & Drive."
+            if await backend.signIn() == .needsOK {
+                guard await backend.allow() else { return "Nothing was synced. \(GoogleSignInState.needsOKText)." }
             }
-            return ran == 0 ? "Everything is synced." : "Synced \(ran) session\(ran == 1 ? "" : "s")."
+            guard let ran = try await backend.syncAll(folders: folders) else { return Self.syncOff }
+            return ran.message
+        }
+    }
+
+    /// The Allow button: the one question, then the sessions that waited go to Drive.
+    func allow() {
+        run("sync") { backend in
+            guard await backend.allow() else { return nil }
+            return try await backend.syncAll(folders: [])?.message
         }
     }
 
@@ -196,14 +291,14 @@ final class StorageModel {
         return .file(URL(fileURLWithPath: copy))
     }
 
-    private func run(_ key: String, _ work: @escaping @Sendable (any StorageBackend) async throws -> String) {
+    /// Runs one action at a time for a key. The text that the work returns shows on the page.
+    private func run(_ key: String, _ work: @escaping @Sendable (any StorageBackend) async throws -> String?) {
         guard busy[key] == nil else { return }
         busy[key] = -1
         let backend = self.backend
         Task { [weak self] in
             do {
-                let message = try await work(backend)
-                self?.notice = message
+                if let message = try await work(backend) { self?.notice = message }
             } catch {
                 self?.notice = "\(error)"
             }

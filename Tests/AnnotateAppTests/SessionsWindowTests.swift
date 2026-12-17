@@ -622,6 +622,104 @@ final class SessionsWindowTests: XCTestCase {
         try snap(state, "meetings-not-connected")
     }
 
+    func testALockedSignInAsksForAnOKNotForANewConnection() async throws {
+        let lock = SignInLock(answer: false)
+        let state = makeState(calendar: FakeCalendarAccess(lock: lock))
+        await state.library.refresh()
+        state.calendar.fetch = { _ in (Data(#"{"items":[]}"#.utf8), 200) }
+        await state.calendar.load()
+        XCTAssertEqual(state.calendar.status, .locked, "a sign-in that waits for an OK is not 'not connected'")
+        state.calendar.loadAgenda(force: true)
+        await state.calendar.agendaLoaded()
+        XCTAssertEqual(state.calendar.agendaStatus, .locked)
+        var asked = await lock.asked
+        XCTAssertEqual(asked, 0, "only a click asks")
+        state.library.meetingsOnly = true
+        try snap(state, "meetings-needs-ok")
+        state.show(.calendar)
+        try snap(state, "calendar-needs-ok")
+
+        // "Not Now": the page still shows the Allow button.
+        state.calendar.allow()
+        for _ in 0..<100 where state.calendar.asking { try await Task.sleep(for: .milliseconds(10)) }
+        asked = await lock.asked
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(state.calendar.status, .locked)
+
+        // Yes: the meetings load, with no new sign-in at Google.
+        await lock.set(answer: true)
+        state.calendar.allow()
+        for _ in 0..<100 where state.calendar.status != .ready { try await Task.sleep(for: .milliseconds(10)) }
+        await state.calendar.agendaLoaded()
+        XCTAssertEqual(state.calendar.status, .ready)
+        XCTAssertEqual(state.calendar.agendaStatus, .ready)
+        let connects = await lock.connects
+        XCTAssertEqual(connects, 0, "Allow is not a new connection")
+    }
+
+    func testStorageAsksForTheOKBeforeItSyncs() async throws {
+        let lock = SignInLock(answer: false)
+        let fake = FakeStorage(lock: lock)
+        let state = makeState(storage: fake)
+        await state.library.refresh()
+        await state.storage.load()
+        XCTAssertEqual(state.storage.signIn, .needsOK)
+        var calls = await fake.calls.value
+        XCTAssertEqual(calls, [], "opening the page asks nothing")
+        state.show(.storage)
+        try snap(state, "storage-needs-ok")
+        func settled() async throws {
+            try await Task.sleep(for: .milliseconds(10))
+            for _ in 0..<200 where state.storage.busy["sync"] != nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        // "Sync now" asks first. "Not Now": nothing runs, and the page says why.
+        state.storage.syncAll()
+        try await settled()
+        calls = await fake.calls.value
+        XCTAssertEqual(calls, ["allow"])
+        XCTAssertEqual(state.storage.notice, "Nothing was synced. Annotate needs your OK to read its Google sign-in.")
+        XCTAssertEqual(state.storage.signIn, .needsOK)
+
+        // Yes: the same question, then the sync, and the count is what reached Drive.
+        await lock.set(answer: true)
+        state.storage.syncAll()
+        try await settled()
+        calls = await fake.calls.value
+        XCTAssertEqual(calls, ["allow", "allow", "sync 1"])
+        XCTAssertEqual(state.storage.notice, "Synced 2 sessions.")
+        XCTAssertEqual(state.storage.signIn, .ok)
+
+        // With the OK given, "Sync now" asks nothing.
+        state.storage.syncAll()
+        try await settled()
+        calls = await fake.calls.value
+        XCTAssertEqual(calls, ["allow", "allow", "sync 1", "sync 1"])
+    }
+
+    func testTheAllowButtonOfStorageSyncsWhatWaited() async throws {
+        let lock = SignInLock()
+        let fake = FakeStorage(lock: lock)
+        let state = makeState(storage: fake)
+        await state.storage.load()
+        state.storage.allow()
+        try await Task.sleep(for: .milliseconds(10))
+        for _ in 0..<200 where state.storage.busy["sync"] != nil { try await Task.sleep(for: .milliseconds(10)) }
+        let calls = await fake.calls.value
+        XCTAssertEqual(calls, ["allow", "sync 0"])
+        XCTAssertEqual(state.storage.notice, "Synced 1 session.")
+        XCTAssertEqual(state.storage.signIn, .ok)
+        XCTAssertEqual(state.storage.report?.sessions.first { $0.sessionId == "d" }?.syncState, .done)
+    }
+
+    func testTheSyncLineCountsOnlyWhatReachedDrive() {
+        XCTAssertEqual(SyncRun().message, "Everything is synced.")
+        XCTAssertEqual(SyncRun(synced: 1).message, "Synced 1 session.")
+        XCTAssertEqual(SyncRun(needOK: 2).message, "2 sessions wait for your OK to read the Google sign-in.")
+        XCTAssertEqual(SyncRun(synced: 3, needOK: 1).message, "Synced 3 sessions. 1 session waits for your OK to read the Google sign-in.")
+        XCTAssertEqual(SyncRun(synced: 1, waiting: 2, failed: 1).message,
+                       "Synced 1 session. 2 sessions wait for the network or for Google. 1 session did not sync. Try again.")
+    }
+
     func testStoragePage() async throws {
         let fake = FakeStorage()
         let state = makeState(storage: fake)
@@ -1192,11 +1290,33 @@ final class SessionsWindowTests: XCTestCase {
 
 struct FakeCalendarAccess: CalendarAccess {
     var connected = true
+    /// A sign-in that macOS guards: `token` fails until the person said yes.
+    var lock: SignInLock?
     func token() async throws -> String {
         guard connected else { throw CalendarModel.Problem.notConnected }
+        if let lock, await lock.locked { throw CalendarModel.Problem.locked }
         return "token"
     }
-    func connect() async throws {}
+    func connect() async throws { await lock?.connected() }
+    func allow() async -> Bool { await lock?.ask() ?? false }
+}
+
+/// The Google sign-in when it needs the person's OK. No dialog: `answer` is what the person chooses.
+actor SignInLock {
+    private(set) var locked = true
+    private(set) var asked = 0
+    private(set) var connects = 0
+    private var answer: Bool
+
+    init(answer: Bool = true) { self.answer = answer }
+
+    func set(answer: Bool) { self.answer = answer }
+    func connected() { connects += 1 }
+    func ask() -> Bool {
+        asked += 1
+        if answer { locked = false }
+        return answer
+    }
 }
 
 actor CallLog {
@@ -1207,16 +1327,27 @@ actor CallLog {
 /// A Storage backend with a fixed report.
 struct FakeStorage: StorageBackend {
     let calls = CallLog()
+    /// With a lock, one more session waits for the person's OK, and the page shows Allow.
+    var lock: SignInLock?
     /// Plays an offloaded recording when set.
     var cache: RangeCache?
 
     func stream(session: URL, path: String) -> RangeCache? { cache }
 
     func report() async throws -> StorageReport {
+        var waits = ""
+        if let lock {
+            let state = await lock.locked ? "waiting_for_keychain" : "done"
+            waits = """
+            {"session_id":"d","folder":"/tmp/d","title":"Design review","started_at":"2026-12-16T18:00:00.000Z","age_days":1,
+             "is_old":false,"local_bytes":640000000,"offloaded_bytes":0,"reclaimable_bytes":0,"sync_state":"\(state)",
+             "files":[{"path":"recording.mp4","size":640000000,"kind":"recording","location":"local","reclaimable":false}]},
+            """
+        }
         let json = """
         {"policy":{"keep_days":30,"min_file_bytes":20971520,"auto_offload":true},
          "total_local_bytes":2400000000,"total_offloaded_bytes":800000000,"reclaimable_bytes":1200000000,
-         "sessions":[
+         "sessions":[\(waits)
           {"session_id":"a","folder":"/tmp/a","title":"Q4 forecast review","started_at":"2026-12-17T04:00:00.000Z","age_days":0,
            "is_old":false,"local_bytes":1100000000,"offloaded_bytes":0,"reclaimable_bytes":0,"sync_state":"done",
            "files":[{"path":"recording.mp4","size":1050000000,"kind":"recording","location":"local","reclaimable":false},
@@ -1254,5 +1385,15 @@ struct FakeStorage: StorageBackend {
 
     func streamLink(session: URL, path: String) -> URL? { URL(string: "https://drive.google.com/file/d/x/view") }
     func setPolicy(_ policy: StoragePolicy) async {}
-    func syncAll(folders: [URL]) async throws -> Int? { folders.count }
+    func syncAll(folders: [URL]) async throws -> SyncRun? {
+        await calls.add("sync \(folders.count)")
+        guard let lock else { return SyncRun(synced: folders.count) }
+        // The session that waited goes too, when Annotate can read the sign-in.
+        return await lock.locked ? SyncRun(needOK: folders.count + 1) : SyncRun(synced: folders.count + 1)
+    }
+    func signIn() async -> GoogleSignInState { await lock?.locked == true ? .needsOK : .ok }
+    func allow() async -> Bool {
+        await calls.add("allow")
+        return await lock?.ask() ?? false
+    }
 }
