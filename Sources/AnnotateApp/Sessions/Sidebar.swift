@@ -207,14 +207,24 @@ struct SidebarItem: View {
                 if let count { Text("\(count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Palette.textTertiary) }
             }
             .padding(.horizontal, 9).frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? Palette.selection : hover ? Palette.hover : .clear))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(ground))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
         .help(title)
-        .accessibilityLabel(title + (count.map { ", \($0)" } ?? "") + (dot ? ", needs attention" : ""))
+        .accessibilityLabel(spoken)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var ground: Color { selected ? Palette.selection : hover ? Palette.hover : Color.clear }
+
+    /// The title, the count, and that it needs the person.
+    private var spoken: String {
+        var text = title
+        if let count { text += ", \(count)" }
+        if dot { text += ", needs attention" }
+        return text
     }
 }
 
