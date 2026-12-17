@@ -15,6 +15,8 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     let state: SessionsState
     private var keyMonitor: Any?
     private var buttons: WindowButtons?
+    /// The pages were built ahead, by `prewarm`.
+    private var warmed = false
 
     /// Opens the window on `root`, or brings it to the front.
     static func show(root: URL) {
@@ -31,8 +33,15 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     /// Builds the window off screen after launch, so that the first open is
     /// as fast as the next ones. Nothing shows.
     static func prewarm(root: URL) {
-        guard shared == nil else { return }
+        if let shared {
+            // Onboarding opened the window first. Its pages are built after it, in the same way.
+            guard !shared.warmed, shared.library.library.root.standardizedFileURL == root.standardizedFileURL else { return }
+            shared.warmed = true
+            Task { await warmUp(shared.state) { shared.window?.contentView?.layoutSubtreeIfNeeded() } }
+            return
+        }
         let window = SessionsWindow(root: root, indexURL: SessionLibrary.defaultIndexURL(root: root))
+        window.warmed = true
         shared = window
         window.window?.contentView?.layoutSubtreeIfNeeded()
         Task {
@@ -50,7 +59,8 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     static func warmUp(_ state: SessionsState, pause: Duration = .milliseconds(120), layout: () -> Void = {}) async {
         func wait() async {
             try? await Task.sleep(for: pause)
-            while isBusy() { try? await Task.sleep(for: .seconds(2)) }
+            // Nothing is built while the pen, a recording or onboarding needs the main thread.
+            while isBusy() || state.onboarding != nil { try? await Task.sleep(for: .seconds(2)) }
         }
         for page in SessionsState.Page.all where !state.pages.pages.contains(page) {
             await wait()
@@ -137,13 +147,18 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
             await library.restore()
             await library.refresh()
         }
+        // Onboarding that the person left by a close of the window goes on at its step.
+        if state.onboarding != nil { Onboarding.mainWindowDidShow() }
         // The guide shows once, to a person who has not seen it.
-        if !UserDefaults.standard.bool(forKey: Guide.seenKey), !Onboarding.isVisible { state.guide = Guide() }
+        if !UserDefaults.standard.bool(forKey: Guide.seenKey), state.onboarding == nil, !state.inkTour { state.guide = Guide() }
     }
 
     func windowDidBecomeKey(_ notification: Notification) { state.calendar.loadAgenda() }
 
     func windowWillClose(_ notification: Notification) {
+        // Onboarding waits in the window at its step. Its watchers stop.
+        if state.onboarding != nil { Onboarding.mainWindowWillClose() }
+        state.endInkTour()
         library.stopWatching()
         state.review?.pause()
         // That page asks macOS twice a second. A closed window has no use for it.
@@ -173,6 +188,13 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if state.sheet != nil { return false }
+        // Onboarding has its own keys: its buttons and the hotkey step.
+        if state.onboarding != nil { return false }
+        if state.inkTour {
+            guard [Key.esc, Key.enter, Key.space].contains(event.keyCode) else { return false }
+            state.endInkTour()
+            return true
+        }
         if let guide = state.guide { return handle(guide, event.keyCode, mods) }
         if state.search.isOpen { return handleSearch(event.keyCode, mods, chars) }
 
@@ -308,7 +330,10 @@ struct SessionsRootView: View {
             // The library stays under an open session, so that Back is instant and keeps the place.
             HStack(spacing: 0) {
                 if state.showSidebar {
+                    // The ink tour after onboarding brings it in from the left.
                     Sidebar(state: state).frame(width: SessionsMetrics.sidebarWidth)
+                        .offset(x: state.tourSidebarIn ? 0 : -SessionsMetrics.sidebarWidth)
+                        .opacity(state.tourSidebarIn ? 1 : 0)
                 } else {
                     SidebarRail(state: state).frame(width: SessionsMetrics.railWidth)
                 }
@@ -316,12 +341,19 @@ struct SessionsRootView: View {
                 KeptPages(state: state).fills()
             }
             .opacity(state.isSessionOpen ? 0 : 1)
-            .allowsHitTesting(!state.isSessionOpen)
-            .accessibilityHidden(state.isSessionOpen || state.search.isOpen || state.guide != nil)
+            .allowsHitTesting(!state.isSessionOpen && state.onboarding == nil && !state.inkTour)
+            .accessibilityHidden(state.isSessionOpen || state.search.isOpen || state.guide != nil || state.onboarding != nil || state.inkTour)
             if let review = state.review {
                 // No fade: the session is there in the first frame, as each page of the window is.
                 ReviewView(model: review, state: state, transcriptSearchFocused: $transcriptFocused)
-                    .accessibilityHidden(state.search.isOpen || state.guide != nil)
+                    .accessibilityHidden(state.search.isOpen || state.guide != nil || state.onboarding != nil)
+            }
+            if state.inkTour { InkTourView(state: state).transition(.opacity) }
+            if let onboarding = state.onboarding {
+                // Onboarding takes the whole window. The sidebar and the pages stay built under it.
+                OnboardingView(model: onboarding)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.03)))
+                    .zIndex(2)
             }
             if state.search.isOpen {
                 SearchPanel(model: state.search, focused: $searchFocused) { state.closeSearch() }

@@ -1,4 +1,5 @@
 import AnnotateCore
+import AppKit
 import XCTest
 @testable import AnnotateApp
 
@@ -52,6 +53,33 @@ final class OnboardingQuitTests: XCTestCase {
         model.finish()
         model.appWillQuit()
         model.windowClosed()
+        XCTAssertTrue(store.settings.onboardingCompleted)
+        XCTAssertNil(store.settings.onboardingStep)
+    }
+
+    /// Onboarding is a page of the main window. A close of that window is not a "not now":
+    /// the page waits there at its step, and only Finish and Skip complete it.
+    func testAClosedMainWindowKeepsTheStepAndThePage() throws {
+        store.update { $0.onboardingCompleted = true; $0.onboardingStep = nil }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-onboarding-close-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let main = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+        let model = model(at: .context)
+        Onboarding.attach(model, to: main.state)
+        model.started()
+
+        main.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        model.pageHidden()
+        XCTAssertTrue(main.state.onboarding === model, "the page waits in the window")
+        XCTAssertFalse(store.settings.onboardingCompleted)
+        XCTAssertEqual(store.settings.onboardingStep, .context)
+        XCTAssertEqual(OnboardingFlow.resume(settings: store.settings, facts: OnboardingFacts())?.step, .context)
+
+        // The window opens again: the page goes on, and Skip ends it for good.
+        model.pageShown()
+        XCTAssertEqual(model.step, .context)
+        model.finish()
         XCTAssertTrue(store.settings.onboardingCompleted)
         XCTAssertNil(store.settings.onboardingStep)
     }

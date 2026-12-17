@@ -195,7 +195,7 @@ final class SpeechModelTests: XCTestCase {
 
     // MARK: Drawing
 
-    private static let step = CGSize(width: 560, height: 520)
+    private static let step = CGSize(width: 820, height: 560)
     private var windows: [NSWindow] = []
 
     private func host<V: View>(_ view: V, _ size: CGSize?, _ look: NSAppearance.Name) -> NSView {

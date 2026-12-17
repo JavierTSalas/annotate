@@ -71,12 +71,27 @@ final class OnboardingModel {
         Onboarding.onFinish?()
     }
 
-    /// The window closed. The saved step makes onboarding resume at the next start.
-    func windowClosed() {
+    /// The page is out of view: the main window closed, or onboarding ended. Its watchers stop
+    /// and the pen goes off. The step stays in the settings.
+    func pageHidden() {
         if watching { permissions.endWatching(); watching = false }
         stopObservingSystemSettings()
         permissions.stopSystemAudioCheck()
+        PermissionGuide.close()
         LiveApp.setPen(false)
+    }
+
+    /// The main window shows the page again, at the step of before.
+    func pageShown() {
+        guard !finishing else { return }
+        updateWatching()
+        observeSystemSettings()
+        if step == .drive { refreshDrive() }
+    }
+
+    /// The person said "not now". Onboarding does not come back at the next start.
+    func windowClosed() {
+        pageHidden()
         // A window that the person closed means "not now". Do not show it again at each start.
         // Settings > General > Onboarding shows it again.
         // A quit of the app closes the window too. Then the step stays, and the next start resumes there.

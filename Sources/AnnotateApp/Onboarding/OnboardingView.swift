@@ -1,6 +1,8 @@
 import AnnotateCore
 import SwiftUI
 
+/// Onboarding fills the main window: the brand header, a line of ink for the progress,
+/// then the step. The sidebar and the pages wait under it, hidden.
 struct OnboardingView: View {
     @Bindable var model: OnboardingModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -8,13 +10,15 @@ struct OnboardingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             StepHeader(step: model.step)
-                .padding(.bottom, 20)
+                .padding(.bottom, 22)
             ZStack {
-                stepBody.id(model.step).transition(.opacity)
+                stepBody.id(model.step).transition(BrandTokens.stepTransition(reduceMotion: reduceMotion))
             }
             .animation(BrandTokens.stepChange(reduceMotion: reduceMotion), value: model.step)
         }
         .modifier(OnboardingFrame())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Welcome to Annotate")
     }
 
     @ViewBuilder private var stepBody: some View {
@@ -35,40 +39,49 @@ struct OnboardingView: View {
     }
 }
 
-/// The size, margins and colors of the onboarding window. It follows the
-/// appearance of the app: the system, or the one that Settings > General picks.
+/// The room and colors of onboarding. It takes the whole window, in the appearance of the
+/// app. The step stays readable on a wide window: at most `maxWidth`, in the middle.
 struct OnboardingFrame: ViewModifier {
+    static let maxWidth: CGFloat = 960
+
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 32)
+            .frame(minWidth: 0, maxWidth: Self.maxWidth, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 40)
             .padding(.top, 52)
             .padding(.bottom, 28)
-            .frame(width: 560, height: 520, alignment: .topLeading)
-            .background(BrandTokens.surface)
+            .fills()
+            .background(OnboardingPaper().background(BrandTokens.surface))
             .foregroundStyle(BrandTokens.text)
             .tint(BrandTokens.coral)
     }
 }
 
-/// Progress dots and "STEP 2 OF 9".
+/// The mark and the name, "STEP 2 OF 12", and a line of ink that grows with each step.
 struct StepHeader: View {
     let step: OnboardingStep
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack {
-            HStack(spacing: 6) {
-                ForEach(OnboardingStep.allCases, id: \.self) { s in
-                    Capsule()
-                        .fill(s == step ? BrandTokens.coral : (s.number < step.number ? BrandTokens.line(light: 0.35, dark: 0.45) : BrandTokens.line(light: 0.14, dark: 0.18)))
-                        .frame(width: s == step ? 24 : 6, height: 6)
-                }
+        VStack(spacing: 12) {
+            HStack(spacing: 8) {
+                AnnotateMark(lineWidth: 2.6).frame(width: 22, height: 22)
+                Text("Annotate").font(.system(size: 15, weight: .semibold)).foregroundStyle(BrandTokens.text)
+                Spacer()
+                Text("STEP \(step.number) OF \(OnboardingStep.count)")
+                    .font(BrandTokens.label)
+                    .tracking(12 * 0.14)
+                    .foregroundStyle(BrandTokens.textSecondary)
+                    .contentTransition(.numericText())
             }
-            .animation(BrandTokens.easeOut, value: step)
-            Spacer()
-            Text("STEP \(step.number) OF \(OnboardingStep.count)")
-                .font(BrandTokens.label)
-                .tracking(12 * 0.14)
-                .foregroundStyle(BrandTokens.textSecondary)
+            ZStack {
+                InkLine(seed: 7).stroke(BrandTokens.line(light: 0.1, dark: 0.14), style: InkLine.style(2))
+                InkLine(seed: 7)
+                    .trim(from: 0, to: CGFloat(step.number) / CGFloat(OnboardingStep.count))
+                    .stroke(BrandTokens.coral, style: InkLine.style(3))
+            }
+            .frame(height: 8)
+            .animation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.82), value: step)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Step \(step.number) of \(OnboardingStep.count)")
@@ -89,21 +102,24 @@ struct StepLayout<Picture: View, Buttons: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // The picture takes the room of the window, so the buttons always stay in view.
             picture
-                .frame(maxWidth: .infinity)
-                .frame(height: 208)
+                .frame(maxWidth: .infinity, minHeight: 120, idealHeight: 208, maxHeight: 440)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BrandTokens.hairline))
             Text(title)
-                .font(BrandTokens.title)
+                .font(BrandTokens.pageTitle)
                 .foregroundStyle(BrandTokens.text)
-                .tracking(-22 * 0.015)
+                .tracking(-28 * 0.015)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.top, 24)
+            TitleInk().padding(.top, 4)
             Text(text)
                 .font(BrandTokens.body)
                 .lineSpacing(15 * 0.5 - 4)
                 .foregroundStyle(BrandTokens.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 640, alignment: .leading)
                 .padding(.top, 8)
             if let note {
                 Text(note)

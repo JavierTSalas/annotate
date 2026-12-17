@@ -7,9 +7,9 @@ import XCTest
 
 /// Renders each onboarding step and each Settings pane offscreen.
 ///
-/// Set `ANNOTATE_SNAPSHOT_DIR` to keep the PNGs. The test checks that each
-/// view lays out at its design size and draws something. It also measures the
-/// time of a step change, which must stay far below the 300 ms budget.
+/// Set `ANNOTATE_SNAPSHOT_DIR` to keep the PNGs. Onboarding is a page of the main window:
+/// the test checks that each step lays out at the smallest window (820 × 560) and at the
+/// default one, with its buttons in view. It also measures the time of a step change.
 @MainActor
 final class OnboardingSnapshotTests: XCTestCase {
     private var settingsFile: URL!
@@ -25,10 +25,84 @@ final class OnboardingSnapshotTests: XCTestCase {
             var flow = OnboardingFlow(start: step)
             flow.hasDrawn = step != .draw
             let model = OnboardingModel(flow: flow)
-            let png = try render(OnboardingView(model: model), size: CGSize(width: 560, height: 520))
+            let png = try render(OnboardingView(model: model), size: Self.design)
             try keep(png, name: "onboarding-\(step.number)-\(step.rawValue).png")
-            let light = try render(OnboardingView(model: model), size: CGSize(width: 560, height: 520), appearance: .aqua)
+            let light = try render(OnboardingView(model: model), size: Self.design, appearance: .aqua)
             try keep(light, name: "onboarding-\(step.number)-\(step.rawValue)-light.png")
+            let wide = try render(OnboardingView(model: model), size: Self.wide, appearance: .aqua)
+            try keep(wide, name: "onboarding-\(step.number)-\(step.rawValue)-wide-light.png")
+            try keep(render(OnboardingView(model: model), size: Self.wide), name: "onboarding-\(step.number)-\(step.rawValue)-wide.png")
+        }
+    }
+
+    /// In the smallest window the buttons of a step stay in view: its coral button is drawn
+    /// in the bottom right corner, above the margin.
+    func testTheButtonsStayInViewInTheSmallestWindow() throws {
+        for step in [OnboardingStep.draw, .systemAudio, .meetTip, .agent] {
+            var flow = OnboardingFlow(start: step)
+            flow.hasDrawn = true
+            let png = try render(OnboardingView(model: OnboardingModel(flow: flow)), size: Self.design, appearance: .aqua)
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: png))
+            let sx = CGFloat(rep.pixelsWide) / Self.design.width, sy = CGFloat(rep.pixelsHigh) / Self.design.height
+            var coral = 0
+            for y in stride(from: 496, through: 528, by: 4) {
+                for x in stride(from: 560, through: 778, by: 3) {
+                    guard let c = rep.colorAt(x: Int(CGFloat(x) * sx), y: Int(CGFloat(y) * sy))?.usingColorSpace(.sRGB) else { continue }
+                    if c.redComponent > 0.6, c.redComponent - c.blueComponent > 0.35 { coral += 1 }
+                }
+            }
+            XCTAssertGreaterThan(coral, 20, "\(step.rawValue): no button in the bottom right corner")
+        }
+    }
+
+    /// Onboarding is a page of the main window, with no window of its own. The sidebar and
+    /// the pages wait under it, hidden, and the window's keys leave it alone. The page comes
+    /// and goes within the interaction budget, and its end starts the ink tour.
+    func testOnboardingIsAPageOfTheMainWindow() async throws {
+        let root = settingsFile.deletingLastPathComponent().appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let main = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+        let window = try XCTUnwrap(main.window)
+        let host = try XCTUnwrap(window.contentView)
+        let windowsBefore = NSApp.windows.count
+        for (name, size) in [("small", Self.design), ("wide", Self.wide)] {
+            window.setContentSize(size)
+            host.layoutSubtreeIfNeeded()
+            host.display()
+            let model = OnboardingModel(flow: OnboardingFlow(start: .systemAudio))
+            var start = Date()
+            Onboarding.attach(model, to: main.state)
+            host.layoutSubtreeIfNeeded()
+            host.display()
+            var ms = Date().timeIntervalSince(start) * 1000
+            XCTAssertLessThan(ms, 200, "showing onboarding took \(Int(ms)) ms")
+            XCTAssertTrue(main.state.onboarding === model)
+            XCTAssertNil(main.state.guide)
+            XCTAssertFalse(main.handle(Self.key(53, "\u{1B}")), "Esc belongs to onboarding")
+            XCTAssertFalse(main.handle(Self.key(40, "k", [.command])), "no search over onboarding")
+            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                window.appearance = NSAppearance(named: appearance)
+                try keep(snapshot(host), name: "window-onboarding-\(name)-\(look).png")
+            }
+            start = Date()
+            Onboarding.detach(from: main.state)
+            host.layoutSubtreeIfNeeded()
+            host.display()
+            ms = Date().timeIntervalSince(start) * 1000
+            XCTAssertLessThan(ms, 200, "the way to the library took \(Int(ms)) ms")
+            XCTAssertNil(main.state.onboarding)
+            XCTAssertEqual(main.state.page, .library)
+            XCTAssertTrue(main.state.inkTour)
+        }
+        XCTAssertEqual(NSApp.windows.count, windowsBefore, "onboarding opens no window")
+        // The tour brings the sidebar in, then the pen writes its notes. Let it play out.
+        try await Task.sleep(for: .milliseconds(3_600))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(main.state.tourSidebarIn)
+        XCTAssertTrue(main.state.showSidebar)
+        for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = NSAppearance(named: appearance)
+            try keep(snapshot(host), name: "window-ink-tour-\(look).png")
         }
     }
 
@@ -58,7 +132,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         let png = try render(view, size: Self.design, appearance: .aqua)
         let rep = try XCTUnwrap(NSBitmapImageRep(data: png))
         // A point of the margin, left of the picture: the window surface.
-        let margin = try XCTUnwrap(rep.colorAt(x: 8 * rep.pixelsWide / 560, y: 300 * rep.pixelsHigh / 520))
+        let margin = try XCTUnwrap(rep.colorAt(x: 8 * rep.pixelsWide / Int(Self.design.width), y: 300 * rep.pixelsHigh / Int(Self.design.height)))
         XCTAssertGreaterThan(margin.usingColorSpace(.sRGB)?.brightnessComponent ?? 0, 0.9)
     }
 
@@ -98,7 +172,7 @@ final class OnboardingSnapshotTests: XCTestCase {
     func testAPickInTheSearchableStepIsFast() throws {
         let model = OnboardingModel(flow: OnboardingFlow(start: .searchable))
         let host = NSHostingView(rootView: SearchableStep(model: model, choice: .codex, found: [.codex]))
-        host.frame = NSRect(x: 0, y: 0, width: 560, height: 520)
+        host.frame = NSRect(origin: .zero, size: Self.design)
         host.layoutSubtreeIfNeeded()
         let start = Date()
         host.rootView = SearchableStep(model: model, choice: .claudeCode, found: [.codex])
@@ -111,7 +185,7 @@ final class OnboardingSnapshotTests: XCTestCase {
     func testAStepChangeIsFast() throws {
         let model = OnboardingModel(flow: OnboardingFlow(start: .hotkey))
         let host = NSHostingView(rootView: OnboardingView(model: model))
-        host.frame = NSRect(x: 0, y: 0, width: 560, height: 520)
+        host.frame = NSRect(origin: .zero, size: Self.design)
         host.layoutSubtreeIfNeeded()
         let start = Date()
         model.next()
@@ -451,7 +525,23 @@ final class OnboardingSnapshotTests: XCTestCase {
 
     // MARK: Helpers
 
-    private static let design = CGSize(width: 560, height: 520)
+    /// The smallest main window, where onboarding must still fit.
+    private static let design = CGSize(width: 820, height: 560)
+    /// The main window at its first size.
+    private static let wide = CGSize(width: 1320, height: 820)
+
+    private static func key(_ code: UInt16, _ chars: String, _ mods: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: 0, context: nil,
+                         characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
+    }
+
+    /// The view as the window draws it.
+    private func snapshot(_ view: NSView) throws -> Data {
+        view.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    }
 
     private func render<V: View>(_ view: V, size: CGSize?, appearance: NSAppearance.Name = .darkAqua) throws -> Data {
         let host = NSHostingView(rootView: view)
