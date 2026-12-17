@@ -159,8 +159,20 @@ final class AgentWorkTests: XCTestCase {
         }
         let framed = MCPServer(root: root, frames: Frames())
         XCTAssertTrue(framed.tools.contains { $0["name"] == "read_frame" })
+        // The simulated recording is an empty file: say so, and fall back to a moment screenshot.
+        let empty = try call(framed, "read_frame", ["session": "weekly", "at": "04:49:45"])
+        XCTAssertEqual(empty["isError"], true)
+        XCTAssertTrue(text(empty).contains("is empty."), text(empty))
+        let near = try call(framed, "read_frame", ["session": "weekly", "at": "04:49:24"])
+        XCTAssertEqual(near["isError"], false)
+        XCTAssertTrue(text(near).contains("Showing the screenshot of moment 2"), text(near))
+        XCTAssertEqual(near["structuredContent"]?["source"], "moment")
+        // A real file goes to the extractor.
+        let rec = try session().folder.appendingPathComponent("recording_2026-12-17T04-49-00.120Z.mp4")
+        try Data("not empty".utf8).write(to: rec)
         let f = try call(framed, "read_frame", ["session": "weekly", "at": "04:49:30.120"])
         XCTAssertTrue(text(f).contains("video 00:00:30.000"), text(f))
+        XCTAssertEqual(f["structuredContent"]?["source"], "video")
         XCTAssertEqual(try call(framed, "read_frame", ["session": "weekly", "at": "04:40"])["isError"], true)
 
         // Read-only servers refuse work tools.
