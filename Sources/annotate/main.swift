@@ -12,7 +12,7 @@ struct Annotate: ParsableCommand {
         recording time is the offset into the video.
         """,
         version: AnnotateVersion.current,
-        subcommands: [Sessions.self, Simulate.self]
+        subcommands: [Sessions.self, Simulate.self, MomentsCommand.self, TranscriptCommand.self, MCPCommand.self]
     )
 }
 
@@ -33,7 +33,7 @@ func printJSON<T: Encodable>(_ value: T) throws {
 struct Sessions: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "List, show, verify and repair session folders.",
-        subcommands: [List.self, Show.self, Verify.self, Rebuild.self]
+        subcommands: [List.self, Show.self, Verify.self, Rebuild.self, Export.self]
     )
 
     struct List: ParsableCommand {
