@@ -1,45 +1,46 @@
 import AnnotateCore
 import AppKit
+import SwiftUI
 
 /// The menu bar item: the A of the brand, outline when the pen is off and in its
 /// gradient when the pen is live, with a dot and the elapsed time while recording.
+/// A click opens a small panel in the onboarding look: record, the pen, Sessions.
 @MainActor
-final class StatusItemController: NSObject, NSMenuDelegate {
-    nonisolated static let expiryKey = "expiryMs"
-    nonisolated static let defaultExpiryMs: Int64 = 60_000
-    /// Choices for "Ink fades after". Zero is never.
-    private static let expiryChoices: [(title: String, ms: Int64)] = [
-        ("30 seconds", 30_000), ("60 seconds", 60_000), ("2 minutes", 120_000),
-        ("5 minutes", 300_000), ("Never", 0),
-    ]
-
+final class StatusItemController: NSObject, NSPopoverDelegate {
     private let controller: InkController
     private let session: SessionHost
-    private let hotkeyDisplay: String
     private let onOpenSessions: () -> Void
     private let onQuit: () -> Void
     private let item: NSStatusItem
-    private let menu = NSMenu()
+    private let popover = NSPopover()
+    let model = StatusPanelModel()
     private var clockTimer: Timer?
-    /// A start or stop is in flight.
-    private var recordPending = false
 
     init(controller: InkController, session: SessionHost, hotkeyDisplay: String,
          onOpenSessions: @escaping () -> Void, onQuit: @escaping () -> Void) {
         self.controller = controller
         self.session = session
-        self.hotkeyDisplay = hotkeyDisplay
         self.onOpenSessions = onOpenSessions
         self.onQuit = onQuit
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
+        model.hotkey = hotkeyDisplay
 
-        menu.delegate = self
-        menu.autoenablesItems = false
-        item.menu = menu
+        // Built once, so a click only shows it.
+        let host = NSHostingController(rootView: StatusPanelView(model: model, actions: actions()))
+        host.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = host
+        popover.behavior = .transient
+        popover.animates = false
+        popover.hasFullSizeContent = true
+        popover.delegate = self
+
         if let button = item.button {
             button.imagePosition = .imageOnly
             button.setAccessibilityTitle("Annotate")
+            button.target = self
+            button.action = #selector(togglePanel)
+            _ = button.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
         controller.observe { [weak self] change in
             if change == .pen || change == .mode { self?.refresh() }
@@ -47,17 +48,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         refresh()
     }
 
-    /// The saved ink lifetime in milliseconds. Zero is never.
-    nonisolated static func savedExpiryMs() -> Int64 {
-        guard let settings = try? AnnotateSettings.load() else { return defaultExpiryMs }
-        return Int64(max(0, settings.expirySeconds)) * 1000
-    }
-
     // MARK: Button
 
     /// Updates the icon and the recording clock. The app delegate calls it on session changes.
     func refresh() {
         updateButton()
+        syncModel()
         if session.isRecording, clockTimer == nil {
             let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateButton() }
@@ -90,112 +86,64 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         button.attributedTitle = title
     }
 
-    // MARK: Menu
+    // MARK: Panel
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-
-        let recording = session.isRecording
-        let record = menuItem(recording ? "Stop Recording" : "Start Recording", #selector(toggleRecording))
-        if recordPending {
-            record.title = recording ? "Stopping…" : "Starting…"
-            record.isEnabled = false
-        }
-        menu.addItem(record)
-        menu.addItem(.separator())
-
-        let pen = menuItem("Pen", #selector(togglePen), key: "a")
-        pen.keyEquivalentModifierMask = [.control, .option]
-        pen.state = controller.penOn ? .on : .off
-        if !hotkeyDisplay.isEmpty { pen.toolTip = "Shortcut: \(hotkeyDisplay)" }
-        menu.addItem(pen)
-
-        for (title, mode) in [("Whiteboard", CanvasMode.whiteboard), ("Playground", .playground)] {
-            let entry = menuItem(title, #selector(chooseMode(_:)))
-            entry.representedObject = mode.rawValue
-            entry.state = controller.mode == mode ? .on : .off
-            menu.addItem(entry)
-        }
-        menu.addItem(.separator())
-
-        menu.addItem(menuItem("Sessions…", #selector(openSessions)))
-
-        let settings = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
-        settings.submenu = settingsMenu()
-        menu.addItem(settings)
-        menu.addItem(.separator())
-
-        menu.addItem(menuItem("About Annotate", #selector(about)))
-        menu.addItem(menuItem("Quit Annotate", #selector(quit), key: "q"))
+    @objc private func togglePanel() {
+        if popover.isShown { return closePanel() }
+        guard let button = item.button else { return }
+        syncModel()
+        popover.appearance = NSApp.appearance
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+        button.highlight(true)
     }
 
-    private func settingsMenu() -> NSMenu {
-        let sub = NSMenu(title: "Settings")
-        sub.autoenablesItems = false
-        if AppHooks.openSettings != nil {
-            sub.addItem(menuItem("Settings…", #selector(openSettings), key: ","))
-            sub.addItem(.separator())
-        }
-        sub.addItem(.sectionHeader(title: "Ink fades after"))
-        let current = controller.engine.config.expiryMs
-        for choice in Self.expiryChoices {
-            let entry = menuItem(choice.title, #selector(chooseExpiry(_:)))
-            entry.representedObject = NSNumber(value: choice.ms)
-            entry.state = current == choice.ms ? .on : .off
-            sub.addItem(entry)
-        }
-        return sub
+    private func closePanel() {
+        popover.performClose(nil)
     }
 
-    private func menuItem(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
-        let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        entry.target = self
-        return entry
+    func popoverDidClose(_ notification: Notification) {
+        item.button?.highlight(false)
     }
 
-    // MARK: Actions
+    private func syncModel() {
+        if model.penOn != controller.penOn { model.penOn = controller.penOn }
+        if model.mode != controller.mode { model.mode = controller.mode }
+        if model.since != session.recordingSince { model.since = session.recordingSince }
+        if model.moments != session.momentCount { model.moments = session.momentCount }
+    }
 
-    @objc private func toggleRecording() {
-        guard !recordPending else { return }
+    private func actions() -> StatusPanelActions {
+        StatusPanelActions(
+            toggleRecording: { [weak self] in self?.toggleRecording() },
+            togglePen: { [weak self] in
+                self?.controller.togglePen(display: NSScreen.underPointer?.displayID)
+            },
+            setMode: { [weak self] mode in
+                guard let controller = self?.controller, controller.mode != mode else { return }
+                controller.setMode(mode, display: mode == .screen ? nil : NSScreen.underPointer?.displayID)
+            },
+            openSessions: { [weak self] in
+                self?.closePanel()
+                self?.onOpenSessions()
+            },
+            // The hook is read at the click: the settings bridge may set it after launch.
+            openSettings: { [weak self] in
+                self?.closePanel()
+                AppHooks.openSettings?()
+            },
+            quit: { [weak self] in self?.onQuit() },
+            close: { [weak self] in self?.closePanel() })
+    }
+
+    private func toggleRecording() {
+        guard !model.pending else { return }
         let starting = !session.isRecording
-        recordPending = true
+        model.pending = true
         Task { [weak self, session = self.session] in
             if starting { await session.startRecording() } else { await session.stopRecording(reason: "menu") }
-            self?.recordPending = false
+            self?.model.pending = false
             self?.refresh()
         }
     }
-
-    @objc private func togglePen() {
-        controller.togglePen(display: NSScreen.underPointer?.displayID)
-    }
-
-    @objc private func chooseMode(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let mode = CanvasMode(rawValue: raw) else { return }
-        // Choosing the current mode goes back to the screen.
-        if controller.mode == mode {
-            controller.setMode(.screen)
-        } else {
-            controller.setMode(mode, display: NSScreen.underPointer?.displayID)
-        }
-    }
-
-    @objc private func chooseExpiry(_ sender: NSMenuItem) {
-        guard let value = sender.representedObject as? NSNumber else { return }
-        let ms = value.int64Value
-        // The store saves the file and tells every layer, the controller included.
-        SettingsStore.shared.update { $0.expirySeconds = Int(ms / 1000) }
-        controller.setExpiry(ms: ms)
-    }
-
-    @objc private func openSessions() { onOpenSessions() }
-
-    @objc private func openSettings() { AppHooks.openSettings?() }
-
-    @objc private func about() {
-        NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(nil)
-    }
-
-    @objc private func quit() { onQuit() }
 }
