@@ -144,14 +144,16 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         aiProvider = (try? c.decodeIfPresent(AIProviderID.self, forKey: .aiProvider)) ?? nil
         aiModel = (try? c.decodeIfPresent(String.self, forKey: .aiModel)) ?? nil
         aiEndpoint = (try? c.decodeIfPresent(String.self, forKey: .aiEndpoint)) ?? nil
+        aiConsent = (try? c.decodeIfPresent(AIConsent.self, forKey: .aiConsent)) ?? nil
         // An older version wrote `haiku` or `sonnet`: Claude Code with that model. The yes of then
-        // names Claude Code and the same destination, so it still covers it.
+        // was given before the new sheet, so it does not carry over: the person sees the facts
+        // and says yes again before the first call.
         if let raw = try? c.decodeIfPresent(String.self, forKey: .sessionInsightsModel),
            InsightsModel.legacyClaudeModels.contains(raw), aiProvider == nil {
             aiProvider = .claudeCode
             aiModel = raw
+            aiConsent = nil
         }
-        aiConsent = (try? c.decodeIfPresent(AIConsent.self, forKey: .aiConsent)) ?? nil
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
     }
 

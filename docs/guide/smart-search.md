@@ -21,6 +21,8 @@ same words, side by side (Settings › Smart search, and the onboarding step "Ma
 - A provider that leaves the Mac turns on only with a yes given on a sheet (or on the onboarding
   step) that says what goes (words, names, window titles, text on the screen), where it goes, and
   what never goes (audio, video, screenshots). "New sessions only" is the default.
+- A setting of an older version (`haiku` or `sonnet`) becomes Claude Code with that model. Its old yes
+  does not carry over: nothing goes out before a new yes.
 - Another provider or another endpoint needs a new yes.
 - Back to "On this Mac" or "Off", from any screen or from `annotate settings set`, takes the yes back
   and stops the run under way at once. A local agent that ignores the stop is ended after one second.
