@@ -119,7 +119,7 @@ struct TrackRow: View {
         HStack(spacing: 16) {
             Text(name)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(color)
+                .foregroundStyle(BrandTokens.label(color))
                 .frame(width: 56, alignment: .leading)
             Waveform(color: color, live: live, seed: seed).frame(height: 34)
         }

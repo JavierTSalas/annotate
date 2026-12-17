@@ -90,7 +90,7 @@ private struct HeardLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(who).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(right ? BrandTokens.coral : BrandTokens.textTertiary)
+            Text(who).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(right ? BrandTokens.coralText : BrandTokens.textTertiary)
             HStack(spacing: 0) {
                 Text(before).foregroundStyle(BrandTokens.textSecondary)
                 Text(word).fontWeight(.semibold).foregroundStyle(right ? BrandTokens.text : BrandTokens.textTertiary)

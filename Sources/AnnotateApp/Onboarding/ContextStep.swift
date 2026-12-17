@@ -64,7 +64,7 @@ private struct MomentContextSample: View {
                 Text("docs.google.com/presentation/…").font(BrandTokens.mono).foregroundStyle(BrandTokens.textTertiary)
             }
             Spacer(minLength: 8)
-            Text("04-52-13Z").font(BrandTokens.mono).foregroundStyle(BrandTokens.coral)
+            Text("04-52-13Z").font(BrandTokens.mono).foregroundStyle(BrandTokens.coralText)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))

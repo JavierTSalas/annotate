@@ -56,10 +56,12 @@ private struct BannerShape: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let shadow: Double = style == .onboarding ? 0.35 : 0.08
+        // Onboarding: a deep shadow on the dark ground, a light one on the light ground.
+        let shadow = style == .onboarding ? Palette.dynamic(light: 0x000000, lightAlpha: 0.1, dark: 0x000000, darkAlpha: 0.35)
+            : Color.black.opacity(0.08)
         return shape.fill(BannerColors(style: style).fill)
             .overlay(shape.strokeBorder(BrandTokens.hairline))
-            .shadow(color: .black.opacity(shadow), radius: 10, y: 4)
+            .shadow(color: shadow, radius: 10, y: 4)
     }
 }
 
