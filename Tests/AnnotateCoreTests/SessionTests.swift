@@ -133,6 +133,17 @@ final class SessionTests: XCTestCase {
         }
     }
 
+    func testRecordingHasAMixTrackFirst() throws {
+        let folder = try SessionSimulator.run(root: root, startedAt: start)
+        let recording = try SessionStore.load(folder: folder).recordings[0]
+        XCTAssertEqual(recording.audioTracks.map(\.source), [.mix, .system, .microphone])
+        XCTAssertEqual(recording.audioTracks.map(\.speaker), [nil, .others, .me])
+        XCTAssertEqual(recording.audioTrack(.microphone)?.index, 3)
+        // A two-track file from an early build still decodes.
+        let old = #"{"index": 1, "source": "system", "speaker": "others"}"#
+        XCTAssertEqual(try AnnotateJSON.decoder().decode(AudioTrack.self, from: Data(old.utf8)).speaker, .others)
+    }
+
     func testEchoNeedsOverlapAndSimilarity() {
         func seg(_ s: Speaker, _ from: Int64, _ text: String) -> TranscriptSegment {
             TranscriptSegment(speaker: s, startedAt: start.advanced(byMilliseconds: from),

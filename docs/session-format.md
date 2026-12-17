@@ -8,9 +8,11 @@ Annotate/
     SESSION.md                                 timeline as text: moments, spoken words, image links
     session.json                               manifest
     events.jsonl                               append-only log, written during the meeting
-    recording_2026-12-17T04-49-00.120Z.mp4     video, system audio track, microphone track
+    recording_2026-12-17T04-49-00.120Z.mp4     video and three audio tracks: mix, system, microphone
     transcript.json                            segments: speaker, UTC start and end, offset, text
     transcript.md                              one line for each segment
+    review.html                                the meeting review page: open it by double-click
+    review-data.js                             the data for that page, derived from session.json
     moments/
       2026-12-17T04-49-06.720Z.png             the screen with ink at the last pen-up
       2026-12-17T04-49-06.720Z.json            the same moment as in session.json
@@ -56,7 +58,9 @@ A point is `[x, y, t]`: `x` and `y` are fractions of the display from 0 to 1 wit
 | `started_at` | UTC time of the first video frame |
 | `ended_at` | UTC time of the stop. Absent after a crash. |
 | `width_px`, `height_px`, `codec` | Video properties |
-| `audio_tracks` | `index`, `source` (`system` or `microphone`), `speaker` (`others` or `me`) |
+| `audio_tracks` | `index`, `source` (`mix`, `system` or `microphone`), `speaker` (`others` or `me`, absent for the mix) |
+
+A recording has three audio tracks. Track 1 is the mix of both sides, because many players, the review page and the Drive preview play only the first track. Track 2 is system audio and track 3 is the microphone. The transcript uses tracks 2 and 3. Find a track by its `source`, not by its index.
 
 ## Transcript
 

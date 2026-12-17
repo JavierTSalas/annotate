@@ -178,7 +178,7 @@ public final class SessionStore {
         var line = try AnnotateJSON.encoder(pretty: false).encode(event)
         line.append(0x0A)
         let url = folder.appendingPathComponent(Self.eventsName)
-        if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
+        if !fm.fileExists(atPath: url.path) { _ = fm.createFile(atPath: url.path, contents: nil) }
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
         _ = try handle.seekToEnd()
