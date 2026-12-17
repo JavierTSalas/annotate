@@ -17,6 +17,7 @@ struct SettingsPaneView: View {
             case .general: GeneralPane(store: store, state: state)
             case .recording: RecordingPane(store: store)
             case .meetings: MeetingsPane(store: store)
+            case .ai: SmartSearchPane(store: store, state: state)
             case .sync: SessionsPane(store: store, state: state)
             case .permissions: PermissionsPane()
             }
@@ -369,12 +370,6 @@ private struct SessionsPane: View {
         }
     }
 
-    private var writer: Binding<InsightsModel> {
-        Binding(get: { store.settings.sessionInsightsModel }, set: { (m: InsightsModel) in
-            if let state { state.chooseWriter(m) } else { store.update { $0.sessionInsightsModel = m } }
-        })
-    }
-
     private var shortest: Binding<Int> {
         Binding(get: { store.settings.hideShorterThanSeconds }, set: { (n: Int) in
             if let state { state.setHideShorterThan(n) } else { store.update { $0.hideShorterThanSeconds = n } }
@@ -385,27 +380,12 @@ private struct SessionsPane: View {
         GeneralPane.choices(Self.shortChoices, current: store.settings.hideShorterThanSeconds, unit: "seconds")
     }
 
-    /// What the writer reads, and the yes that it has.
-    private var writerNote: String {
-        guard store.settings.sessionInsightsModel.usesClaude else {
-            return "Annotate names each session from what was said and shown. On this Mac, nothing leaves it."
-        }
-        let reads = "Claude reads the words, names, window titles and the text on screen, through Claude Code with your sign-in. It gets no sound, video or screenshots."
-        guard let yes = store.settings.aiConsent else { return reads + " It waits for your yes." }
-        let when: String = yes.at.date.formatted(date: .abbreviated, time: .shortened)
-        let what: String = yes.scope == .allSessions ? "all sessions" : "sessions after that"
-        return "\(reads) You said yes on \(when), for \(what)."
-    }
-
     private var names: some View {
         Section {
-            ChoiceRow("Write them with", selection: writer) {
-                ForEach(InsightsModel.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
             ChoiceRow("Hide short clips", selection: shortest) {
                 ForEach(shortChoices, id: \.1) { Text($0.0).tag($0.1) }
             }
-        } header: { Text("Names and summaries") } footer: { Text(writerNote) }
+        } header: { Text("Library") } footer: { Text("Names, summaries and keywords are in Smart Search.") }
     }
 
     private var place: some View {

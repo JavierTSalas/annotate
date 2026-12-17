@@ -158,25 +158,31 @@ final class SessionsState {
         self.page = page
     }
 
-    /// Picks who writes names. A writer that sends text off this Mac opens the question first.
+    /// Picks who writes for smart search, from any screen. A provider that sends text off this
+    /// Mac opens the question first, and nothing changes before its button. A provider that is
+    /// not set up yet opens its settings.
     func chooseWriter(_ m: InsightsModel) {
-        guard m.provider != nil else { insights.setModel(m); return }
-        if settings.settings.aiConsent?.covers(m) == true { insights.setModel(m) } else { consent = ConsentRequest(model: m) }
+        switch insights.setModel(m) {
+        case .applied: break
+        case .askFirst: consent = insights.consentRequest()
+        case .needsProvider: show(.settings(.ai))
+        }
     }
 
     /// Writes one name again. An older session that the yes does not cover asks for itself.
     func writeAgain(_ e: LibraryEntry) {
-        if insights.mustAsk(e) { consent = ConsentRequest(model: insights.model, only: e) } else { insights.redo(e) }
+        if insights.mustAsk(e), let ask = insights.consentRequest(only: e) { consent = ask } else { insights.redo(e) }
     }
 
     /// The button in the question. This is the only way from a click to text that leaves this Mac.
+    /// The yes names the provider and destination that the sheet showed; if the settings changed
+    /// since, it covers nothing and nothing is sent.
     func agree(_ request: ConsentRequest, scope: AIConsent.Scope) {
         consent = nil
-        guard let provider = request.model.provider, let destination = request.model.destination else { return }
         if let e = request.only {
-            insights.redo(e, once: AIConsent(provider: provider, destination: destination, scope: .allSessions))
+            insights.redo(e, once: AIConsent(provider: request.provider.rawValue, destination: request.destination, scope: .allSessions))
         } else {
-            insights.setModel(request.model, consent: AIConsent(provider: provider, destination: destination, scope: scope))
+            insights.setModel(.provider, consent: AIConsent(provider: request.provider.rawValue, destination: request.destination, scope: scope))
         }
     }
 

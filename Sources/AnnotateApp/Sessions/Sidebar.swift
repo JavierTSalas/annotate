@@ -221,7 +221,7 @@ struct NamesFooter: View {
 
     var body: some View {
         Button {
-            if let m = worker.waitsForYes { state.consent = ConsentRequest(model: m) } else { state.show(.settings(.sync)) }
+            if let ask = worker.consentRequest(), worker.waitsForYes { state.consent = ask } else { state.show(.settings(.ai)) }
         } label: {
             HStack(spacing: 9) {
                 Group {
@@ -237,7 +237,7 @@ struct NamesFooter: View {
             .padding(.horizontal, 17).frame(minHeight: 42).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(worker.statusText + (worker.waitsForYes == nil ? ". Click for the settings." : ". Click to see what it sends."))
+        .help(worker.statusText + (worker.waitsForYes ? ". Click to see what it sends." : ". Click for the settings."))
     }
 
     private var trouble: Bool {
