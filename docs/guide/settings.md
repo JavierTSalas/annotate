@@ -18,7 +18,7 @@ To change the hotkey, click the key caps in **General** and press the new shortc
 
 ### Permissions
 
-macOS does not tell an app if **System Audio Recording** is on. Without it, the recording has silence in place of the call. So Annotate checks it with a sound:
+macOS does not tell an app if **System Audio Recording** is on. Without it, the recording has silence in place of the call. So Annotate listens for a sound that you play. Annotate plays no sound itself:
 
 1. Click **Check** in the System Audio Recording row. macOS asks the first time.
 2. Play any sound, for example a video. The row changes to **Allowed** when Annotate hears your Mac.

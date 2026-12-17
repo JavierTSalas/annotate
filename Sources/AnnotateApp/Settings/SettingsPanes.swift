@@ -526,7 +526,7 @@ private struct PermissionsPane: View {
 
     static let footer: String = "Drawing needs no permission. Recording needs Screen Recording. Your voice needs Microphone. "
         + "The sound of the call needs System Audio Recording. macOS does not tell Annotate if that one is on, "
-        + "so Annotate checks it with a sound."
+        + "so click Check and play any sound. Annotate plays no sound."
 }
 
 /// System Audio Recording. macOS does not tell its state, so the row offers a check with a sound.
