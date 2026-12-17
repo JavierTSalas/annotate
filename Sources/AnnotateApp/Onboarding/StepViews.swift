@@ -1,0 +1,529 @@
+import AnnotateCore
+import AppKit
+import Observation
+import SwiftUI
+
+// MARK: 1. Draw
+
+struct DrawStep: View {
+    let model: OnboardingModel
+
+    var body: some View {
+        StepLayout(title: "Draw something.", text: "Hold the mouse button and draw. \(fadeText)", model: model) {
+            Playground(model: model)
+        } buttons: {
+            Button("Next") { model.next() }
+                .buttonStyle(CoralButtonStyle())
+                .disabled(!model.flow.canAdvance)
+                .keyboardShortcut(.defaultAction)
+                .help(model.flow.canAdvance ? "" : "Draw one stroke first.")
+        }
+    }
+
+    private var fadeText: String {
+        let s = model.store.settings.expirySeconds
+        switch s {
+        case 0: return "Ink stays until you clear it."
+        case 60: return "Ink fades one minute after your last mark."
+        case let s where s % 60 == 0: return "Ink fades \(s / 60) minutes after your last mark."
+        default: return "Ink fades \(s) seconds after your last mark."
+        }
+    }
+}
+
+/// A small drawing surface. It needs no permission, so the first stroke comes in seconds.
+struct Playground: View {
+    let model: OnboardingModel
+    @State private var strokes: [[CGPoint]] = []
+    @State private var live: [CGPoint] = []
+    @State private var circled = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let sun = CGPoint(x: geo.size.width * 0.66, y: geo.size.height * 0.42)
+            ZStack(alignment: .topLeading) {
+                BrandTokens.paper
+                Landscape(sun: sun)
+                Canvas { context, _ in
+                    let settings = model.store.settings
+                    let ink = BrandTokens.ink(settings)
+                    let width = settings.inkWidth
+                    for points in strokes + [live] where !points.isEmpty {
+                        let path = Self.path(points)
+                        context.stroke(path, with: .color(BrandTokens.halo),
+                                       style: StrokeStyle(lineWidth: width + 4, lineCap: .round, lineJoin: .round))
+                        context.stroke(path, with: .color(ink),
+                                       style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .onChanged { live.append($0.location) }
+                    .onEnded { _ in
+                        if live.count == 1, let p = live.first { live.append(CGPoint(x: p.x + 0.5, y: p.y)) }
+                        strokes.append(live)
+                        if Self.encircles(live, center: sun) { circled = true }
+                        live = []
+                        model.drew()
+                    })
+                .onHover { inside in if inside { NSCursor.crosshair.push() } else { NSCursor.pop() } }
+
+                Text(circled ? "Nice. That is a moment." : "Circle the sun")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.black.opacity(0.85))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white)
+                        .shadow(color: .black.opacity(0.08), radius: 2, y: 1))
+                    .padding(14)
+                    .animation(BrandTokens.easeOut, value: circled)
+                    .allowsHitTesting(false)
+
+                if !strokes.isEmpty {
+                    Button {
+                        strokes = []
+                        circled = false
+                    } label: {
+                        Image(systemName: "eraser").font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.black.opacity(0.7))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(.white).shadow(color: .black.opacity(0.08), radius: 2, y: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear all")
+                    .frame(maxWidth: .infinity, alignment: .topTrailing)
+                    .padding(12)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Drawing area")
+    }
+
+    static func path(_ points: [CGPoint]) -> Path {
+        var p = Path()
+        guard let first = points.first else { return p }
+        p.move(to: first)
+        // Midpoint quadratic curves give a smooth line at no extra cost.
+        for i in 1..<points.count {
+            let mid = CGPoint(x: (points[i - 1].x + points[i].x) / 2, y: (points[i - 1].y + points[i].y) / 2)
+            p.addQuadCurve(to: mid, control: points[i - 1])
+        }
+        if let last = points.last { p.addLine(to: last) }
+        return p
+    }
+
+    /// True when the stroke goes most of the way around the center.
+    static func encircles(_ points: [CGPoint], center: CGPoint) -> Bool {
+        guard points.count > 8 else { return false }
+        var sweep = 0.0
+        var previous = atan2(points[0].y - center.y, points[0].x - center.x)
+        var distance = 0.0
+        for p in points {
+            let angle = atan2(p.y - center.y, p.x - center.x)
+            var d = angle - previous
+            if d > .pi { d -= 2 * .pi }
+            if d < -.pi { d += 2 * .pi }
+            sweep += d
+            previous = angle
+            distance += hypot(p.x - center.x, p.y - center.y)
+        }
+        return abs(sweep) > 1.6 * .pi && distance / Double(points.count) < 90
+    }
+}
+
+private struct Landscape: View {
+    let sun: CGPoint
+
+    var body: some View {
+        Canvas { context, size in
+            let h = size.height, w = size.width
+            var far = Path()
+            far.move(to: CGPoint(x: w * 0.2, y: h * 0.86))
+            far.addLine(to: CGPoint(x: w * 0.39, y: h * 0.47))
+            far.addLine(to: CGPoint(x: w * 0.55, y: h * 0.7))
+            far.addLine(to: CGPoint(x: w * 0.66, y: h * 0.58))
+            far.addLine(to: CGPoint(x: w * 0.82, y: h * 0.86))
+            far.closeSubpath()
+            context.fill(far, with: .color(Color(white: 0.85)))
+            let r: CGFloat = 24
+            context.fill(Path(ellipseIn: CGRect(x: sun.x - r, y: sun.y - r, width: 2 * r, height: 2 * r)),
+                         with: .color(Color(.sRGB, red: 0.95, green: 0.76, blue: 0.3)))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: 2. Hotkey
+
+/// Feedback for the hotkey inside the onboarding window: tap, hold, Esc.
+@MainActor @Observable
+final class HotkeyTryout {
+    enum State { case idle, pressed, wheel, penOn, penOff }
+    private(set) var state: State = .idle
+
+    @ObservationIgnored private var monitor: Any?
+    @ObservationIgnored private var pressID = 0
+
+    func start(chord: HotkeyChord, holdMs: Int) {
+        stop()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            MainActor.assumeIsolated { self?.handle(event, chord: chord, holdMs: holdMs) ?? event }
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    private func handle(_ event: NSEvent, chord: HotkeyChord, holdMs: Int) -> NSEvent? {
+        let mods = HotkeyChord.Modifiers(event.modifierFlags)
+        if event.type == .keyDown, event.keyCode == 53 { state = .penOff; return nil }
+        guard event.keyCode == chord.macKeyCode else { return event }
+        if event.type == .keyDown {
+            guard mods == chord.modifiers else { return event }
+            if event.isARepeat { return nil }
+            state = .pressed
+            pressID += 1
+            let id = pressID
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(holdMs))
+                if self.pressID == id, self.state == .pressed { self.state = .wheel }
+            }
+        } else {
+            guard state == .pressed || state == .wheel else { return event }
+            state = .penOn
+        }
+        return nil
+    }
+}
+
+struct HotkeyStep: View {
+    let model: OnboardingModel
+    @State private var recorder = HotkeyRecorder()
+    @State private var tryout = HotkeyTryout()
+
+    private var chord: HotkeyChord { (try? HotkeyChord(parsing: model.store.settings.hotkey)) ?? .default }
+
+    var body: some View {
+        StepLayout(title: "Your hotkey", text: "Tap to draw. Hold for the wheel. Press Esc to stop.",
+                   note: recorder.error, model: model) {
+            ZStack {
+                BrandTokens.ground
+                HStack(spacing: 28) {
+                    if recorder.isRecording {
+                        VStack(spacing: 10) {
+                            KeyCaps(symbols: heldSymbols, highlighted: true)
+                            Text("Type the new shortcut. Esc cancels.")
+                                .font(.system(size: 13)).foregroundStyle(BrandTokens.textSecondary)
+                        }
+                    } else {
+                        KeyCaps(symbols: chord.symbols, highlighted: tryout.state == .pressed || tryout.state == .wheel)
+                        ZStack {
+                            if tryout.state == .wheel {
+                                WheelPreview().transition(.scale(scale: 0.9).combined(with: .opacity))
+                            } else {
+                                legend.transition(.opacity)
+                            }
+                        }
+                        .frame(width: 120, height: 120)
+                        .animation(.timingCurve(0.2, 0.9, 0.25, 1, duration: 0.12), value: tryout.state == .wheel)
+                    }
+                }
+                Text(statusText)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(tryout.state == .idle ? BrandTokens.textTertiary : BrandTokens.coralHover)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 14)
+            }
+        } buttons: {
+            Button(recorder.isRecording ? "Cancel" : "Change") {
+                if recorder.isRecording { recorder.stop(); startTryout() } else {
+                    tryout.stop()
+                    recorder.start { new in
+                        model.store.update { $0.hotkey = new.description }
+                        startTryout()
+                    }
+                }
+            }
+            .buttonStyle(QuietButtonStyle())
+            Button("Next") { model.next() }
+                .buttonStyle(CoralButtonStyle())
+                .keyboardShortcut(.defaultAction)
+        }
+        .onAppear(perform: startTryout)
+        .onDisappear { tryout.stop(); recorder.stop() }
+    }
+
+    private func startTryout() {
+        tryout.start(chord: chord, holdMs: model.store.settings.wheelHoldMs)
+    }
+
+    private var heldSymbols: [String] {
+        let mods = HotkeyChord(modifiers: recorder.heldModifiers, key: "a").symbols.dropLast()
+        return mods.isEmpty ? ["…"] : Array(mods) + ["…"]
+    }
+
+    private var legend: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            legendRow("Tap", "pen on")
+            legendRow("Hold", "wheel")
+            legendRow("Esc", "pen off")
+        }
+        .font(.system(size: 13))
+    }
+
+    private func legendRow(_ key: String, _ text: String) -> some View {
+        (Text(key).fontWeight(.semibold).foregroundStyle(BrandTokens.text)
+            + Text(" \(text)").foregroundStyle(BrandTokens.textSecondary))
+    }
+
+    private var statusText: String {
+        switch tryout.state {
+        case .idle: return "Try it now: press \(chord.displayString)."
+        case .pressed: return "Pen on."
+        case .wheel: return "Wheel open. Release to choose."
+        case .penOn: return "Pen on. Press Esc to stop."
+        case .penOff: return "Pen off."
+        }
+    }
+}
+
+/// A small copy of the wheel: Pencil at the top, then clockwise Redo, Clear all, Eraser, Undo.
+struct WheelPreview: View {
+    static let items: [(String, String)] = [("pencil.tip", "Pencil"), ("arrow.uturn.forward", "Redo"),
+                                            ("trash", "Clear all"), ("eraser", "Eraser"), ("arrow.uturn.backward", "Undo")]
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = min(geo.size.width, geo.size.height)
+            let r = size * 0.36
+            ZStack {
+                Circle().fill(BrandTokens.raised.opacity(0.86))
+                    .overlay(Circle().strokeBorder(BrandTokens.hairline))
+                Circle().fill(BrandTokens.ground).frame(width: size * 0.3, height: size * 0.3)
+                ForEach(Array(Self.items.enumerated()), id: \.offset) { i, item in
+                    let angle = -Double.pi / 2 + Double(i) * 2 * .pi / Double(Self.items.count)
+                    Image(systemName: item.0)
+                        .font(.system(size: size * 0.12, weight: .semibold))
+                        .foregroundStyle(i == 0 ? BrandTokens.coral : BrandTokens.text)
+                        .position(x: size / 2 + r * cos(angle), y: size / 2 + r * sin(angle))
+                        .accessibilityLabel(item.1)
+                }
+            }
+            .frame(width: size, height: size)
+        }
+    }
+}
+
+// MARK: 3. Screen Recording
+
+struct ScreenRecordingStep: View {
+    let model: OnboardingModel
+    @State private var asked = false
+
+    private var status: PermissionStatus { model.permissions.screenRecording }
+    private var found: Bool { status == .granted || status == .needsRestart }
+
+    var body: some View {
+        StepLayout(title: "Allow Screen Recording",
+                   text: "macOS asks once. Annotate finds the grant and restarts itself.", model: model) {
+            ZStack {
+                BrandTokens.ground
+                VStack(spacing: 16) {
+                    HStack(spacing: 12) {
+                        AppTile().frame(width: 30, height: 30)
+                        Text("Annotate").font(.system(size: 15, weight: .medium))
+                        Spacer()
+                        Capsule()
+                            .fill(found ? BrandTokens.coral : Color.white.opacity(0.16))
+                            .frame(width: 44, height: 26)
+                            .overlay(Circle().fill(.white).padding(3).frame(width: 26), alignment: found ? .trailing : .leading)
+                            .animation(BrandTokens.easeOut, value: found)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(width: 340, height: 56)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(BrandTokens.raised))
+                    HStack(spacing: 8) {
+                        Circle().fill(found ? BrandTokens.coral : BrandTokens.textTertiary).frame(width: 7, height: 7)
+                        Text(statusText).font(.system(size: 13)).foregroundStyle(BrandTokens.textSecondary)
+                    }
+                }
+            }
+        } buttons: {
+            Button("Later") { model.next() }.buttonStyle(QuietButtonStyle())
+            Button(asked ? "Open System Settings Again" : "Open System Settings") {
+                asked = true
+                model.allowScreenRecording()
+            }
+            .buttonStyle(CoralButtonStyle())
+            .keyboardShortcut(.defaultAction)
+            .disabled(found)
+        }
+    }
+
+    private var statusText: String {
+        if model.restarting || status == .needsRestart { return "Access found. Restarting…" }
+        if status == .granted { return "Access found." }
+        return asked ? "Waiting for access. Turn on Annotate in the list." : "Annotate records the screen only while you record."
+    }
+}
+
+/// The app icon, small: the coral caret on a dark tile.
+struct AppTile: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(BrandTokens.ground)
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(BrandTokens.hairline))
+            .overlay(AnnotateMark(lineWidth: 2.5).padding(7))
+    }
+}
+
+// MARK: 4. Microphone
+
+struct MicrophoneStep: View {
+    let model: OnboardingModel
+    @State private var level = MicLevelMonitor()
+
+    private var status: PermissionStatus { model.permissions.microphone }
+
+    var body: some View {
+        StepLayout(title: "Allow Microphone", text: "Your voice and the meeting record on separate tracks.", model: model) {
+            ZStack(alignment: .leading) {
+                BrandTokens.ground
+                VStack(alignment: .leading, spacing: 18) {
+                    trackRow("Me", color: BrandTokens.coral, live: status == .granted ? level.level : nil, seed: 1)
+                    trackRow("Others", color: Color.white.opacity(0.55), live: nil, seed: 7)
+                    Text("Two tracks. Two speakers in the transcript.")
+                        .font(.system(size: 13)).foregroundStyle(BrandTokens.textTertiary)
+                }
+                .padding(.horizontal, 26)
+            }
+        } buttons: {
+            Button("Later") { model.next() }.buttonStyle(QuietButtonStyle())
+            switch status {
+            case .granted:
+                Button("Next") { model.next() }.buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
+            case .denied:
+                Button("Open System Settings") { model.allowMicrophone() }
+                    .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
+            default:
+                Button("Allow microphone") { model.allowMicrophone() }
+                    .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
+            }
+        }
+        .onAppear { if status == .granted { level.start() } }
+        .onChange(of: status) { _, new in if new == .granted { level.start() } }
+        .onDisappear { level.stop() }
+    }
+
+    private func trackRow(_ name: String, color: Color, live: Double?, seed: Double) -> some View {
+        HStack(spacing: 16) {
+            Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(color).frame(width: 56, alignment: .leading)
+            Waveform(color: color, live: live, seed: seed).frame(height: 34)
+        }
+    }
+}
+
+/// Bars that move. With a live level they follow the microphone.
+struct Waveform: View {
+    var color: Color
+    var live: Double?
+    var seed: Double
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { context, size in
+                let count = 34
+                let step = size.width / CGFloat(count)
+                for i in 0..<count {
+                    let x = CGFloat(i) * step + step / 2
+                    let wave = 0.5 + 0.5 * sin(t * 3.1 + Double(i) * 0.55 + seed) * sin(t * 1.3 + Double(i) * 0.21 + seed * 2)
+                    let amplitude = live.map { min(1, $0 * 1.6) * (0.35 + 0.65 * wave) } ?? (0.12 + 0.55 * wave * wave)
+                    let h = max(3, size.height * amplitude)
+                    let rect = CGRect(x: x - 1.5, y: (size.height - h) / 2, width: 3, height: h)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(color))
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: 5. Drive
+
+struct DriveStep: View {
+    let model: OnboardingModel
+    private let sample = UTCStamp.now().fileName
+
+    var body: some View {
+        StepLayout(title: "Connect Google Drive", text: text, note: model.driveStatus, model: model) {
+            ZStack {
+                BrandTokens.ground
+                VStack(spacing: 14) {
+                    Image(systemName: "folder.badge.checkmark")
+                        .font(.system(size: 30, weight: .regular))
+                        .foregroundStyle(BrandTokens.text, BrandTokens.coral)
+                    Text("My Drive / Annotate /").font(BrandTokens.mono).foregroundStyle(BrandTokens.textSecondary)
+                    Text("\(sample)/").font(BrandTokens.mono).foregroundStyle(BrandTokens.coral)
+                }
+            }
+        } buttons: {
+            Button("Skip") { model.next() }.buttonStyle(QuietButtonStyle())
+            Button(model.connectingDrive ? "Connecting…" : primaryTitle) { model.connectDrive() }
+                .buttonStyle(CoralButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.connectingDrive || (!model.canSignIn && model.driveFolder == nil))
+        }
+    }
+
+    private var primaryTitle: String { model.canSignIn ? "Connect Drive" : "Use Drive Folder" }
+
+    private var text: String {
+        if model.canSignIn { return "Sessions upload after you stop. Annotate sees only files it makes." }
+        if model.driveFolder != nil { return "Sessions copy into your Google Drive folder after you stop." }
+        return "Install Google Drive for desktop to sync sessions, or skip. You can connect later in Settings."
+    }
+}
+
+// MARK: 6. Meet tip
+
+struct MeetTipStep: View {
+    let model: OnboardingModel
+
+    var body: some View {
+        StepLayout(title: "One tip for Meet",
+                   text: "Share your entire screen. Meet hides ink in a window or tab share. Your recording always has it.",
+                   model: model) {
+            ZStack {
+                BrandTokens.ground
+                HStack(spacing: 14) {
+                    tile("Entire screen", inset: 8, selected: true)
+                    tile("A window", inset: 24, selected: false)
+                    tile("A tab", inset: 30, selected: false)
+                }
+                .padding(.horizontal, 20)
+            }
+        } buttons: {
+            Button("Start annotating") { model.finish() }
+                .buttonStyle(CoralButtonStyle())
+                .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func tile(_ name: String, inset: CGFloat, selected: Bool) -> some View {
+        VStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(BrandTokens.raised)
+                .overlay(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.1)).padding(inset))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? BrandTokens.coral : BrandTokens.hairline, lineWidth: selected ? 2.5 : 1))
+                .frame(height: 96)
+            Text(name)
+                .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? BrandTokens.text : BrandTokens.textTertiary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}

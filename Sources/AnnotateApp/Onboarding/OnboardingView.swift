@@ -1,0 +1,112 @@
+import AnnotateCore
+import SwiftUI
+
+struct OnboardingView: View {
+    @Bindable var model: OnboardingModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            StepHeader(step: model.step)
+                .padding(.bottom, 20)
+            ZStack {
+                stepBody.id(model.step).transition(.opacity)
+            }
+            .animation(BrandTokens.stepChange(reduceMotion: reduceMotion), value: model.step)
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 52)
+        .padding(.bottom, 28)
+        .frame(width: 560, height: 520, alignment: .topLeading)
+        .background(BrandTokens.surface)
+        .foregroundStyle(BrandTokens.text)
+        .preferredColorScheme(.dark)
+        .tint(BrandTokens.coral)
+    }
+
+    @ViewBuilder private var stepBody: some View {
+        switch model.step {
+        case .draw: DrawStep(model: model)
+        case .hotkey: HotkeyStep(model: model)
+        case .screenRecording: ScreenRecordingStep(model: model)
+        case .microphone: MicrophoneStep(model: model)
+        case .drive: DriveStep(model: model)
+        case .meetTip: MeetTipStep(model: model)
+        }
+    }
+}
+
+/// Progress dots and "STEP 2 OF 6".
+struct StepHeader: View {
+    let step: OnboardingStep
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 6) {
+                ForEach(OnboardingStep.allCases, id: \.self) { s in
+                    Capsule()
+                        .fill(s == step ? BrandTokens.coral : Color.white.opacity(s.number < step.number ? 0.45 : 0.18))
+                        .frame(width: s == step ? 24 : 6, height: 6)
+                }
+            }
+            .animation(BrandTokens.easeOut, value: step)
+            Spacer()
+            Text("STEP \(step.number) OF 6")
+                .font(BrandTokens.label)
+                .tracking(12 * 0.14)
+                .foregroundStyle(BrandTokens.textSecondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(step.number) of 6")
+    }
+}
+
+/// The shared layout of a step: a picture, a title, a line of text, buttons.
+struct StepLayout<Picture: View, Buttons: View>: View {
+    let title: String
+    let text: String
+    var note: String? = nil
+    var showsBack = true
+    let model: OnboardingModel
+    @ViewBuilder var picture: Picture
+    @ViewBuilder var buttons: Buttons
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            picture
+                .frame(maxWidth: .infinity)
+                .frame(height: 208)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BrandTokens.hairline))
+            Text(title)
+                .font(BrandTokens.title)
+                .tracking(-22 * 0.015)
+                .padding(.top, 24)
+            Text(text)
+                .font(BrandTokens.body)
+                .lineSpacing(15 * 0.5 - 4)
+                .foregroundStyle(BrandTokens.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+            if let note {
+                Text(note)
+                    .font(.system(size: 13))
+                    .foregroundStyle(BrandTokens.coralHover)
+                    .padding(.top, 6)
+                    .transition(.opacity)
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 12) {
+                if showsBack && model.step != .draw {
+                    Button("Back") { model.back() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(BrandTokens.textTertiary)
+                        .keyboardShortcut(.leftArrow, modifiers: [.command])
+                }
+                Spacer()
+                buttons
+            }
+        }
+    }
+}
