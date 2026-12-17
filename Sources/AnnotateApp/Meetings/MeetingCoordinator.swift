@@ -2,6 +2,7 @@ import AnnotateCore
 import AnnotateDrive
 import AnnotateMeetings
 import AppKit
+import os
 
 /// Watches for meeting calls and carries out `MeetingAdvisor` actions:
 /// offer or start a recording, store the meeting in the session, look up
@@ -12,6 +13,10 @@ import AppKit
 @MainActor
 final class MeetingCoordinator {
     static private(set) var shared: MeetingCoordinator?
+    /// One line for each decision. Read with:
+    /// `log show --predicate 'subsystem == "com.annotate.app" AND category == "meetings"' --last 1h`
+    static let log = Logger(subsystem: "com.annotate.app", category: "meetings")
+    private var log: Logger { Self.log }
 
     /// Call once before launch. The app runs the handler with the wired model.
     static func install() {
@@ -47,7 +52,12 @@ final class MeetingCoordinator {
     }
 
     func start() {
-        guard settings.meetingRecording != .off, monitorTask == nil else { return }
+        guard settings.meetingRecording != .off else {
+            log.info("monitor off: meeting_recording is off")
+            return
+        }
+        guard monitorTask == nil else { return }
+        log.info("monitor on: policy \(self.settings.meetingRecording.rawValue, privacy: .public)")
         let stream = AnnotateMeetings.systemMonitor().events()
         monitorTask = Task { [weak self] in
             for await event in stream { self?.handle(event) }
@@ -62,6 +72,7 @@ final class MeetingCoordinator {
 
     func handle(_ event: MeetingEvent) {
         guard let model else { return }
+        log.info("event \(event.kind.rawValue, privacy: .public): \(event.meeting.providerName, privacy: .public) code \(event.meeting.code ?? "-", privacy: .public) app \(event.meeting.app ?? "-", privacy: .public)")
         let known = current.map { $0.isSameMeeting(as: event.meeting) } ?? false
         var merged = known ? current!.filling(from: event.meeting) : event.meeting
         if event.kind == .ended { merged.endedAt = event.meeting.endedAt }
@@ -71,53 +82,82 @@ final class MeetingCoordinator {
                                              policy: settings.meetingRecording,
                                              isRecording: model.session.isRecording,
                                              startedForThisMeeting: startedFor)
+        if actions.isEmpty {
+            log.info("no action for \(event.kind.rawValue, privacy: .public) (recording: \(model.session.isRecording, privacy: .public))")
+        }
         for action in actions { perform(action) }
     }
 
     private func perform(_ action: MeetingAction) {
         switch action {
         case .offerRecording(let m):
+            log.info("offer shown: record")
             prompt.show(message: Self.offerText(m), button: "Record") { [weak self] in
-                Task { await self?.record(m) }
+                Self.log.info("offer accepted: record")
+                Task { await self?.record(m, reason: "meeting_offer") }
             }
         case .startRecording(let m):
-            Task { await record(m) }
+            log.info("auto record")
+            Task { await record(m, reason: "meeting_auto") }
         case .attach(let m):
             if recordingFor.map({ $0.isSameMeeting(as: m) }) ?? false { recordingFor = recordingFor!.filling(from: m) }
             store(m)
         case .offerStop:
+            log.info("offer shown: stop")
             prompt.show(message: "The call ended. Stop recording?", button: "Stop") { [weak self] in
-                Task { await self?.stopRecording() }
+                Self.log.info("offer accepted: stop")
+                Task { await self?.stopRecording(reason: "meeting_offer") }
             }
         case .stopRecording:
-            Task { await stopRecording() }
+            log.info("auto stop")
+            Task { await stopRecording(reason: "meeting_auto") }
         case .lookUpCalendar(let m):
             lookUp(m)
         }
+    }
+
+    /// A short reason for the log: `missing scope` for a sign-in that lacks
+    /// the Calendar scope, else the error text.
+    static func describe(_ error: Error) -> String {
+        if let e = error as? DriveError, e.reason == "missing_scope" {
+            return "missing Calendar scope (Sessions > Calendar > Connect Google Calendar)"
+        }
+        if let e = error as? DriveError, e.kind == .auth { return "not signed in to Google" }
+        return String(describing: error)
     }
 
     static func offerText(_ m: MeetingInfo) -> String {
         "Record \u{201C}\(MeetingAdvisor.sessionTitle(for: m))\u{201D}?"
     }
 
-    private func record(_ meeting: MeetingInfo) async {
-        guard let model, !model.session.isRecording else { return }
+    private func record(_ meeting: MeetingInfo, reason: String) async {
+        guard let model, !model.session.isRecording else {
+            log.info("record skipped: a recording runs")
+            return
+        }
         prompt.dismiss()
         let facts = current.map { $0.isSameMeeting(as: meeting) ? $0 : meeting } ?? meeting
         onMeetingAudioApps?(AnnotateMeetings.meetingAudioApps(for: facts))
         await model.session.startRecording(title: MeetingAdvisor.sessionTitle(for: facts))
         recordingFor = facts
         store(facts)
+        log.info("recording started (\(reason, privacy: .public)): \(model.session.isRecording ? "running" : "failed", privacy: .public)")
     }
 
-    private func stopRecording() async {
+    private func stopRecording(reason: String) async {
         guard let model else { return }
         prompt.dismiss()
+        model.session.store?.stopReason = reason
+        log.info("recording stopped (\(reason, privacy: .public))")
         let sessionId = model.session.store?.manifest.id
         let meeting = model.session.store?.manifest.meeting ?? recordingFor
         await model.session.stopRecording()
         recordingFor = nil
-        if let sessionId, let meeting { await handOff(sessionId: sessionId, meeting: meeting) }
+        if let sessionId, let meeting {
+            await handOff(sessionId: sessionId, meeting: meeting)
+        } else {
+            log.info("handoff skipped: no session or no meeting")
+        }
     }
 
     private func store(_ meeting: MeetingInfo) {
@@ -143,12 +183,30 @@ final class MeetingCoordinator {
     }
 
     private func lookUp(_ meeting: MeetingInfo) {
-        guard settings.meetingCalendarLookup, let auth = googleAuth() else { return }
+        guard settings.meetingCalendarLookup else {
+            log.info("calendar lookup skipped: meeting_calendar_lookup is off")
+            return
+        }
+        guard let auth = googleAuth() else {
+            log.info("calendar lookup skipped: no Google client id")
+            return
+        }
         let enricher = GoogleCalendarEnricher(
             accessToken: { try await auth.validAccessToken(requiring: GoogleOAuth.calendarScope) },
             fetch: Self.fetch(auth))
         Task { [weak self] in
-            guard let enriched = try? await enricher.enrich(meeting, at: .now()) else { return }
+            let enriched: MeetingInfo
+            do {
+                enriched = try await enricher.enrich(meeting, at: .now())
+            } catch {
+                Self.log.info("calendar lookup skipped: \(Self.describe(error), privacy: .public)")
+                return
+            }
+            if enriched.calendarEventId == nil {
+                Self.log.info("calendar lookup: no event with this code")
+            } else {
+                Self.log.info("calendar lookup: event found, \(enriched.participants.count, privacy: .public) invitees")
+            }
             guard let self else { return }
             // Calendar facts win over window facts.
             if let current = self.current, current.isSameMeeting(as: enriched) {
@@ -165,10 +223,20 @@ final class MeetingCoordinator {
     /// link into the calendar event. Needs the Google sign-in of Drive sync.
     func handOff(sessionId: String, meeting: MeetingInfo) async {
         let settings = self.settings
-        guard settings.syncMode == .googleSignIn, let auth = googleAuth(), await auth.isSignedIn else { return }
+        guard settings.syncMode == .googleSignIn else {
+            log.info("handoff skipped: sync mode is \(settings.syncMode.rawValue, privacy: .public), not google_sign_in")
+            return
+        }
+        guard let auth = googleAuth(), await auth.isSignedIn else {
+            log.info("handoff skipped: not signed in to Google")
+            return
+        }
         let share = settings.meetingShareWith != .nobody && !meeting.participants.isEmpty
         let link = settings.meetingCalendarLink && meeting.calendarEventId != nil
-        guard share || link else { return }
+        guard share || link else {
+            log.info("handoff skipped: no invitees and no calendar event (share_with \(settings.meetingShareWith.rawValue, privacy: .public), calendar_link \(settings.meetingCalendarLink, privacy: .public))")
+            return
+        }
         do {
             let drive = DriveClient(auth: auth)
             let folder = try await drive.sessionFolder(sessionId: sessionId, root: .settingsFile())
@@ -176,9 +244,14 @@ final class MeetingCoordinator {
                 let owner = try? await auth.tokens()?.email
                 let emails = MeetingHandoff.shareTargets(for: meeting, policy: settings.meetingShareWith,
                                                          ownerEmail: owner)
-                if !emails.isEmpty {
+                if emails.isEmpty {
+                    log.info("share skipped: no invitee matches share_with \(settings.meetingShareWith.rawValue, privacy: .public)")
+                } else {
                     let refused = try await drive.share(folderId: folder.folderId, emails: emails)
-                    for (email, error) in refused { NSLog("Annotate: Drive did not share with \(email): \(error)") }
+                    log.info("shared with \(emails.count - refused.count, privacy: .public) of \(emails.count, privacy: .public) invitees")
+                    for (email, error) in refused {
+                        log.error("Drive did not share with \(email, privacy: .private): \(String(describing: error), privacy: .public)")
+                    }
                 }
             }
             if link, let url = URL(string: folder.link) {
@@ -186,9 +259,12 @@ final class MeetingCoordinator {
                     accessToken: { try await auth.validAccessToken(requiring: GoogleOAuth.calendarScope) },
                     fetch: Self.fetch(auth))
                 try await publisher.publish(meeting: meeting, folder: url)
+                log.info("calendar note written")
+            } else if settings.meetingCalendarLink {
+                log.info("calendar note skipped: no calendar event")
             }
         } catch {
-            NSLog("Annotate: meeting handoff failed: \(error)")
+            log.error("handoff failed: \(Self.describe(error), privacy: .public)")
         }
     }
 }

@@ -26,7 +26,7 @@ Repeat the call part in Safari.
 3. `watch` prints `started` within 5 s of joining.
 4. A switch to another tab and a mute print nothing.
 5. `ended` within 20 s of leaving.
-6. `detect` and `watch` read in less than 50 ms each (`time .build/debug/annotate meetings detect`).
+6. One read takes less than 300 ms (`time .build/debug/annotate meetings detect`, process start included). The app reads every 2 s.
 
 **Result.** Pending the real-Mac run.
 

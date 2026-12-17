@@ -28,10 +28,15 @@ public struct SessionEvent: Codable, Sendable, Equatable {
     public var screen: ScreenContext?
     /// Present on `meeting`.
     public var meeting: MeetingInfo?
+    /// Why a recording or a session stopped, on `recording_stopped` and
+    /// `session_ended`: for example `bar`, `menu`, `quit`, `meeting_offer`,
+    /// `meeting_auto`. Absent when the caller gave none.
+    public var reason: String?
 
     public init(type: Kind, at: UTCStamp, session: SessionManifest? = nil,
                 recording: Recording? = nil, moment: Moment? = nil, screen: ScreenContext? = nil,
-                meeting: MeetingInfo? = nil) {
+                meeting: MeetingInfo? = nil, reason: String? = nil) {
+        self.reason = reason
         self.screen = screen
         self.meeting = meeting
         self.type = type
@@ -115,12 +120,18 @@ public final class SessionStore {
         return folder.appendingPathComponent(recording.file)
     }
 
-    public func recordingStopped(atMonotonicMs ms: Int64) throws {
+    /// The reason that the next `recordingStopped` and `finish` write, when
+    /// they get none. Set it just before the stop, for example from the code
+    /// that handles a Stop button.
+    public var stopReason: String?
+
+    public func recordingStopped(atMonotonicMs ms: Int64, reason: String? = nil) throws {
         guard let index = activeRecording else { throw SessionError.noRecording }
         let ended = anchor.utc(atMonotonicMs: ms)
         manifest.recordings[index].endedAt = ended
         activeRecording = nil
-        try append(SessionEvent(type: .recordingStopped, at: ended, recording: manifest.recordings[index]))
+        try append(SessionEvent(type: .recordingStopped, at: ended, recording: manifest.recordings[index],
+                                reason: reason ?? stopReason))
         try writeManifest()
     }
 
@@ -191,11 +202,12 @@ public final class SessionStore {
 
     /// Ends the session and writes `session.json` and `SESSION.md`.
     @discardableResult
-    public func finish(atMonotonicMs ms: Int64) throws -> SessionManifest {
-        if activeRecording != nil { try recordingStopped(atMonotonicMs: ms) }
+    public func finish(atMonotonicMs ms: Int64, reason: String? = nil) throws -> SessionManifest {
+        let why = reason ?? stopReason
+        if activeRecording != nil { try recordingStopped(atMonotonicMs: ms, reason: why) }
         let ended = anchor.utc(atMonotonicMs: ms)
         manifest.endedAt = ended
-        try append(SessionEvent(type: .sessionEnded, at: ended))
+        try append(SessionEvent(type: .sessionEnded, at: ended, reason: why))
         try? fm.removeItem(at: pendingDir)
         try Self.write(manifest, transcript: [], to: folder)
         return manifest

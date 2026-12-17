@@ -88,7 +88,7 @@ See [meetings.md](meetings.md).
 ## Events
 
 `events.jsonl` has one JSON object on each line: `type`, `at`, and one of `session`, `recording` or `moment`.
-The types are `session_started`, `recording_started`, `recording_stopped`, `moment`, `meeting` and `session_ended`. A `meeting` line holds the whole `meeting` object; the last one wins.
+The types are `session_started`, `recording_started`, `recording_stopped`, `moment`, `meeting` and `session_ended`. A `meeting` line holds the whole `meeting` object; the last one wins. `recording_stopped` and `session_ended` can have `reason`: who stopped it, for example `bar`, `menu`, `quit`, `meeting_offer` or `meeting_auto`.
 Each line reaches the disk when it happens. After a crash, `annotate sessions rebuild FOLDER` restores `session.json` and `SESSION.md` from this log.
 
 ## Agent work
