@@ -59,6 +59,18 @@ final class DemoCenter {
         self.activity = activity
     }
 
+    /// Draws the four screens off the main thread where the demo is offered, so they are ready
+    /// before the click. Once for each launch.
+    nonisolated static func prepare() {
+        guard !DemoScreenCache.shared.isWarm else { return }
+        Task.detached(priority: .utility) { DemoScreenCache.shared.warm() }
+    }
+
+    /// Draws the four screens now, for a test or a warm-up that waits for them.
+    nonisolated static func warmScreens() async {
+        await Task.detached(priority: .userInitiated) { DemoScreenCache.shared.warm() }.value
+    }
+
     /// Adds the demo when it is not there, and opens it. Every entry point calls this.
     func open(in state: SessionsState) { state.startDemo() }
 
@@ -92,7 +104,7 @@ final class DemoCenter {
             let made = await Task.detached(priority: .userInitiated) { () -> Result<(URL, Bool), Error> in
                 if let found = DemoSession.find(root: root) { return .success((found, false)) }
                 return Result {
-                    let folder = try DemoSession.add(root: root)
+                    let folder = try DemoSession.add(root: root, screens: { DemoScreenCache.shared.png($0) })
                     // No empty file where the video goes: the review shows the screenshots until it is there.
                     if let video = DemoSession.recordingURL(folder: folder),
                        ((try? FileManager.default.attributesOfItem(atPath: video.path))?[.size] as? Int ?? 0) == 0 {
@@ -293,6 +305,28 @@ final class DemoCenter {
             await refreshLibrary()
         }
     }
+}
+
+/// The PNGs of the four demo screens, drawn once for each launch.
+final class DemoScreenCache: @unchecked Sendable {
+    static let shared = DemoScreenCache()
+    private let lock = NSLock()
+    private var pngs: [Int: Data] = [:]
+
+    func png(_ scene: Int) -> Data? {
+        lock.lock()
+        if let hit = pngs[scene] { lock.unlock(); return hit }
+        lock.unlock()
+        guard let data = DemoScreens.png(scene: scene) else { return nil }
+        lock.lock()
+        pngs[scene] = data
+        lock.unlock()
+        return data
+    }
+
+    func warm() { for scene in 1...4 { _ = png(scene) } }
+
+    var isWarm: Bool { lock.lock(); defer { lock.unlock() }; return pngs.count == 4 }
 }
 
 /// The short video of the demo: the four screens, with the ink from the moment the pen comes

@@ -161,6 +161,7 @@ struct DemoCallout: View {
                 Button(entry.action.title) { state.startDemo() }.buttonStyle(CoralButton())
             }
         }
+        .onAppear { DemoCenter.prepare() }
     }
 }
 

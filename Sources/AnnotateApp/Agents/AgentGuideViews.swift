@@ -371,6 +371,7 @@ struct WelcomeCards: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 32).padding(.bottom, 60)
+        .onAppear { DemoCenter.prepare() }
     }
 
     private func card(symbol: String, title: String, detail: String, button: String, coral: Bool,
