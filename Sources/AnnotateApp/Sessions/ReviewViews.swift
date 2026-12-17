@@ -656,11 +656,12 @@ struct ReviewPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SegmentedSwitch(options: ReviewTab.allCases.map { ($0, $0.rawValue, nil, count($0)) }, selection: $model.tab)
+            SegmentedSwitch(options: model.tabs.map { ($0, $0.rawValue, nil, count($0)) }, selection: $model.tab)
                 .padding(.vertical, 12)
             Rectangle().fill(Palette.hairline).frame(height: 1)
             Group {
                 switch model.tab {
+                case .work: WorkPanel(model: model.work, review: model, state: state)
                 case .summary: SummaryPanel(model: model, state: state)
                 case .transcript: TranscriptPanel(model: model, searchFocused: transcriptSearchFocused)
                 case .moments: MomentGrid(model: model)

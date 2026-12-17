@@ -2,15 +2,17 @@ import XCTest
 @testable import AnnotateCore
 
 final class OnboardingFlowTests: XCTestCase {
-    func testNineStepsWithDrawingFirst() {
-        XCTAssertEqual(OnboardingStep.count, 9)
+    func testTwelveStepsWithDrawingFirst() {
+        XCTAssertEqual(OnboardingStep.count, 12)
         XCTAssertEqual(OnboardingStep.allCases.first, .draw)
         XCTAssertEqual(OnboardingStep.systemAudio.number, 5)
         XCTAssertEqual(OnboardingStep.systemAudio.rawValue, "system_audio")
         XCTAssertEqual(OnboardingStep.speech.number, 6)
         XCTAssertTrue(OnboardingStep.speech.isOptional)
         XCTAssertEqual(OnboardingStep.context.number, 7)
-        XCTAssertEqual(OnboardingStep.meetTip.number, 9)
+        // The demo of the agents is the last one, so that its button can open it.
+        XCTAssertEqual(OnboardingStep.allCases.suffix(5), [.drive, .searchable, .notices, .meetTip, .agent])
+        XCTAssertEqual(OnboardingStep.allCases.filter { !$0.isOptional }, [.draw, .hotkey, .meetTip])
         XCTAssertTrue(OnboardingStep.context.isOptional)
         XCTAssertTrue(OnboardingStep.systemAudio.isOptional)
     }
@@ -83,8 +85,16 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertEqual(flow.step, .systemAudio)
     }
 
+    func testBannersAreNotAskedForTwice() {
+        var flow = OnboardingFlow(start: .searchable, facts: .init(noticesAnswered: true))
+        flow.advance()
+        XCTAssertEqual(flow.step, .meetTip)
+        flow.back()
+        XCTAssertEqual(flow.step, .searchable)
+    }
+
     func testTheLastStepFinishes() {
-        var flow = OnboardingFlow(start: .meetTip)
+        var flow = OnboardingFlow(start: .agent)
         XCTAssertFalse(flow.advance())
         XCTAssertTrue(flow.finished)
         var settings = AnnotateSettings()

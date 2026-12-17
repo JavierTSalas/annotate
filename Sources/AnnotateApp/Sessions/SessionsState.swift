@@ -9,10 +9,10 @@ import SwiftUI
 final class SessionsState {
     enum Focus: Hashable { case search, transcript }
     enum Page: Hashable {
-        case library, calendar, storage
+        case library, calendar, dictionary, storage
         case settings(SettingsWindow.Pane)
 
-        static let all: [Page] = [.library, .calendar, .storage] + SettingsWindow.Pane.allCases.map(Page.settings)
+        static let all: [Page] = [.library, .calendar, .dictionary, .storage] + SettingsWindow.Pane.allCases.map(Page.settings)
     }
     enum Sheet: Identifiable { case agents; var id: Int { hashValue } }
 
@@ -23,6 +23,8 @@ final class SessionsState {
     let settings: SettingsStore
     let search: GlobalSearch
     let agents: AgentConnection
+    let dictionary: DictionaryModel
+    let demo: DemoCenter
     var page: Page = .library { didSet { pages.show(page, besideRail: !showSidebar) } }
     let pages = PageStack()
     /// False folds the sidebar to a rail of icons.
@@ -61,6 +63,8 @@ final class SessionsState {
                                settings: settings, root: library.library.root)
         search = GlobalSearch(library: library)
         agents = AgentConnection()
+        dictionary = DictionaryModel()
+        demo = DemoCenter(library: library)
         library.hideShorterThanMs = Int64(settings.settings.hideShorterThanSeconds) * 1000
         storage.onChange = { [weak self] in self?.filesMoved() }
         library.onRefresh = { [weak self] in self?.refreshed() }
@@ -235,7 +239,9 @@ final class SessionsState {
         switch action {
         case .record: RecordingStatus.shared.toggle?()
         case .calendar: show(.calendar)
+        case .dictionary: show(.dictionary)
         case .storage: show(.storage)
+        case .agentDemo: demo.open(in: self)
         case .meetings: show(scope: .all); library.meetingsOnly = true
         case .light: settings.update { $0.appearance = .light }
         case .dark: settings.update { $0.appearance = .dark }

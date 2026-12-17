@@ -16,8 +16,11 @@ struct SettingsPaneView: View {
             switch pane {
             case .general: GeneralPane(store: store, state: state)
             case .recording: RecordingPane(store: store)
+            case .notices: NoticesPane(store: store)
             case .meetings: MeetingsPane(store: store)
             case .sync: SessionsPane(store: store, state: state)
+            case .ai: AIPane(store: store, state: state)
+            case .agents: AgentsPane(store: store, state: state)
             case .permissions: PermissionsPane()
             }
         }

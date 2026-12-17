@@ -154,7 +154,8 @@ final class PermissionCenter {
                                driveConnected: settings.syncMode != .off,
                                browsersReady: !settings.recordScreenContext || BrowserAutomation.shared.primaryGranted,
                                systemAudioReady: !settings.recordSystemAudio || systemAudio == .heard,
-                               speechReady: SpeechModelCenter.shared.isReady || !SpeechModelCenter.shared.canRun(locale: settings.transcriptLocale))
+                               speechReady: SpeechModelCenter.shared.isReady || !SpeechModelCenter.shared.canRun(locale: settings.transcriptLocale),
+                               noticesAnswered: NoticeCenter.shared.isAnswered)
     }
 
     func refresh() {

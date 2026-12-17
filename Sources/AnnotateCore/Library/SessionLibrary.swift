@@ -147,12 +147,14 @@ public struct LibraryEntry: Codable, Sendable, Equatable, Identifiable {
     public var recordingElsewhere: Bool?
     /// The person marked it: no AI service gets its text. See `SessionPrivacy`.
     public var keptFromAI: Bool?
+    /// The agent demo. It never syncs, takes no name from a model, and counts in no storage.
+    public var isDemo: Bool?
     /// A quick test or a mistake, not something to keep: empty, or shorter than
     /// `minMs` with no meeting, no name that a person gave, and no action item.
     public func isShort(_ minMs: Int64) -> Bool {
         guard minMs > 0 else { return false }
         if isEmpty { return true }
-        if isMeeting || givenTitle != nil || actionItems > 0 { return false }
+        if isMeeting || isDemo == true || givenTitle != nil || actionItems > 0 { return false }
         return (durationMs ?? 0) < minMs
     }
     public var speakers: SpeakerNames { SpeakerNames(people: people) }
@@ -629,6 +631,7 @@ public final class SessionLibrary: @unchecked Sendable {
             needsInsights: InsightsMaker.hasContent(manifest: manifest, transcript: transcript) && insights?.source != source)
         entry.spoken = SessionTitle.spoken(transcript)
         if SessionPrivacy.isMarked(folder: folder) { entry.keptFromAI = true }
+        if manifest.demo == true { entry.isDemo = true }
         let away = OffloadManifest.load(folder: folder).files
         if !hasRecording, manifest.recordings.contains(where: { away[$0.file] != nil }) { entry.recordingElsewhere = true }
         entry.context = SessionTitle.context(screens: seenOn, moments: manifest.moments, end: manifest.endedAt ?? lastSign)

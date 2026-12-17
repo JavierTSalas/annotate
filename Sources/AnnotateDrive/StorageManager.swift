@@ -120,7 +120,9 @@ public actor StorageManager {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey],
                                                         options: [.skipsHiddenFiles]) else { return [] }
-        return entries.filter { fm.fileExists(atPath: $0.appendingPathComponent(SessionStore.manifestName).path) }
+        return entries.filter {
+            fm.fileExists(atPath: $0.appendingPathComponent(SessionStore.manifestName).path) && !DemoSession.isDemo(folder: $0)
+        }
     }
 
     func job(for sessionId: String, in queue: SyncQueue) -> SyncJob? {

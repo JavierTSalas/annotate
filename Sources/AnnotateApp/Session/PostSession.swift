@@ -18,9 +18,15 @@ final class PostSession {
         AppHooks.launchHandlers.append { model in
             let post = PostSession()
             shared = post
-            model.session.onSessionEnded = { [weak post] folder in post?.sessionEnded(folder) }
+            model.session.onSessionEnded = { [weak post] folder in
+                NoticeCenter.shared.recordingEnded(folder)
+                post?.sessionEnded(folder)
+            }
+            model.session.beforeCapture = { await CuePlayer.shared.playStart() }
+            model.session.afterCapture = { CuePlayer.shared.playStop() }
             // The speech model takes seconds to load. Load it while the recording runs.
-            model.session.onRecordingStarted = {
+            model.session.onRecordingStarted = { [weak session = model.session] in
+                NoticeCenter.shared.recordingStarted(session?.folder)
                 let settings = SettingsStore.shared.settings
                 guard settings.transcribeAfterRecording else { return }
                 Task.detached(priority: .utility) { await SpeechEngines.prewarm(settings.speechEngine, locale: settings.transcriptLocale) }
@@ -61,6 +67,7 @@ final class PostSession {
             await previous?.value
             let outcome = await PostSession.run(folder: folder, settings: settings, sync: sync)
             self?.lastOutcome = outcome
+            NoticeCenter.shared.workDone(outcome)
             self?.pending.removeAll { $0 == folder }
             if outcome.needsKeychain, let drive = self?.driveSync(for: settings) {
                 await KeychainAccessPrompt.ask(sync: drive)
