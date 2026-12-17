@@ -96,6 +96,18 @@ scripts/release/package.sh
 
 ### Turn on signing in CI
 
+Fast path, on your Mac (one command; the browser step is one upload):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/JavierTSalas/annotate/claude/project-thread-6q9s1f/scripts/release/setup-signing.sh | bash -s -- TEAM_ID ISSUER_ID
+```
+
+It makes the key and CSR, opens the Developer ID page, waits for the `.cer`,
+imports the identity, stores every secret below with `gh`, and starts a build.
+Put the App Store Connect key (`AuthKey_*.p8`) in `~/Downloads` first to turn on notarization.
+
+Manual path:
+
 Add these repository secrets (Settings → Secrets and variables → Actions).
 CI signs with Developer ID when the first two exist, and notarizes when the notary key exists too.
 
