@@ -229,7 +229,7 @@ private struct RecordingPane: View {
         } header: { Text("Transcript") } footer: {
             Text(speechNote)
         }
-        .onAppear { speech.refresh() }
+        .whileShown { speech.refresh() }
     }
 
     private var gapChoices: [(String, Int64)] {
@@ -552,7 +552,7 @@ private struct GoogleAccountRow: View {
                 Text(Self.noClient).font(.system(size: 12)).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
             }
         }
-        .task { await reload() }
+        .whileShown { await reload() }
     }
 
     static let noClient: String = "This build has no Google client id. Use the Google Drive for desktop folder, "
@@ -646,7 +646,7 @@ private struct PermissionsPane: View {
                 Text("Automation lets a moment save the address of the page in each browser.")
             }
         }
-        .task {
+        .whileShown {
             // The page shows first. Asking macOS for the state takes longer than a frame.
             try? await Task.sleep(for: .milliseconds(60))
             guard !Task.isCancelled else { return }
@@ -681,7 +681,7 @@ struct SystemAudioRow: View {
             actionButton
         }
         
-        .onDisappear { center.stopSystemAudioCheck() }
+        .onPageHide { center.stopSystemAudioCheck() }
     }
 
     private var detail: String {

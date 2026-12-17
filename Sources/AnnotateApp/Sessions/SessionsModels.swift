@@ -41,6 +41,8 @@ final class LibraryModel {
     private(set) var loaded = false
     /// The row that the arrow keys are on.
     var selection: String?
+    /// Counts the lists that the person opened: each one has a scroll place of its own.
+    private(set) var listNumber = 0
     /// A hit inside a recording asks the review to start at this position.
     @ObservationIgnored private var pendingSeek: (id: String, ms: Int64)?
     /// A filter of the list, for example after "Show all" in the search panel.
@@ -63,7 +65,7 @@ final class LibraryModel {
         didSet {
             guard organizer != oldValue else { return }
             rebuildVisible()
-            keepSelectionVisible()
+            startAtTop()
         }
     }
     /// Meetings only: recorded calls and the invites of the calendar.
@@ -72,7 +74,7 @@ final class LibraryModel {
             guard meetingsOnly != oldValue else { return }
             defaults.set(meetingsOnly, forKey: Self.meetingsKey)
             rebuildVisible()
-            keepSelectionVisible()
+            startAtTop()
         }
     }
     /// Sessions shorter than this are folded away. 0 shows every one.
@@ -245,7 +247,13 @@ final class LibraryModel {
         return visible[i + delta].entry
     }
 
-    /// After a scope change, keep the selection when it is still listed, else take the first row.
+    /// Another group, order or kind of session is another list. It opens at its first row.
+    private func startAtTop() {
+        listNumber += 1
+        selection = rowIds.first
+    }
+
+    /// Keeps the selection when it is still listed, else takes the first row.
     private func keepSelectionVisible() {
         let rows = rowIds
         if let selection, rows.contains(selection) { return }

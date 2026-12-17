@@ -186,7 +186,7 @@ struct HotkeyField: View {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .onDisappear { recorder.stop() }
+        .onPageHide { recorder.stop() }
     }
 
     private var recordingText: String {

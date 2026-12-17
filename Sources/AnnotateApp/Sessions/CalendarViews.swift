@@ -7,7 +7,6 @@ import SwiftUI
 struct CalendarWeekView: View {
     let model: CalendarModel
     /// Room for the window buttons, when the sidebar is folded.
-    var leading: CGFloat = 0
     let onOpenSession: (String) -> Void
 
     private let hourHeight: CGFloat = 52
@@ -24,9 +23,10 @@ struct CalendarWeekView: View {
                 }
                 .onAppear { proxy.scrollTo(firstHour, anchor: .top) }
             }
+            .fills()
         }
         .background(Palette.ground, ignoresSafeAreaEdges: [])
-        .task { await model.load() }
+        .whileShown { await model.load() }
     }
 
     private var firstHour: Int {
@@ -36,7 +36,7 @@ struct CalendarWeekView: View {
 
     private var header: some View {
         HeaderRow {
-            Color.clear.frame(width: leading, height: 1)
+            WindowButtonsSpace()
             Text(model.weekLabel).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
             Spacer()
             statusView

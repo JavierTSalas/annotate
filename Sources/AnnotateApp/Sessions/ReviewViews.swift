@@ -163,7 +163,7 @@ struct ReviewStage: View {
                 EditableTitle(entry: model.entry) { state.rename(model.entry, to: $0) }
                 SessionFacts(entry: model.entry, durationMs: review.durationMs)
             }
-            picture.frame(maxWidth: .infinity, maxHeight: .infinity)
+            picture.fills()
             if hasTimeline {
                 VStack(spacing: 10) {
                     if model.player != nil { PlaybackBar(model: model, state: state) }
@@ -651,7 +651,7 @@ struct ReviewPanel: View {
                 case .moments: MomentGrid(model: model)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .fills(alignment: .top)
         }
         .background(Palette.sidebar, ignoresSafeAreaEdges: [])
     }

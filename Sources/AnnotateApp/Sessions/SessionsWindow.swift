@@ -38,32 +38,35 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         Task {
             await window.library.restore()
             await window.library.refresh()
-            await warmUp(window.state)
+            await warmUp(window.state) { window.window?.contentView?.layoutSubtreeIfNeeded() }
         }
     }
 
     /// True while the pen is on or a recording runs. Then nothing else takes the main thread.
     static var isBusy: () -> Bool = { RecordingStatus.shared.since != nil }
 
-    /// Builds each page once, off screen: SwiftUI needs two to three times longer for
-    /// the first one of a kind. One page at a time, with a pause between them.
-    static func warmUp(_ state: SessionsState, pause: Duration = .milliseconds(120)) async {
-        func build<V: View>(_ view: V) async {
-            while isBusy() { try? await Task.sleep(for: .seconds(2)) }
-            let host = makeContent(view.tint(Palette.coral).foregroundStyle(Palette.text))
-            host.frame = NSRect(x: 0, y: 0, width: 1080, height: 820)
-            host.layoutSubtreeIfNeeded()
+    /// Builds each page once, hidden, so that the first visit is as fast as the next ones.
+    /// One page at a time, with a pause between them. `layout` draws the window that has the pages.
+    static func warmUp(_ state: SessionsState, pause: Duration = .milliseconds(120), layout: () -> Void = {}) async {
+        func wait() async {
             try? await Task.sleep(for: pause)
+            while isBusy() { try? await Task.sleep(for: .seconds(2)) }
         }
-        for pane in SettingsWindow.Pane.allCases { await build(SettingsPage(pane: pane, state: state)) }
-        await build(StorageView(model: state.storage) { _ in })
-        await build(CalendarWeekView(model: state.calendar) { _ in })
+        for page in SessionsState.Page.all where !state.pages.pages.contains(page) {
+            await wait()
+            state.pages.keep(page)
+            layout()
+        }
+        // An open session is not a page. Its views are built once here, then dropped.
         guard let entry = state.library.visible.first(where: { $0.entry.hasRecording && $0.entry.hasTranscript })?.entry ?? state.library.visible.first?.entry
         else { return }
         let folder = entry.folder
         guard let review = await Task.detached(priority: .utility, operation: { try? SessionReview(folder: folder) }).value else { return }
+        await wait()
         let model = ReviewModel(review: review, entry: entry)
-        await build(ReviewStageWarmUp(model: model, state: state))
+        let host = makeContent(ReviewStageWarmUp(model: model, state: state).tint(Palette.coral).foregroundStyle(Palette.text))
+        host.frame = NSRect(x: 0, y: 0, width: 1080, height: 820)
+        host.layoutSubtreeIfNeeded()
         model.close()
     }
 
@@ -287,7 +290,7 @@ struct SessionsRootView: View {
                     SidebarRail(state: state).frame(width: SessionsMetrics.railWidth)
                 }
                 VDivider()
-                page.frame(maxWidth: .infinity, maxHeight: .infinity)
+                KeptPages(state: state).fills()
             }
             .opacity(state.isSessionOpen ? 0 : 1)
             .allowsHitTesting(!state.isSessionOpen)
@@ -320,17 +323,6 @@ struct SessionsRootView: View {
         .onChange(of: transcriptFocused) { _, on in if on { state.focus = .transcript } else if state.focus == .transcript { state.focus = nil } }
     }
 
-    /// Room for the window buttons, which hang over the rail.
-    private var leading: CGFloat { state.showSidebar ? 0 : SessionsMetrics.windowButtons - SessionsMetrics.railWidth - 16 }
-
-    @ViewBuilder private var page: some View {
-        switch state.page {
-        case .library: LibraryPage(state: state, leading: leading)
-        case .calendar: CalendarWeekView(model: state.calendar, leading: leading) { state.openFromCalendar($0) }
-        case .storage: StorageView(model: state.storage, leading: leading) { state.openFromCalendar($0) }
-        case .settings(let pane): SettingsPage(pane: pane, state: state, leading: leading)
-        }
-    }
 }
 
 /// A short message at the bottom, with Undo when the step can go back.

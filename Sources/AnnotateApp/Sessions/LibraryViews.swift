@@ -6,14 +6,13 @@ import SwiftUI
 /// name, and who was there. One switch shows the meetings only, with the invites.
 struct LibraryPage: View {
     @Bindable var state: SessionsState
-    var leading: CGFloat = 0
 
     private var model: LibraryModel { state.library }
 
     var body: some View {
         VStack(spacing: 0) {
             HeaderRow(line: false) {
-                Color.clear.frame(width: leading, height: 1)
+                WindowButtonsSpace()
                 SegmentedSwitch(options: [(false, "Everything", nil, nil), (true, "Meetings", "video", model.meetingCount)],
                                 selection: Binding(get: { model.meetingsOnly }, set: { model.meetingsOnly = $0 }))
                     .guideTarget(.meetings, state)
@@ -68,8 +67,12 @@ struct LibraryPage: View {
                 .frame(maxWidth: 980)
                 .frame(maxWidth: .infinity)
             }
+            // A new list is a new scroll view, at its top. Kept in place, a list that was scrolled
+            // far down lays out every row on the way.
+            .id(model.listNumber)
             .onChange(of: model.selection) { _, id in if let id { proxy.scrollTo(id) } }
         }
+        .fills()
         .accessibilityLabel("Sessions")
     }
 

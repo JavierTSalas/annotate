@@ -613,6 +613,61 @@ final class SessionsWindowTests: XCTestCase {
         return ms
     }
 
+    func testPagesStayBuiltAndOnlyTheOneThatShowsWorks() async throws {
+        let state = await libraryState()
+        let host = Self.host(SessionsRootView(state: state))
+        XCTAssertEqual(state.pages.pages, [.library])
+        await SessionsWindow.warmUp(state, pause: .zero) { host.layoutSubtreeIfNeeded() }
+        XCTAssertEqual(Set(state.pages.pages), Set(SessionsState.Page.all))
+        XCTAssertEqual(state.page, .library, "building a page does not show it")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(state.storage.report, "a hidden page reads nothing")
+        let shown = { SessionsState.Page.all.filter { state.pages.place(of: $0)?.isShown == true } }
+        XCTAssertEqual(shown(), [.library])
+
+        state.show(.storage)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(shown(), [.storage])
+        XCTAssertNotNil(state.storage.report, "the page that shows does its work")
+        XCTAssertEqual(state.pages.pages.count, SessionsState.Page.all.count, "no page is built twice")
+
+        // The room for the window buttons follows the sidebar on the page that shows.
+        state.showSidebar = false
+        XCTAssertEqual(state.pages.place(of: .storage)?.isBesideRail, true)
+        XCTAssertEqual(state.pages.place(of: .library)?.isBesideRail, false)
+        state.show(.library)
+        XCTAssertEqual(state.pages.place(of: .library)?.isBesideRail, true)
+    }
+
+    func testAPageThatWasHiddenDrawsInTheNewLook() async throws {
+        let state = await libraryState()
+        let host = Self.host(SessionsRootView(state: state))
+        let window = try XCTUnwrap(host.window)
+        state.show(.storage); host.layoutSubtreeIfNeeded(); host.display()
+        window.appearance = NSAppearance(named: .aqua)
+        host.layoutSubtreeIfNeeded(); host.display()
+        state.show(.library); host.layoutSubtreeIfNeeded(); host.display()
+        try await Task.sleep(for: .milliseconds(200))
+        let after = try Self.png(host)
+        let fresh = try Self.png(Self.host(SessionsRootView(state: state), appearance: .aqua))
+        XCTAssertLessThan(try Self.difference(after, fresh), 0.01, "the library kept the dark look")
+        try keep(after, "library-after-a-change-of-look.png")
+    }
+
+    func testAnotherListOpensAtItsTop() async throws {
+        let (state, _, _) = try await bigLibrary()
+        let library = state.library
+        library.selection = library.visible[40].entry.id
+        let before = library.listNumber
+        library.organizer.scope = .person("Dana Ruiz")
+        XCTAssertEqual(library.selection, library.rowIds.first)
+        XCTAssertEqual(library.listNumber, before + 1)
+        library.move(by: 1)
+        XCTAssertEqual(library.selection, library.rowIds[1])
+        XCTAssertEqual(library.listNumber, before + 1, "the arrow keys stay in the list")
+    }
+
     func testInteractionsOnALargeLibraryStayUnderBudget() async throws {
         let (state, host, window) = try await bigLibrary()
         let library = state.library
@@ -724,6 +779,21 @@ final class SessionsWindowTests: XCTestCase {
             XCTAssertLessThan(holes, 0.02, "\(name)-\(look): \(Int(holes * 100)) % of the window drew nothing")
             try keep(png, "\(name)-\(look).png")
         }
+    }
+
+    /// The part of two pictures of the same size that is not the same.
+    static func difference(_ a: Data, _ b: Data) throws -> Double {
+        let x = try XCTUnwrap(NSBitmapImageRep(data: a)), y = try XCTUnwrap(NSBitmapImageRep(data: b))
+        guard x.pixelsWide == y.pixelsWide, x.pixelsHigh == y.pixelsHigh else { return 1 }
+        var other = 0, total = 0
+        for i in stride(from: 4, to: x.pixelsWide, by: 16) {
+            for j in stride(from: 4, to: x.pixelsHigh, by: 16) {
+                total += 1
+                guard let p = x.colorAt(x: i, y: j), let q = y.colorAt(x: i, y: j) else { continue }
+                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent) + abs(p.blueComponent - q.blueComponent) > 0.1 { other += 1 }
+            }
+        }
+        return Double(other) / Double(max(total, 1))
     }
 
     /// The part of a picture with no pixel: a view that did not draw.

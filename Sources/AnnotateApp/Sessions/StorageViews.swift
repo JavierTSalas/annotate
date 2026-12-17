@@ -6,8 +6,6 @@ import SwiftUI
 /// Space on this Mac, what is in Drive only, and the actions to free or fetch.
 struct StorageView: View {
     let model: StorageModel
-    /// Room for the window buttons, when the sidebar is folded.
-    var leading: CGFloat = 0
     let onOpenSession: (String) -> Void
     @State private var filter: Filter = .all
 
@@ -16,7 +14,7 @@ struct StorageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderRow(line: false) {
-                Color.clear.frame(width: leading, height: 1)
+                WindowButtonsSpace()
                 Spacer()
                 if model.status == .loading { ProgressView().controlSize(.small) }
             }
@@ -39,7 +37,7 @@ struct StorageView: View {
             list
         }
         .background(Palette.ground, ignoresSafeAreaEdges: [])
-        .task { await model.load() }
+        .whileShown { await model.load() }
     }
 
     // MARK: Summary
@@ -132,6 +130,7 @@ struct StorageView: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
+        .fills()
     }
 }
 

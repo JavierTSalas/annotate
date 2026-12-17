@@ -55,11 +55,10 @@ enum SettingsWindow {
 struct SettingsPage: View {
     let pane: SettingsWindow.Pane
     let state: SessionsState
-    var leading: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            HeaderRow(line: false) { Color.clear.frame(width: leading, height: 1); Spacer() }
+            HeaderRow(line: false) { WindowButtonsSpace(); Spacer() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     PageTitle(pane.title, detail: pane.detail)
@@ -70,6 +69,7 @@ struct SettingsPage: View {
                 .frame(maxWidth: .infinity)
             }
             .id(pane)
+            .fills()
         }
         .background(Palette.ground, ignoresSafeAreaEdges: [])
     }

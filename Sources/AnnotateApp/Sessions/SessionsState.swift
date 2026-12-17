@@ -11,6 +11,8 @@ final class SessionsState {
     enum Page: Hashable {
         case library, calendar, storage
         case settings(SettingsWindow.Pane)
+
+        static let all: [Page] = [.library, .calendar, .storage] + SettingsWindow.Pane.allCases.map(Page.settings)
     }
     enum Sheet: Identifiable { case agents; var id: Int { hashValue } }
 
@@ -21,9 +23,10 @@ final class SessionsState {
     let settings: SettingsStore
     let search: GlobalSearch
     let agents: AgentConnection
-    var page: Page = .library
+    var page: Page = .library { didSet { pages.show(page, besideRail: !showSidebar) } }
+    let pages = PageStack()
     /// False folds the sidebar to a rail of icons.
-    var showSidebar = true
+    var showSidebar = true { didSet { pages.show(page, besideRail: !showSidebar) } }
     var showTranscript = true
     /// The open session. It fills the window.
     private(set) var review: ReviewModel?
