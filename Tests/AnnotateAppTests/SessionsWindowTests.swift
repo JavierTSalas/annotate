@@ -291,12 +291,16 @@ struct FakeStorage: StorageBackend {
 
     func offload(session: URL, force: Bool) async throws -> OffloadResult {
         await calls.add("offload \(session.lastPathComponent)")
-        return try AnnotateJSON.decoder().decode(OffloadResult.self, from: Data(#"{"session_id":"b","freed_bytes":1200000000,"offloaded":[],"skipped":{}}"#.utf8))
+        return try Self.freedB()
     }
 
     func autoOffload() async -> [OffloadResult] {
         await calls.add("auto")
-        return [try! await offload(session: URL(fileURLWithPath: "/tmp/b"), force: false)].map { $0 }
+        return [try! Self.freedB()]
+    }
+
+    static func freedB() throws -> OffloadResult {
+        try AnnotateJSON.decoder().decode(OffloadResult.self, from: Data(#"{"session_id":"b","freed_bytes":1200000000,"offloaded":[],"skipped":{}}"#.utf8))
     }
 
     func fetch(session: URL, paths: [String]?, progress: @escaping @Sendable (Double) -> Void) async throws -> [String] {
