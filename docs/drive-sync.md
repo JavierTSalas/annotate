@@ -37,7 +37,9 @@ Annotate asks for two scopes:
 
 Each sign-in asks only for what it needs (incremental authorization). `annotate sync login` asks for `drive.file` only, so the person who records never grants read access to their whole Drive. The first `annotate sync pull` adds `drive.readonly`.
 
-The Meet participant-name lookup (setting `meetingCalendarLookup`) adds `calendar.events.readonly` the same way, only when that setting is on: call `GoogleAuth.signIn(open:extraScopes: [GoogleOAuth.calendarScope])`, then `GoogleAuth.validAccessToken(requiring: GoogleOAuth.calendarScope)`. `OAuthTokens.canReadCalendar` tells whether it is granted. Google classes this scope as sensitive.
+The meeting calendar settings (`meetingCalendarLookup`, `meetingCalendarLink`) add `calendar.events` the same way, only when one of them is on: call `GoogleAuth.signIn(open:extraScopes: [GoogleOAuth.calendarScope])`, then `GoogleAuth.validAccessToken(requiring: GoogleOAuth.calendarScope)`. `OAuthTokens.canReadCalendar` and `canWriteCalendar` tell what is granted. Google classes this scope as sensitive.
+
+After a call, the app can hand the session to the invitees: `DriveClient.sessionFolder(sessionId:root:)` gives the folder link before the upload ends, and `DriveClient.share(folderId:emails:role:sendNotificationEmail:)` shares it (reader, no Google email by default). `SyncJob.driveFolderLink` gives the link once the sync has made the folder.
 
 An unverified client with a restricted scope works for up to 100 users and shows the warning above. That fits a person and a few teammates. Workspace or enterprise use later needs Google verification of the client, or an Internal client in that organization.
 

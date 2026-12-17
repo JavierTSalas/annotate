@@ -35,7 +35,10 @@ public struct OAuthTokens: Codable, Equatable, Sendable {
     public var canReadShared: Bool { grants(GoogleOAuth.readScope) }
 
     /// True when the person allowed Annotate to read calendar events (Meet participant names).
-    public var canReadCalendar: Bool { grants(GoogleOAuth.calendarScope) }
+    public var canReadCalendar: Bool { canWriteCalendar || grants(GoogleOAuth.calendarReadScope) }
+
+    /// True when the person allowed Annotate to edit calendar events (the recording link in the invite).
+    public var canWriteCalendar: Bool { grants(GoogleOAuth.calendarScope) }
 
     /// True when the granted scopes include `scope`.
     public func grants(_ scope: String) -> Bool {
@@ -86,9 +89,12 @@ public enum GoogleOAuth {
     /// The person who records signs in with `scope` only (incremental
     /// authorization), so they never grant read access to their whole Drive.
     public static let requestedScopes = "\(scope) \(readScope)"
-    /// Read access to calendar events, to name Meet participants from the invite.
-    /// Google classes it as sensitive. Asked for only when that feature needs it.
-    public static let calendarScope = "https://www.googleapis.com/auth/calendar.events.readonly"
+    /// Read and write access to calendar events: names Meet participants from the
+    /// invite, and adds the recording link to the event. Google classes it as
+    /// sensitive. Asked for only when a meeting calendar setting is on.
+    public static let calendarScope = "https://www.googleapis.com/auth/calendar.events"
+    /// Read-only calendar events. Annotate no longer asks for it; tokens that hold it can still read.
+    public static let calendarReadScope = "https://www.googleapis.com/auth/calendar.events.readonly"
     public static let authorizationEndpoint = URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!
     public static let tokenEndpoint = URL(string: "https://oauth2.googleapis.com/token")!
     public static let revokeEndpoint = URL(string: "https://oauth2.googleapis.com/revoke")!

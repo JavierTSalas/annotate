@@ -267,6 +267,11 @@ final class GoogleAuthTests: XCTestCase {
         let t = OAuthTokens(accessToken: "a", refreshToken: nil, expiresAt: Fixture.t0,
                             scope: "\(GoogleOAuth.scope) \(GoogleOAuth.calendarScope)")
         XCTAssertTrue(t.canReadCalendar)
+        XCTAssertTrue(t.canWriteCalendar)
+        let readOnly = OAuthTokens(accessToken: "a", refreshToken: nil, expiresAt: Fixture.t0,
+                                   scope: GoogleOAuth.calendarReadScope)
+        XCTAssertTrue(readOnly.canReadCalendar)
+        XCTAssertFalse(readOnly.canWriteCalendar)
         XCTAssertFalse(t.canReadShared)
         XCTAssertTrue(t.grants(GoogleOAuth.scope))
         XCTAssertFalse(OAuthTokens(accessToken: "a", refreshToken: nil, expiresAt: Fixture.t0).canReadCalendar)
