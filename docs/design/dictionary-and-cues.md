@@ -50,6 +50,40 @@ public protocol AIProvider: Sendable {
 - Privacy line in the UI for each provider: what leaves the Mac (transcript text, window titles; never audio
   or video) and where it goes. A CLI provider uses the person's own login. "Off" stays possible.
 
+### A local agent runs only in a controlled context
+
+The person's words: "if they have a local agent isolate it in our new controlled context".
+A local agent (Claude Code, Codex) is a program with the person's whole setup behind it: hooks, skills,
+plugins, servers, memory, instruction files. A plain `claude -p` run loads all of that. A run from Annotate
+loads none of it. `AnnotateCore/AI/LocalAgentContext.swift` is the one path for every such run:
+
+1. **A folder of its own**: `<support>/agent-context/<uuid>/`, mode 0700, empty but for the files of the run,
+   removed after the run. Leftovers of a crash go at the next start (`AgentContext.sweep`).
+2. **Only the text that Annotate gives**, on standard input. Never as an argument: `ps` shows arguments.
+3. **No tools.** Claude Code: `--tools ""`, `--disallowedTools "mcp__*"`, `--strict-mcp-config`. Codex:
+   `--sandbox read-only`, and the check of rule 6 stops the run at the first command.
+4. **Nothing of the person's agent setup loads or changes.** Claude Code: `--safe-mode` (no CLAUDE.md, skills,
+   plugins, hooks, servers, commands, agents, memory), `--setting-sources user`, `--disable-slash-commands`,
+   `--no-chrome`, `--no-session-persistence`, `--system-prompt` (Annotate's own prompt replaces the default).
+   Codex: `--ephemeral`, `--ignore-user-config`, `--ignore-rules`. Annotate writes no agent config file.
+   `--bare` is not used: it does not use the claude.ai sign-in.
+5. **A short list of environment values**: home, language, proxy, and the sign-in names of that agent
+   (`ANTHROPIC_`, `CLAUDE_CODE_`, `AWS_`, `GOOGLE_`; or `OPENAI_`, `CODEX_`). Tokens of other tools stay out.
+6. **Annotate reads what the agent reports** (`AgentStreamCheck`). Claude Code runs with
+   `--output-format stream-json`: its first event lists the tools, servers and plugins that loaded. A tool,
+   a server, a plugin, a hook, another folder, or a tool call that Annotate did not give stops the process
+   at once, and the answer is not used. An event kind that the check does not know counts as a violation.
+7. **No isolation, no run.** An agent that does not know one of the flags is not started in a plain way.
+   The person sees "Update Claude Code to use it with Annotate".
+
+The demo of the agent guide ("Run it for me") is the one case with a tool: one Annotate server that sees
+only the demo folder (`ScopedServer`), passed for that run (`--mcp-config` in the run folder; `-c` for Codex).
+The person's own agent, when they connect it to Annotate themselves, is their context, not this one.
+
+Settings > AI says this in one line for each local agent: "Runs apart from your setup: no tools, no hooks,
+no memory. It gets the transcript text and nothing else." HTTP providers (OpenRouter, an OpenAI-compatible
+endpoint) are not agents: they get one request and have no access to the Mac.
+
 ## 2. Speech engines
 
 `SpeechRecognizing` already is the seam. Add an engine setting `speech_engine`: `apple` | `parakeet`.
