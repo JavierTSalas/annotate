@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Info.plist template for Annotate.app.
-  scripts/release/build-app.sh replaces the @TOKENS@ and copies the result
+  scripts/release/build-app.sh replaces the placeholder tokens and copies the result
   into Annotate.app/Contents/Info.plist. Do not put secrets here.
 -->
 <plist version="1.0">
