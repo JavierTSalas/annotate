@@ -112,19 +112,25 @@ public enum SmartSearchJob {
                 .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
                 .prefix(limit).map { String($0.prefix(120)) }
         }
-        var proof = InsightsPrompt.lines(manifest: input.manifest, transcript: input.transcript)
-        proof += [input.meetingTitle ?? "", input.manifest.title ?? ""] + input.people + InsightsPrompt.screens(input.manifest)
-        proof += input.onScreen.map(\.text)
+        // In steps, with types: one long expression takes the compiler too long.
+        var proof: [String] = InsightsPrompt.lines(manifest: input.manifest, transcript: input.transcript)
+        proof.append(input.meetingTitle ?? "")
+        proof.append(input.manifest.title ?? "")
+        proof.append(contentsOf: input.people)
+        proof.append(contentsOf: InsightsPrompt.screens(input.manifest))
+        proof.append(contentsOf: input.onScreen.map(\.text))
         let evidence = SearchQuery.fold(proof.joined(separator: " "))
         let keywords = clean(a.keywords, 20).filter { evidence.contains(SearchQuery.fold($0)) }
         let title = a.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let summary = a.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        typealias Chapter = SessionInsights.Chapter
         var starts = Set<Int64>()
-        let chapters = a.chapters
-            .map { SessionInsights.Chapter(offsetMs: $0.offsetMs, title: $0.title.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            .filter { $0.offsetMs >= 0 && !$0.title.isEmpty }
-            .sorted { $0.offsetMs < $1.offsetMs }
-            .filter { starts.insert($0.offsetMs).inserted }
+        let trimmed: [Chapter] = a.chapters.map { (c: Chapter) -> Chapter in
+            Chapter(offsetMs: c.offsetMs, title: c.title.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let ordered: [Chapter] = trimmed.filter { (c: Chapter) -> Bool in c.offsetMs >= 0 && !c.title.isEmpty }
+            .sorted { (x: Chapter, y: Chapter) -> Bool in x.offsetMs < y.offsetMs }
+        let chapters: [Chapter] = ordered.filter { (c: Chapter) -> Bool in starts.insert(c.offsetMs).inserted }
         return SessionInsights(
             model: maker, generatedAt: now, source: input.source,
             title: title.isEmpty ? nil : String(title.prefix(120)),

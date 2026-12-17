@@ -30,7 +30,8 @@ struct AIPane: View {
             }
             ConsentSection(store: store, state: state)
         }
-        .task {
+        .whileShown {
+            // Only when the person opens the page: the pages of the window stay built while hidden.
             // Looking for the agents reads a few folders. Off the main thread, so the page opens at once.
             let agents: [LocalAgent] = await Task.detached(priority: .utility) { AIProviders.installedAgents() }.value
             found = Set(agents.map { $0 == .claudeCode ? AIProviderID.claudeCode : AIProviderID.codex })
@@ -119,6 +120,7 @@ private struct ProviderChoiceRow: View {
 private struct ProviderDetailSection: View {
     let id: AIProviderID
     let store: SettingsStore
+    @Environment(\.pagePlace) private var page
     @State private var model = ""
     @State private var endpoint = ""
     @State private var key = ""
@@ -156,8 +158,10 @@ private struct ProviderDetailSection: View {
         } footer: {
             Text(privacy)
         }
-        .task(id: id) { await load() }
-        .onDisappear { testing?.cancel() }
+        // The page stays built while hidden: it asks the Keychain only when it shows, and a hidden page stops its test.
+        .whileShown { await load() }
+        .onChange(of: id) { _, _ in if page?.isShown ?? true { Task { await load() } } }
+        .onPageHide { testing?.cancel() }
     }
 
     private var keyRow: some View {
