@@ -49,7 +49,7 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         // An empty unified toolbar gives the tall title bar, so the window
         // buttons sit in the middle of the 52 pt header rows.
         let toolbar = NSToolbar(identifier: "AnnotateSessions")
-        toolbar.showsBaselineSeparator = false
+        window.titlebarSeparatorStyle = .none
         window.toolbar = toolbar
         window.toolbarStyle = .unified
         window.minSize = NSSize(width: 760, height: 520)
