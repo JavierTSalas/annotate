@@ -2,19 +2,8 @@ name: Agent onboarding snapshots
 
 # Renders the agent demo and its guide offscreen on macOS, in light and dark,
 # and keeps the PNGs as a build artifact, so the UI can be reviewed without a Mac.
+# Not run on push. Start it by hand (Actions tab, "Run workflow").
 on:
-  push:
-    # Only the owner's branches and the base. A merge of the base into
-    # another thread's branch must not take a macOS runner for this.
-    branches:
-      - claude/project-thread-b5y76w
-      - claude/project-thread-hchrer
-    paths:
-      - "Sources/AnnotateApp/Agents/**"
-      - "Sources/AnnotateApp/Sessions/ReviewViews.swift"
-      - "Sources/AnnotateApp/Onboarding/BrandTokens.swift"
-      - "Tests/AnnotateAppTests/AgentOnboardingAppTests.swift"
-      - ".github/workflows/agent-onboarding-snapshots.yml"
   workflow_dispatch:
 
 concurrency:

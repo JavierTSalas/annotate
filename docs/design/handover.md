@@ -20,7 +20,7 @@ have the one line that shows them.
 
 | Part | Folder in `Sources/AnnotateApp` | Types that the window uses |
 | --- | --- | --- |
-| 1 | `Dictionary/` | `DictionaryModel` (`newCount` is the number in the sidebar), `DictionaryPage(model:state:)` |
+| 1 | `Dictionary/` | `DictionaryModel` (`newCount` is the number in the sidebar), `DictionaryView(model:open:)` in `DictionaryView.swift` |
 | 2 | `Notices/`, `Cues/` | `NoticeCenter.shared`, `NoticeToasts(state:)`, `NoticesPane(store:)`, `NoticesStep(model:)`, `CuePlayer.shared` |
 | 3 | `Dictionary/` | `AIPane(store:state:)`, `SearchableStep(model:)`, `NamesFooter(state:)`, `InsightsWorker`, `ConsentSheet` (the last three moved here with no change of behaviour) |
 | 4 | `Agents/` | `DemoCenter`, `WorkModel(folder:isDemo:)`, `WorkPanel(model:review:state:)`, `AgentsPane(store:state:)`, `AgentDemoStep(model:)`, `AgentConnection` (moved here) |
@@ -40,7 +40,7 @@ have the one line that shows them.
 
 ### PR 51 and this base
 
-PR 51 registered its own page before this base was pushed. A merge has conflicts in three files. Proposed result:
+PR 51 registered its own page before this base was pushed. The merge is done: the starter `DictionaryPage` is gone and `KeptPages.swift` shows `DictionaryView`. The plan of that merge, for the record:
 - `Dictionary/DictionaryModel.swift`: take the version of PR 51. Keep the name `newCount`, or change the one use in
   `Sidebar.swift`. Delete the starter `Dictionary/DictionaryPage.swift` and show the view of PR 51 in `KeptPages.swift`.
 - `SessionsState.swift`: one page case `dictionary`, one property `dictionary`; keep `demo` from the base.
