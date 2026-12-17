@@ -4,16 +4,18 @@ import XCTest
 /// Smart search: insights from any AI provider, on the one structured path. No test sends text to a real model.
 final class InsightsTests: XCTestCase {
     private var root: URL!
+    private var supportBefore: String?
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-insights-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         // The folders of the runs stay out of the real support folder.
+        supportBefore = ProcessInfo.processInfo.environment["ANNOTATE_SUPPORT_DIR"]
         setenv("ANNOTATE_SUPPORT_DIR", root.appendingPathComponent("support").path, 1)
     }
 
     override func tearDownWithError() throws {
-        unsetenv("ANNOTATE_SUPPORT_DIR")
+        if let supportBefore { setenv("ANNOTATE_SUPPORT_DIR", supportBefore, 1) } else { unsetenv("ANNOTATE_SUPPORT_DIR") }
         try? FileManager.default.removeItem(at: root)
     }
 

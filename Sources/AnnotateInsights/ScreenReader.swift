@@ -15,11 +15,14 @@ public enum ScreenReader {
         // Text of body size and up. Smaller text is slow to read and mostly noise.
         request.minimumTextHeight = 0.011
         guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return "" }
-        return (request.results ?? [])
-            .compactMap { o in o.topCandidates(1).first.map { (o.boundingBox.height, $0) } }
-            .filter { $0.1.confidence >= 0.4 && $0.1.string.filter(\.isLetter).count >= 3 }
-            .sorted { $0.0 > $1.0 }
-            .prefix(120).map(\.1.string).joined(separator: "\n")
+        var lines: [(height: CGFloat, text: String)] = []
+        for observation in request.results ?? [] {
+            guard let best = observation.topCandidates(1).first, best.confidence >= 0.4,
+                  best.string.filter(\.isLetter).count >= 3 else { continue }
+            lines.append((observation.boundingBox.height, best.string))
+        }
+        lines.sort { $0.height > $1.height }
+        return lines.prefix(120).map(\.text).joined(separator: "\n")
     }
 
     /// The text of a screenshot file. Nil when the file is not an image.
