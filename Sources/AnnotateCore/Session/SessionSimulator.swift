@@ -62,9 +62,8 @@ public enum SessionSimulator {
 
         let recordingURL = try store.recordingStarted(
             atMonotonicMs: at(1_000), widthPx: 2560, heightPx: 1600, codec: "hevc",
-            audioTracks: [AudioTrack(index: 1, source: .system, speaker: .others),
-                          AudioTrack(index: 2, source: .microphone, speaker: .me)])
-        FileManager.default.createFile(atPath: recordingURL.path, contents: Data())
+            audioTracks: AudioTrack.standard)
+        _ = FileManager.default.createFile(atPath: recordingURL.path, contents: Data())
 
         func stroke(_ points: [(Double, Double)], from start: Int64, lasting ms: Int64) throws {
             try driver.advance(to: at(start))
