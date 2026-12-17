@@ -194,6 +194,10 @@ final class PermissionCenter {
         refresh()
     }
 
+    func openSystemSettings(_ kind: PermissionKind) {
+        NSWorkspace.shared.open(kind.settingsURL)
+    }
+
     // MARK: System audio
 
     /// True when this copy of Annotate can ask: macOS needs the usage text of the app bundle.
