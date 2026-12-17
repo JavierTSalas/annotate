@@ -280,5 +280,8 @@ public final class SessionStore {
                                                      withIntermediateDirectories: true)
             try encoder.encode(moment).write(to: url, options: .atomic)
         }
+        // The review page shows the same data. A page that cannot be written
+        // must not fail the session, so the error is dropped.
+        _ = try? ReviewPage.render(folder: folder)
     }
 }

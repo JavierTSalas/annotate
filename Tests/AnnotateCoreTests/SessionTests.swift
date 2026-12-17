@@ -178,4 +178,21 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(recording.audioTracks.map(\.source), [.mix, .system, .microphone])
         XCTAssertEqual(recording.audioTrack(.microphone)?.index, 3)
     }
+
+    func testAFinishedSessionHasAReviewPageAndTheTranscriptUpdatesIt() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try SessionSimulator.run(root: root, startedAt: UTCStamp("2026-12-17T04:48:59.120Z")!)
+        let page = folder.appendingPathComponent("review.html")
+        let data = folder.appendingPathComponent("review-data.js")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: page.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: data.path))
+
+        let line = TranscriptSegment(speaker: .me, startedAt: UTCStamp("2026-12-17T04:49:05.000Z")!,
+                                     endedAt: UTCStamp("2026-12-17T04:49:07.000Z")!, offsetMs: 4880,
+                                     text: "A line that only this test says.")
+        try SessionStore.attachTranscript([line], folder: folder)
+        let script = try String(contentsOf: data, encoding: .utf8)
+        XCTAssertTrue(script.contains("A line that only this test says."))
+    }
 }
