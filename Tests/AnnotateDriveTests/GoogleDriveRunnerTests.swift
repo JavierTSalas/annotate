@@ -128,7 +128,7 @@ final class GoogleDriveRunnerTests: XCTestCase {
         XCTAssertEqual(second.map(\.state), [.done], "\(second.map(\.lastError))")
 
         let after = Array(fake.events[mark...])
-        let session = inFlight.sessionURL.replacingOccurrences(of: "https://upload.test/session/", with: "")
+        let session = inFlight.sessionUrl.replacingOccurrences(of: "https://upload.test/session/", with: "")
         XCTAssertEqual(after.first, "status \(session)", "The same upload session continues: \(after)")
         XCTAssertFalse(after.contains("start \(recording.lastPathComponent)"))
         XCTAssertEqual(chunkEvents(after), ["chunk \(session) 262144-524287", "chunk \(session) 524288-699999"])

@@ -75,7 +75,7 @@ struct Sync: AsyncParsableCommand {
           (teammate) annotate sync pull
         See docs/drive-sync.md.
         """,
-        subcommands: [Config.self, Login.self, Logout.self, Status.self, Now.self, Retry.self, Share.self, Pull.self]
+        subcommands: [Config.self, Login.self, Logout.self, Status.self, Now.self, Retry.self, Share.self, Pull.self, Open.self]
     )
 
     struct Config: AsyncParsableCommand {
@@ -265,27 +265,94 @@ struct Sync: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Copy sessions that a teammate shared into your sessions folder.",
             discussion: """
-            Reads the shared Annotate folder through Google Drive for desktop. Add \
-            the shared folder to My Drive first ("Add shortcut to Drive"). Copies \
-            new and changed sessions. It never deletes and never writes to Drive.
+            Default: through the Drive API, from every Annotate folder shared with \
+            your Google account (run annotate sync login once). Text comes first, \
+            then screenshots, then recordings. Only new and changed files download. \
+            With --no-recordings, recordings stay in Drive: open them with \
+            annotate sync open SESSION. It never deletes and never writes to Drive.
+
+            --via drive-folder reads the shared folder through Google Drive for \
+            desktop instead (add it to My Drive first).
             """)
-        @Option(help: "The shared folder on this Mac. Default: <My Drive>/Annotate.") var from: String?
+        @Option(name: .customLong("folder-id"), help: "Pull this Drive folder id. Repeat for more. Default: all shared Annotate folders.")
+        var folderIds: [String] = []
+        @Flag(help: "Leave recordings in Drive and keep a link to stream them.") var noRecordings = false
+        @Option(help: "api or drive-folder. Default: api when signed in.") var via: String?
+        @Option(help: "With --via drive-folder: the shared folder on this Mac. Default: <My Drive>/Annotate.") var from: String?
         @Option(help: "Where to copy. Default: the sessions folder in the settings.") var to: String?
         @Flag(help: "Print JSON.") var json = false
 
         func run() async throws {
-            let settings = try AnnotateSettings.load()
-            guard let source = from.map(folderURL) ?? SessionPuller.defaultSource() else {
-                throw ValidationError("Google Drive for desktop is not found. Install it, or pass --from PATH.")
-            }
-            let destination = to.map(folderURL) ?? settings.sessionsRootURL
+            let context = try SyncContext()
+            let destination = to.map(folderURL) ?? context.settings.sessionsRootURL
             let quiet = json
-            let result = try SessionPuller(source: source, destination: destination).pull { file in
-                if !quiet { say("Copying \(file)") }
+            let signedIn = (try? await context.auth.tokens()) != nil
+            let useFolder: Bool
+            switch via?.lowercased().replacingOccurrences(of: "_", with: "-") {
+            case nil: useFolder = !signedIn && from != nil
+            case "api", "google": useFolder = false
+            case "drive-folder", "folder": useFolder = true
+            default: throw ValidationError("--via must be api or drive-folder.")
+            }
+
+            if useFolder {
+                guard let source = from.map(folderURL) ?? SessionPuller.defaultSource() else {
+                    throw ValidationError("Google Drive for desktop is not found. Install it, or pass --from PATH.")
+                }
+                let result = try SessionPuller(source: source, destination: destination).pull { file in
+                    if !quiet { say("Copying \(file)") }
+                }
+                if json { return try printJSON(result) }
+                print("\(result.copied.count) new, \(result.updated.count) updated, \(result.unchanged.count) unchanged, \(result.skipped.count) not complete")
+                for name in result.copied + result.updated { print(destination.appendingPathComponent(name).path) }
+                return
+            }
+
+            guard signedIn else {
+                throw ValidationError("Not signed in. Run: annotate sync login")
+            }
+            let puller = GoogleSessionPuller(client: DriveClient(auth: context.auth), destination: destination,
+                                             includeRecordings: !noRecordings)
+            let result = try await puller.pull(folderIds: folderIds.isEmpty ? nil : folderIds) { file in
+                if !quiet { say("Downloading \(file)") }
             }
             if json { return try printJSON(result) }
-            print("\(result.copied.count) new, \(result.updated.count) updated, \(result.unchanged.count) unchanged, \(result.skipped.count) not complete")
+            print("\(result.copied.count) new, \(result.updated.count) updated, \(result.unchanged.count) unchanged, \(result.skipped.count) not complete, \(result.downloadedFiles) files downloaded")
             for name in result.copied + result.updated { print(destination.appendingPathComponent(name).path) }
+            for stream in result.streamOnly { print("Stream \(stream.session)/\(stream.path): \(stream.link)") }
+        }
+    }
+
+    struct Open: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Open the recording of a session: the local file, or the Drive link that streams it.")
+        @Argument(help: "The session folder.") var session: String
+        @Flag(name: .customLong("print"), help: "Print the path or link instead of opening it.") var printOnly = false
+
+        func run() async throws {
+            let folder = folderURL(session)
+            let manifest = try SessionStore.load(folder: folder)
+            let links = GoogleSessionPuller.streamLinks(session: folder)
+            var target: String?
+            for recording in manifest.recordings {
+                let local = folder.appendingPathComponent(recording.file)
+                if let size = try? FileFingerprint(of: local).size, size > 0 {
+                    target = local.path
+                    break
+                }
+                if let link = links[recording.file] {
+                    target = link
+                    break
+                }
+            }
+            guard let target else { throw ValidationError("No recording in \(folder.path), and no Drive link.") }
+            if printOnly { return print(target) }
+            let open = Process()
+            open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            open.arguments = [target]
+            try open.run()
+            open.waitUntilExit()
+            print(target)
         }
     }
 }

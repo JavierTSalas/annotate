@@ -109,7 +109,7 @@ public struct GoogleDriveRunner: SyncJobRunning {
                     continue
                 }
                 upload = InFlightUpload(path: item.path, fingerprint: item.fingerprint,
-                                        sessionURL: session.absoluteString, startedAt: clock())
+                                        sessionUrl: session.absoluteString, startedAt: clock())
                 job.inFlight = upload
                 try recorder.inFlight(upload)
             }
@@ -129,7 +129,7 @@ public struct GoogleDriveRunner: SyncJobRunning {
     /// Sends the bytes of one file from the last confirmed offset.
     func send(url: URL, total: Int64, upload: inout InFlightUpload, job: inout SyncJob, recorder: SyncRecorder,
               plan: [SyncPlan.Item], progress: @escaping @Sendable (Double) -> Void) async throws -> String {
-        guard let session = URL(string: upload.sessionURL) else { throw DriveClient.UploadError.sessionGone }
+        guard let session = URL(string: upload.sessionUrl) else { throw DriveClient.UploadError.sessionGone }
         let handle: FileHandle
         do {
             handle = try FileHandle(forReadingFrom: url)

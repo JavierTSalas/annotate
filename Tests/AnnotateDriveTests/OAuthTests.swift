@@ -9,7 +9,7 @@ final class OAuthTests: XCTestCase {
     }
 
     func testPKCEMatchesRFC7636AppendixB() {
-        let pkce = PKCE(verifier: "dBjftJeZ4CVP-mJ92K9pyLLEWw1RNJQhnyrFZDpXiwA")
+        let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
         XCTAssertEqual(pkce.challenge, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
     }
 
@@ -22,7 +22,7 @@ final class OAuthTests: XCTestCase {
     }
 
     func testAuthorizationURL() throws {
-        let pkce = PKCE(verifier: "dBjftJeZ4CVP-mJ92K9pyLLEWw1RNJQhnyrFZDpXiwA")
+        let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
         let url = GoogleOAuth.authorizationURL(client: OAuthClient(id: "cid.apps.googleusercontent.com"),
                                                redirectURI: "http://127.0.0.1:53111", pkce: pkce, state: "st")
         XCTAssertEqual(url.host, "accounts.google.com")
@@ -44,7 +44,7 @@ final class OAuthTests: XCTestCase {
                     Fixture.json(["access_token": "at", "expires_in": 3599, "refresh_token": "rt",
                                   "scope": "https://www.googleapis.com/auth/drive.file", "token_type": "Bearer"]))
         }
-        let pkce = PKCE(verifier: "dBjftJeZ4CVP-mJ92K9pyLLEWw1RNJQhnyrFZDpXiwA")
+        let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
         let tokens = try await GoogleOAuth.exchange(code: "4/abc", client: OAuthClient(id: "cid", secret: "sec"),
                                                     redirectURI: "http://127.0.0.1:5000", pkce: pkce,
                                                     http: HTTPClient(session: MockURLProtocol.session()),

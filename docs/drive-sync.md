@@ -6,11 +6,14 @@ Annotate syncs each session folder to Google Drive. This page is for people and 
 
 ### Set up Google sign-in
 
-No OAuth client is in the repository. Make one once:
+No OAuth client is in the repository. One person makes it once:
 
 1. In [Google Cloud console](https://console.cloud.google.com/), create a project.
 2. Enable the **Google Drive API**.
-3. Configure the **OAuth consent screen**. Select **Internal** (your Workspace organization).
+3. Configure the **OAuth consent screen** (Google Auth Platform):
+   - Audience: **External**, so that personal Google accounts can sign in.
+   - Data access: add the scopes `.../auth/drive.file` and `.../auth/drive.readonly`.
+   - Publishing status: select **Publish app** to go **In production**. Do not stay in **Testing**: Google expires the refresh tokens of a Testing client after 7 days.
 4. Create an **OAuth client ID** of type **Desktop app**. Copy the client id and the client secret.
 5. Give them to Annotate, then sign in:
 
@@ -19,13 +22,20 @@ annotate sync config --mode google --client-id ID --client-secret SECRET
 annotate sync login
 ```
 
-`sync login` opens the browser. After you allow access, the tokens go to the login Keychain.
+`sync login` opens the browser. The app is not verified by Google, so the consent page shows **Google hasn't verified this app** one time. Select **Advanced**, then **Go to Annotate (unsafe)**, then allow access. The tokens go to the login Keychain.
 
-Do not use a client in **Testing** status. Google expires its refresh tokens after 7 days.
+A release build can carry the client in its `Info.plist` with the keys `AnnotateGoogleClientID` and `AnnotateGoogleClientSecret`. Then a teammate only runs `annotate sync login`. The client secret of a Desktop app is not confidential; PKCE protects the sign-in.
 
 ### Scope
 
-Annotate asks for `drive.file` only. It can see and change only the files that it creates. It cannot read your other Drive files.
+Annotate asks for two scopes:
+
+| Scope | Use | Google class |
+| --- | --- | --- |
+| `drive.file` | Create the `Annotate` folder and upload sessions into it. Annotate can change only files that it created. | Non-sensitive |
+| `drive.readonly` | Read sessions that a teammate shared. Annotate never changes them. | Restricted |
+
+An unverified client with a restricted scope works for up to 100 users and shows the warning above. That fits a person and a few teammates. Workspace or enterprise use later needs Google verification of the client, or an Internal client in that organization.
 
 Annotate creates `My Drive/Annotate` once and keeps its id in `drive.json`. Every later sync reuses that folder, so you share it one time. If you delete it, the next sync makes a new one.
 
@@ -64,7 +74,8 @@ annotate sync status [--json]
 annotate sync now [SESSION] [--destination google|drive-folder] [--json]
 annotate sync retry [JOB]
 annotate sync share EMAIL [--role reader|commenter|writer] [--no-email]
-annotate sync pull [--from PATH] [--to PATH] [--json]
+annotate sync pull [--folder-id ID]... [--no-recordings] [--via api|drive-folder] [--from PATH] [--to PATH] [--json]
+annotate sync open SESSION [--print]
 ```
 
 - `sync config --mode` sets `sync_mode` in `settings.json`. The app reads the same value.
@@ -112,40 +123,56 @@ Each file is copied to a hidden temporary name and then renamed, so Google's app
 
 ## Share sessions with a teammate
 
-Annotate has no server. Sessions go from your Mac to Drive, and from Drive to your teammate's Mac. Your teammate opens `SESSION.md` or `review.html` from their copy.
+Annotate has no server. Sessions go from your Mac to your Drive, and from your Drive to your teammate's Mac. Your teammate needs only Annotate and a Google account; a personal account is fine. No Google Drive for desktop.
 
-The `drive.file` scope decides which flows work:
-
-| Flow | Works | Why |
-| --- | --- | --- |
-| Google mode, you share the `Annotate` folder that Annotate made | Yes | Annotate created the folder, so it can write into it. |
-| Google mode, upload into a folder that someone else made | No | `drive.file` cannot write into a folder that Annotate did not create. |
-| Drive-folder mode into any synced folder, shared ones too | Yes | Google Drive for desktop does the upload with your full Drive access. |
-| Teammate pulls through Google Drive for desktop | Yes | Their Drive app downloads the files. Annotate reads them on disk. |
-| Teammate pulls through the Drive API with `drive.file` | No | Their Annotate did not create your files, so it cannot see them. |
-
-### Steps
+### One-time setup
 
 You:
 
 ```sh
-annotate sync share buddy@example.com              # Google mode: shares My Drive/Annotate as reader
+annotate sync share buddy@example.com        # shares My Drive/Annotate, as reader by default
 ```
-
-In Drive-folder mode, share the folder in the Drive web page instead.
 
 Your teammate:
 
-1. Install Google Drive for desktop and sign in.
-2. In Drive on the web, open **Shared with me**, right-click the `Annotate` folder, and select **Organize > Add shortcut**. Put the shortcut in **My Drive**.
-3. Pull the sessions:
-
 ```sh
-annotate sync config --folder "~/Library/CloudStorage/GoogleDrive-buddy@example.com/My Drive/Annotate"
-annotate sync pull
+annotate sync login                          # once, with any Google account
 ```
 
-`sync pull` copies each complete session that is new or changed into the local sessions folder (`~/Movies/Annotate` by default). A session is complete when `session.json` reads and its recordings exist. Sessions that are still uploading are skipped and come with the next pull. Pull never deletes and never writes to Drive.
+### Every time
+
+Your teammate:
+
+```sh
+annotate sync pull                           # all Annotate folders shared with this account
+annotate sync pull --no-recordings           # text and screenshots only; recordings stay in Drive
+annotate sync open "~/Movies/Annotate/2026-12-17T04-48-59Z weekly-sync"
+```
+
+- `sync pull` downloads `SESSION.md` and the other text first, then screenshots, then recordings. An agent can read a session before its recording arrives.
+- Only new and changed files download. A hidden `.annotate-pull.json` in each local session keeps the Drive checksum of each file.
+- Downloads go in 8 MiB ranges to a hidden partial file. After a network loss or a quit, the next pull continues from the bytes that arrived.
+- Folders without `session.json` are still uploading. They are skipped and come with the next pull.
+- With `--no-recordings`, `.annotate-remote.json` keeps the Drive link of each recording. `sync open` opens the local recording when it exists, else the Drive link, which streams in the browser at once.
+- `--folder-id ID` pulls one Drive folder instead of all shared ones. `--to PATH` chooses the local folder.
+- Pull never deletes and never writes to Drive.
+
+### Which flows work
+
+| Flow | Works | Why |
+| --- | --- | --- |
+| You share the `Annotate` folder that Annotate made (`sync share`) | Yes | Annotate created the folder, so `drive.file` can share it and write into it. |
+| Upload into a folder that someone else made | No | `drive.file` cannot write into a folder that Annotate did not create. Use Drive-folder mode for that. |
+| Teammate pulls through the Drive API (`sync pull`) | Yes | `drive.readonly` reads files that others shared. |
+| Teammate pulls through Google Drive for desktop (`sync pull --via drive-folder`) | Yes | Their Drive app downloads the files. Annotate copies them from disk. |
+
+### Alternative: Drive for desktop
+
+If your teammate uses Google Drive for desktop, they can add the shared folder to My Drive (in Drive on the web: **Shared with me**, right-click **Annotate**, **Organize > Add shortcut**) and pull from disk:
+
+```sh
+annotate sync pull --via drive-folder --from "~/Library/CloudStorage/GoogleDrive-buddy@example.com/My Drive/Annotate"
+```
 
 ## Environment variables
 
