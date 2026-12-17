@@ -531,6 +531,44 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(state.page, .calendar, "Back returns to the calendar")
     }
 
+    func testTheCalendarOpensAtTheWorkDay() async throws {
+        let hour = CalendarWeekView.openingHour
+        XCTAssertEqual(hour([], nil, 13), 7, "an empty week opens at 7")
+        XCTAssertEqual(hour([9, 14], nil, 13), 7)
+        XCTAssertEqual(hour([9, 5], nil, 13), 5, "an early meeting is in view")
+        XCTAssertEqual(hour([0, 14], nil, 13), 7, "a recording at midnight does not move the day")
+        XCTAssertEqual(hour([9], 17, 8), 11, "now, and the next hour, are in view in a low window")
+        XCTAssertEqual(hour([9], 2, 13), 2, "now is in view at night")
+        XCTAssertEqual(hour([9], 23, 13), 11)
+        XCTAssertEqual(hour([], nil, 0), 7, "a page with no size yet")
+
+        // The page itself: it was always at midnight.
+        let state = makeState(calendar: FakeCalendarAccess(connected: false))
+        await state.library.refresh()
+        state.show(.calendar)
+        for size in [CGSize(width: 1320, height: 820), CGSize(width: 820, height: 560)] {
+            let host = Self.host(SessionsRootView(state: state), size: size)
+            func scroll(_ view: NSView) -> NSScrollView? {
+                if let s = view as? NSScrollView, s.documentView?.frame.height == 52 * 24 { return s }
+                return view.subviews.lazy.compactMap(scroll).first
+            }
+            if Calendar.current.component(.hour, from: Date()) >= 7 {
+                XCTAssertGreaterThan(try XCTUnwrap(scroll(host)).documentVisibleRect.minY, 0, "the first frame is not at midnight, \(size)")
+            }
+            let clock = Calendar.current.dateComponents([.hour, .minute], from: Date())
+            let now = CGFloat(clock.hour! * 60 + clock.minute!) / 60 * 52
+            var seen = CGRect.zero
+            for _ in 0..<100 {
+                try await Task.sleep(for: .milliseconds(10))
+                host.layoutSubtreeIfNeeded()
+                seen = try XCTUnwrap(scroll(host), "the hours are in a scroll view").documentVisibleRect
+                if seen.minY > 0 { break }
+            }
+            XCTAssertTrue(seen.minY <= now && now <= seen.maxY, "now (\(now)) is in view: \(seen)")
+            if clock.hour! >= 7 { XCTAssertGreaterThanOrEqual(seen.minY, 7 * 52 - 10, "not at midnight, \(size)") }
+        }
+    }
+
     func testCalendarWithoutConnectionShowsSessions() async throws {
         let state = makeState(calendar: FakeCalendarAccess(connected: false))
         await state.library.refresh()

@@ -411,6 +411,9 @@ struct InviteCard: View {
                 Text(item.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
                 Text("\(item.start.date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())) – \(item.end.date.formatted(date: .omitted, time: .shortened))")
                     .font(.system(size: 13)).foregroundStyle(Palette.textSecondary)
+                if !item.isRecorded, item.end.date <= Date() {
+                    Text("Not recorded").font(.system(size: 12)).foregroundStyle(Palette.textTertiary)
+                }
             }
             if !item.people.isEmpty { VStack(alignment: .leading, spacing: 9) { PeopleRows(people: item.people) } }
             HStack(spacing: 8) {

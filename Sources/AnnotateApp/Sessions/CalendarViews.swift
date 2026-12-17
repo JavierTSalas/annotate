@@ -5,33 +5,56 @@ import SwiftUI
 /// A week of meetings. Recorded meetings carry a coral edge and open their
 /// session. Others show who was invited and the join link.
 struct CalendarWeekView: View {
-    let model: CalendarModel
-    /// Room for the window buttons, when the sidebar is folded.
-    let onOpenSession: (String) -> Void
+    let state: SessionsState
+    /// At 7 from the first frame: a page that is drawn at midnight first would jump.
+    @State private var place = ScrollPosition(y: 7 * Self.hourHeight - Self.labelRoom)
+    @State private var height: CGFloat = 0
 
-    private let hourHeight: CGFloat = 52
+    private var model: CalendarModel { state.calendar }
+    private static let hourHeight: CGFloat = 52
+    /// The label of an hour starts a little above its line.
+    private static let labelRoom: CGFloat = 10
+    private var hourHeight: CGFloat { Self.hourHeight }
     private let gutter: CGFloat = 52
 
     var body: some View {
         VStack(spacing: 0) {
             header
             dayHeader
-            ScrollViewReader { proxy in
-                ScrollView {
-                    grid
-                        .frame(height: hourHeight * 24)
-                }
-                .onAppear { proxy.scrollTo(firstHour, anchor: .top) }
+            ScrollView {
+                grid
+                    .frame(height: hourHeight * 24)
+            }
+            .scrollPosition($place)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                height = $0
+                if !place.isPositionedByUser { openAtTheWorkDay() }
             }
             .fills()
         }
         .background(Palette.ground, ignoresSafeAreaEdges: [])
-        .whileShown { await model.load() }
+        .whileShown {
+            // Where the person scrolled to stays, also when the page opens again.
+            if !place.isPositionedByUser { openAtTheWorkDay() }
+            await model.load()
+            if !place.isPositionedByUser { openAtTheWorkDay() }
+        }
     }
 
-    private var firstHour: Int {
-        let hours = model.items.map { model.calendar.component(.hour, from: $0.start.date) }
-        return max(0, min(hours.min() ?? 8, 8) - 1)
+    private func openAtTheWorkDay() {
+        let now = Date(), showsToday = model.days.contains { model.calendar.isDate($0, inSameDayAs: now) }
+        let hour = Self.openingHour(events: model.items.map { model.calendar.component(.hour, from: $0.start.date) },
+                                    now: showsToday ? model.calendar.component(.hour, from: now) : nil,
+                                    visible: Int(height / hourHeight))
+        place.scrollTo(y: max(0, CGFloat(hour) * hourHeight - Self.labelRoom))
+    }
+
+    /// The first hour on screen: 7, or earlier for an early meeting. The present hour is always
+    /// in view, with the next one. A recording in the middle of the night does not move the day.
+    static func openingHour(events: [Int], now: Int?, visible: Int) -> Int {
+        var first = min(7, events.filter { $0 >= 4 }.min() ?? 7, now ?? 7)
+        if let now, visible > 2 { first = max(first, now + 2 - visible) }
+        return max(0, min(first, 24 - max(1, visible)))
     }
 
     private var header: some View {
@@ -42,7 +65,7 @@ struct CalendarWeekView: View {
             statusView
             HStack(spacing: 2) {
                 navButton("chevron.left", "Previous week") { model.move(weeks: -1) }
-                Button("Today") { model.today() }
+                Button("Today") { model.today(); openAtTheWorkDay() }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.text)
                     .padding(.horizontal, 10).frame(height: 26)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
@@ -96,7 +119,7 @@ struct CalendarWeekView: View {
                 VStack(spacing: 2) {
                     Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased())
                         .font(BrandTokens.label).tracking(1.2)
-                        .foregroundStyle(today ? BrandTokens.coral : Palette.textTertiary)
+                        .foregroundStyle(today ? Palette.coralText : Palette.textTertiary)
                     Text(day.formatted(.dateTime.day()))
                         .font(.system(size: 18, weight: today ? .bold : .regular))
                         .foregroundStyle(today ? Palette.text : Palette.textSecondary)
@@ -115,14 +138,14 @@ struct CalendarWeekView: View {
                 ForEach(0..<24, id: \.self) { h in
                     HStack(spacing: 0) {
                         Text(h == 0 ? "" : hourLabel(h))
-                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.textTertiary)
-                            .frame(width: gutter - 8, alignment: .trailing)
+                            .font(.system(size: 10.5, weight: .medium)).monospacedDigit().foregroundStyle(Palette.textTertiary)
+                            .lineLimit(1).frame(width: gutter - 8, alignment: .trailing)
                             .offset(y: -6)
                         Rectangle().fill(Palette.hairline).frame(height: 1).padding(.leading, 8)
                     }
                     .frame(height: hourHeight, alignment: .top)
                     .offset(y: CGFloat(h) * hourHeight)
-                    .id(h)
+                    .accessibilityHidden(true)
                 }
                 ForEach(1..<7, id: \.self) { i in
                     Rectangle().fill(Palette.hairline).frame(width: 1, height: hourHeight * 24)
@@ -130,7 +153,7 @@ struct CalendarWeekView: View {
                 }
                 nowLine(colWidth: colWidth)
                 ForEach(layout(), id: \.item.id) { placed in
-                    EventBlock(item: placed.item, onOpenSession: onOpenSession)
+                    EventBlock(item: placed.item, state: state)
                         .frame(width: max(20, colWidth / CGFloat(placed.lanes) - 4), height: max(22, placed.height))
                         .offset(x: gutter + CGFloat(placed.day) * colWidth + 2 + CGFloat(placed.lane) * colWidth / CGFloat(placed.lanes),
                                 y: placed.y)
@@ -199,24 +222,24 @@ struct CalendarWeekView: View {
 
 struct EventBlock: View {
     let item: CalendarItem
-    let onOpenSession: (String) -> Void
+    let state: SessionsState
     @State private var hover = false
     @State private var details = false
 
     var body: some View {
         Button {
-            if let id = item.sessionIds.first { onOpenSession(id) } else { details = true }
+            if let id = item.sessionIds.first { state.openFromCalendar(id) } else { details = true }
         } label: {
             HStack(spacing: 0) {
                 Rectangle().fill(item.isRecorded ? BrandTokens.coral : SessionsStyle.me.opacity(0.6)).frame(width: 3)
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        if item.isRecorded { Image(systemName: "record.circle").font(.system(size: 9)).foregroundStyle(BrandTokens.coral) }
-                        Text(item.title).font(.system(size: 11, weight: .semibold)).lineLimit(2)
-                            .strikethrough(item.declined)
+                    Text(item.title).font(.system(size: 11, weight: .semibold)).lineLimit(2)
+                        .strikethrough(item.declined)
+                    HStack(spacing: 3) {
+                        // Beside the time, so that a narrow day shows more of the title.
+                        if item.isRecorded { Image(systemName: "record.circle").font(.system(size: 9)).foregroundStyle(Palette.coralText) }
+                        Text(time).font(.system(size: 10)).foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    Text(item.start.date.formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
                 }
                 .foregroundStyle(item.declined ? Palette.textTertiary : Palette.text)
                 .padding(.horizontal, 5).padding(.vertical, 3)
@@ -229,43 +252,14 @@ struct EventBlock: View {
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
-        .help(item.isRecorded ? "Open the recording" : item.title)
-        .popover(isPresented: $details, arrowEdge: .trailing) { EventDetails(item: item) }
+        .help("\(item.title), \(time)" + (item.isRecorded ? ". Click to open the recording." : ""))
+        .accessibilityLabel("\(item.title), \(item.start.date.formatted(.dateTime.weekday(.wide))) \(time)" + (item.isRecorded ? ", recorded" : ""))
+        .popover(isPresented: $details, arrowEdge: .trailing) { InviteCard(item: item, state: state) }
         .contextMenu {
-            if !item.sessionIds.isEmpty { Button("Open the recording") { onOpenSession(item.sessionIds[0]) } }
+            if let id = item.sessionIds.first { Button("Open the recording") { state.openFromCalendar(id) } }
             Button("Details") { details = true }
         }
     }
-}
 
-struct EventDetails: View {
-    let item: CalendarItem
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(item.title).font(.system(size: 15, weight: .semibold))
-            Text("\(item.start.date.formatted(date: .abbreviated, time: .shortened)) – \(item.end.date.formatted(date: .omitted, time: .shortened))")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
-            if !item.people.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(item.people.prefix(12).enumerated()), id: \.offset) { _, p in
-                        HStack(spacing: 6) {
-                            PersonAvatar(person: p, size: 18)
-                            Text(p.label + (p.organizer ? " · organizer" : "")).font(.system(size: 12))
-                        }
-                    }
-                    if item.people.count > 12 { Text("and \(item.people.count - 12) more").font(.system(size: 11)).foregroundStyle(.secondary) }
-                }
-            }
-            HStack {
-                Text(item.isRecorded ? "Recorded" : "Not recorded").font(.system(size: 11)).foregroundStyle(.secondary)
-                Spacer()
-                if let join = item.joinURL.flatMap(URL.init(string:)) {
-                    Button("Open Meet link") { NSWorkspace.shared.open(join) }
-                }
-            }
-        }
-        .padding(14)
-        .frame(width: 300, alignment: .leading)
-    }
+    private var time: String { item.start.date.formatted(date: .omitted, time: .shortened) }
 }
