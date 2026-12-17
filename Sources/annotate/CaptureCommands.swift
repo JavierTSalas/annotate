@@ -7,7 +7,26 @@ import AnnotateCapture
 import CoreGraphics
 
 /// Subcommands that need the capture layer. Empty on Linux and Windows.
-var captureSubcommands: [ParsableCommand.Type] { [Capture.self, Doctor.self] }
+var captureSubcommands: [ParsableCommand.Type] { [Capture.self, Doctor.self, RecordCommand.self] }
+
+/// Starts or stops the running app's recording over the control socket.
+struct RecordCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "record",
+        abstract: "Start or stop the running app's recording. Default: status.")
+    @Argument(help: "start, stop or status.") var action: String = "status"
+    @OptionGroup var control: ControlOptions
+    @Flag(help: "Print JSON.") var json = false
+
+    func run() throws {
+        guard ["start", "stop", "status"].contains(action) else {
+            throw ValidationError("The action must be start, stop or status.")
+        }
+        let s = try control.status(after: ControlRequest(cmd: .record, value: action))
+        if json { return try printJSON(s) }
+        print("recording \(s.recording ? "on" : "off"), session \(s.session ?? "none"), \(s.moments) moments")
+    }
+}
 
 /// Lets the recorder queue call the session store. The CLI touches the store
 /// only before `start` returns and after `stop` returns, so access never overlaps.

@@ -409,7 +409,24 @@ public final class ScreenRecorder: @unchecked Sendable {
                     .int64Value ?? result.bytes
             }
         }
+        // Keep the counters beside the video, so an app recording can be
+        // judged later: frames, drops, gaps, drift, optimized.
+        if let data = try? Self.reportEncoder.encode(result) {
+            try? data.write(to: Self.reportURL(for: result.file), options: .atomic)
+        }
         return result
+    }
+
+    /// `<recording stem>.capture.json` beside the recording.
+    public static func reportURL(for recording: URL) -> URL {
+        recording.deletingPathExtension().appendingPathExtension("capture.json")
+    }
+
+    private static var reportEncoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return encoder
     }
 
     private func finish(at stopTime: CMTime, _ continuation: CheckedContinuation<Result, Error>) {

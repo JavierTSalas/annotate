@@ -422,6 +422,10 @@ final class RecorderTests: XCTestCase {
             result.file.deletingPathExtension().lastPathComponent + ".microphone.caf",
             result.file.deletingPathExtension().lastPathComponent + ".system.caf",
         ])
+        let report = try Data(contentsOf: ScreenRecorder.reportURL(for: result.file))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: report) as? [String: Any])
+        XCTAssertEqual(json["video_frames"] as? Int, result.videoFrames)
+        XCTAssertNotNil(json["audio"] as? [[String: Any]])
         let expected = try await samples(of: result.file, audioTrack: 2).count
         for (index, source) in [(2, AudioTrack.Source.system), (3, .microphone)] {
             let url = RawAudioFiles.url(recording: result.file, source: source)
