@@ -30,8 +30,36 @@ final class AgentsModel {
 
     @ObservationIgnored let connector: AgentConnector
 
-    init(connector: AgentConnector = AgentsModel.defaultConnector()) {
+    /// Runs the command of a change, such as `claude mcp add`. The same shape as the `run` of `AgentConnector.apply`.
+    typealias Runner = @Sendable (URL, [String]) throws -> (status: Int32, output: String)
+    /// Starts the server as the agent will and counts its tools.
+    typealias Handshake = @Sendable (URL, [String]) throws -> Int
+
+    @ObservationIgnored let run: Runner
+    @ObservationIgnored let handshake: Handshake
+
+    init(connector: AgentConnector = AgentsModel.defaultConnector(),
+         run: @escaping Runner = AgentsModel.defaultRunner(),
+         handshake: @escaping Handshake = AgentsModel.defaultHandshake()) {
         self.connector = connector
+        self.run = run
+        self.handshake = handshake
+    }
+
+    /// True in a test run.
+    private static var testing: Bool { NSClassFromString("XCTestCase") != nil }
+
+    /// The real runner starts the command. A test run gets one that starts nothing:
+    /// a test that wants a command to run gives its own.
+    static func defaultRunner() -> Runner {
+        guard !testing else { return { _, _ in (status: 1, output: "No command runs in a test.") } }
+        return AgentConnector.runProcess
+    }
+
+    /// The real handshake starts the server. A test run gets one that starts nothing.
+    static func defaultHandshake() -> Handshake {
+        guard !testing else { return { _, _ in throw AgentConnector.Failure.handshake("No handshake in a test.") } }
+        return { try AgentConnector.handshake(command: $0, arguments: $1) }
     }
 
     /// One model for a settings pane that has no window state, for example in a snapshot.
@@ -94,18 +122,18 @@ final class AgentsModel {
         guard let change = pending else { return }
         pending = nil
         busy = change.client
-        let connector = self.connector, readOnly = self.readOnly
+        let connector = self.connector, readOnly = self.readOnly, run = self.run, handshake = self.handshake
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> (AgentConnectionState, Int?, String?) in
                 do {
-                    try connector.apply(change, readOnly: readOnly)
+                    try connector.apply(change, readOnly: readOnly, run: run)
                 } catch {
                     return (connector.state(change.client), nil, (error as? AgentConnector.Failure)?.description ?? error.localizedDescription)
                 }
                 let state = connector.state(change.client)
                 guard change.connect else { return (state, nil, nil) }
                 // The server answers as it will for the agent: the same binary, the same arguments.
-                let count = try? AgentConnector.handshake(command: connector.tool, arguments: AgentConnector.arguments(readOnly: readOnly))
+                let count = try? handshake(connector.tool, AgentConnector.arguments(readOnly: readOnly))
                 return (state, count, nil)
             }.value
             busy = nil

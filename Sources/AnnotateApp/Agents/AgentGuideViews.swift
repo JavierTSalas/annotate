@@ -2,11 +2,19 @@ import AnnotateCore
 import SwiftUI
 
 /// The guide card on the demo review: four steps with progress dots, in the onboarding style.
-/// It floats over the stage, so the Work tab stays in view while the checks light up.
+/// It stands in a column beside the stage, so it covers neither the title nor the drawing,
+/// and the Work tab stays in view while the checks light up.
 /// The words, the buttons and the state of each step come from `AgentGuide`.
 struct AgentGuideCard: View {
     let state: SessionsState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The width of the card.
+    static let width: CGFloat = 360
+    /// The room at the right of the card. The stage keeps its own padding at the left.
+    static let gap: CGFloat = 16
+    /// What the card takes from the stage.
+    static let columnWidth: CGFloat = width + gap
 
     private var demo: DemoCenter { state.demo }
 
@@ -24,8 +32,8 @@ struct AgentGuideCard: View {
                     ScrollView { content(guide, step) }.scrollIndicators(.automatic)
                 }
             }
-            .frame(width: 392)
-            .floating(radius: 14)
+            .frame(width: Self.width)
+            .floating(radius: 14, shadow: 0.12, blur: 16)
             .animation(BrandTokens.stepChange(reduceMotion: reduceMotion), value: step)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Agent guide, step \(guide.card(step).number) of 4")
