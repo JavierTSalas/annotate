@@ -44,6 +44,45 @@ public enum DictionaryLearner {
         return try store.update { d in found.compactMap { d.observe($0, now: now) } }
     }
 
+    /// A word below this confidence of the recognizer is unsure.
+    public static let unsureBelow: Float = 0.5
+
+    /// Learns from words that the recognizer was not sure about. Only a name-like word counts
+    /// (a capital inside, all capitals, a digit, or a word that the lexicon does not know), and
+    /// only as a candidate: it becomes a suggestion when a second session or source shows it.
+    /// - Parameters:
+    ///   - lines: the transcript lines, so that a word is judged in its sentence.
+    ///   - unsure: the unsure words, lowercase.
+    @discardableResult
+    public static func learnFromSpeech(lines: [String], unsure: Set<String>, session id: String, people: [String] = [],
+                                       demo: Bool = false, in store: DictionaryStore, isKnownWord: ((String) -> Bool)? = nil,
+                                       now: UTCStamp = .now()) throws -> [DictionaryTerm] {
+        guard !demo else { return [] }
+        let found = spokenObservations(lines: lines, unsure: unsure, session: id, people: people, isKnownWord: isKnownWord)
+        guard !found.isEmpty else { return [] }
+        return try store.update { d in found.compactMap { d.observe($0, now: now) } }
+    }
+
+    static func spokenObservations(lines: [String], unsure: Set<String>, session id: String, people: [String],
+                                   isKnownWord: ((String) -> Bool)?) -> [SmartDictionary.Observation] {
+        guard !unsure.isEmpty else { return [] }
+        let names = Set(people.flatMap { $0.lowercased().split(separator: " ").map(String.init) })
+        var seen = Set<String>()
+        var out: [SmartDictionary.Observation] = []
+        for line in lines {
+            let words = Set(line.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init))
+            guard !words.isDisjoint(with: unsure) else { continue }
+            for found in TermExtractor.names(in: line, people: people, isKnownWord: isKnownWord) {
+                let parts = found.text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
+                // The people of the meeting come in as people already. The recognizer was unsure of this word.
+                guard !parts.isEmpty, parts.contains(where: unsure.contains), !parts.allSatisfy(names.contains),
+                      seen.insert(SmartDictionary.key(found.text)).inserted else { continue }
+                out.append(.init(text: found.text, kind: found.kind, source: .spoken, session: id, evidence: .init(session: id)))
+            }
+        }
+        return out
+    }
+
     // MARK: Observations
 
     static func people(_ s: AgentSession) -> [String] {

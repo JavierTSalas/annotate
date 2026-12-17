@@ -161,8 +161,8 @@ private struct PageContent: View, @MainActor Equatable {
         switch page {
         case .library: LibraryPage(state: state)
         case .calendar: CalendarWeekView(model: state.calendar) { state.openFromCalendar($0) }
-        case .dictionary: DictionaryPage(model: state.dictionary, state: state)
         case .storage: StorageView(model: state.storage) { state.openFromCalendar($0) }
+        case .dictionary: DictionaryView(model: state.dictionary) { state.openFromCalendar($0) }
         case .settings(let pane): SettingsPage(pane: pane, state: state)
         }
     }
