@@ -38,23 +38,27 @@ final class CueTests: XCTestCase {
         return last * last + beforeLast * beforeLast - coefficient * last * beforeLast
     }
 
-    /// The frequency from 200 to 2000 Hz with the most power in a part of a sound. The step is 3 Hz.
+    /// The frequency from 200 to 2000 Hz with the most power in a part of a sound: a search
+    /// in steps of 9 Hz, then in steps of 1 Hz near the best. A part of 90 ms or more has a
+    /// peak wider than 9 Hz, so the coarse search cannot step over it.
     private func dominantHz(_ cue: Cue, fromMs: Double, toMs: Double) -> Double {
         let sound = sound(cue)
         let from = Int(fromMs * sound.sampleRate / 1_000)
         let to = min(sound.left.count, Int(toMs * sound.sampleRate / 1_000))
-        var best = 0.0
-        var bestPower = -1.0
-        var hz = 200.0
-        while hz <= 2_000 {
-            let value = power(of: sound, hz: hz, from: from, to: to)
-            if value > bestPower {
-                bestPower = value
-                best = hz
+        func strongest(_ candidates: StrideThrough<Double>) -> Double {
+            var best = 0.0
+            var bestPower = -1.0
+            for hz in candidates {
+                let value = power(of: sound, hz: hz, from: from, to: to)
+                if value > bestPower {
+                    bestPower = value
+                    best = hz
+                }
             }
-            hz += 3
+            return best
         }
-        return best
+        let coarse = strongest(stride(from: 200.0, through: 2_000, by: 9))
+        return strongest(stride(from: max(200, coarse - 9), through: min(2_000, coarse + 9), by: 1))
     }
 
     private func decibels(_ amplitude: Double) -> Double { 20 * log10(amplitude) }

@@ -83,6 +83,14 @@ swift build -c release
 swift test
 ```
 
+Run the tests in parallel. `fast` runs only the tests of the changed targets, for every change. `full` runs every test, before a merge to main:
+
+```sh
+scripts/test.sh fast        # tests of the targets that the branch changes
+scripts/test.sh full        # every test
+ANNOTATE_TEST_JOBS=2 scripts/test.sh full   # fewer processes when other builds run
+```
+
 The CLI is at `.build/release/annotate`. Put it in your PATH:
 
 ```sh

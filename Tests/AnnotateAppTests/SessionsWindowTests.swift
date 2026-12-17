@@ -277,7 +277,8 @@ final class SessionsWindowTests: XCTestCase {
         for pane in SettingsWindow.Pane.allCases {
             state.show(.settings(pane))
             XCTAssertEqual(state.page, .settings(pane))
-            try snap(state, "settings-\(pane.rawValue)")
+            // Dark only: OnboardingSnapshotTests.testEverySettingsPaneRenders draws each pane in both looks.
+            try snap(state, "settings-\(pane.rawValue)", looks: [("dark", .darkAqua)])
         }
         // Every entry of the search index names a pane that exists, and has a title once.
         XCTAssertEqual(Set(SettingsIndex.entries.map(\.title)).count, SettingsIndex.entries.count)
@@ -618,7 +619,7 @@ final class SessionsWindowTests: XCTestCase {
     /// change, lays out and draws, and checks the time against the budget.
     @discardableResult
     private func measure(_ name: String, _ host: NSView, _ change: () async throws -> Void) async rethrows -> Double {
-        try? await Task.sleep(for: .milliseconds(250))
+        try? await Task.sleep(for: .milliseconds(50))
         host.layoutSubtreeIfNeeded()
         host.display()
         let start = Date()
@@ -707,8 +708,10 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(library.listNumber, before + 1, "the arrow keys stay in the list")
     }
 
-    func testInteractionsOnALargeLibraryStayUnderBudget() async throws {
-        let (state, host, window) = try await bigLibrary()
+    // The interactions on a library of 200 sessions, in four tests that run side by side.
+
+    func testOpeningAndReadingOnALargeLibraryStayUnderBudget() async throws {
+        let (state, host, _) = try await bigLibrary()
         let library = state.library
 
         let one = try XCTUnwrap(library.visible.dropFirst(3).first?.entry.id), other = try XCTUnwrap(library.visible.dropFirst(40).first?.entry.id)
@@ -720,7 +723,11 @@ final class SessionsWindowTests: XCTestCase {
         await measure("show the side panel", host) { state.showTranscript = true }
         await measure("back to the library", host) { state.closeSession() }
         await measure("arrow down", host) { library.move(by: 1) }
+    }
 
+    func testOrganizingALargeLibraryStaysUnderBudget() async throws {
+        let (state, host, window) = try await bigLibrary()
+        let library = state.library
         await measure("scope person", host) { library.organizer.scope = .person("Dana Ruiz") }
         XCTAssertTrue(library.visible.allSatisfy { $0.entry.people.contains { $0.label == "Dana Ruiz" } })
         await measure("scope moments", host) { library.organizer.scope = .moments }
@@ -729,7 +736,15 @@ final class SessionsWindowTests: XCTestCase {
         await measure("everything", host) { library.meetingsOnly = false }
         for sort in LibraryOrganizer.Sort.allCases.reversed() { await measure("sort \(sort.rawValue)", host) { library.organizer.sort = sort } }
         await measure("hide short clips", host) { library.hideShorterThanMs = 20 * 60_000; library.hideShorterThanMs = 0 }
+        await measure("fold the sidebar", host) { state.showSidebar = false }
+        await measure("unfold the sidebar", host) { state.showSidebar = true }
+        await measure("light appearance", host) { window.appearance = NSAppearance(named: .aqua) }
+        await measure("dark appearance", host) { window.appearance = NSAppearance(named: .darkAqua) }
+    }
 
+    func testSearchingALargeLibraryStaysUnderBudget() async throws {
+        let (state, host, _) = try await bigLibrary()
+        let library = state.library
         // The search panel: open, each key, the arrows, close.
         await measure("open search", host) { state.openSearch() }
         for n in 1..."migration".count {
@@ -752,12 +767,10 @@ final class SessionsWindowTests: XCTestCase {
             await library.pendingSearch?.value
         }
         XCTAssertEqual(library.hits.count, 200)
+    }
 
-        await measure("fold the sidebar", host) { state.showSidebar = false }
-        await measure("unfold the sidebar", host) { state.showSidebar = true }
-        await measure("light appearance", host) { window.appearance = NSAppearance(named: .aqua) }
-        await measure("dark appearance", host) { window.appearance = NSAppearance(named: .darkAqua) }
-
+    func testThePagesOfALargeLibraryStayUnderBudget() async throws {
+        let (state, host, _) = try await bigLibrary()
         for pane in SettingsWindow.Pane.allCases { await measure("settings \(pane.title)", host) { state.show(.settings(pane)) } }
         await measure("settings to library", host) { state.show(.library) }
         await measure("calendar", host) { state.show(.calendar) }
@@ -811,8 +824,9 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     /// Draws the window in both looks, and checks that no part stays blank.
-    private func snap(_ state: SessionsState, _ name: String, size: CGSize = CGSize(width: 1320, height: 820)) throws {
-        for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+    private func snap(_ state: SessionsState, _ name: String, size: CGSize = CGSize(width: 1320, height: 820),
+                      looks: [(String, NSAppearance.Name)] = [("dark", .darkAqua), ("light", .aqua)]) throws {
+        for (look, appearance) in looks {
             let png = try Self.png(Self.host(SessionsRootView(state: state), size: size, appearance: appearance))
             let holes = try Self.holes(png)
             XCTAssertLessThan(holes, 0.02, "\(name)-\(look): \(Int(holes * 100)) % of the window drew nothing")
