@@ -285,9 +285,10 @@ final class SessionsWindowTests: XCTestCase {
         let entry = try XCTUnwrap(state.review?.entry)
         for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             try keep(Self.png(Self.host(SharePanel(entry: entry, onConnect: {}, onClose: {}), size: CGSize(width: 316, height: 430), appearance: look)), "share-\(name).png")
-            let ask = ConsentSheet(request: ConsentRequest(model: .sonnet), state: state)
+            let codex = LocalAgentProvider(.codex)
+            let ask = ConsentSheet(request: ConsentRequest(provider: .codex, destination: codex.destination, privacyLine: codex.privacyLine), state: state)
             try keep(Self.png(Self.host(ask, size: CGSize(width: 540, height: 520), appearance: look)), "consent-\(name).png")
-            let once = ConsentSheet(request: ConsentRequest(model: .sonnet, only: entry), state: state)
+            let once = ConsentSheet(request: ConsentRequest(provider: .codex, destination: codex.destination, privacyLine: codex.privacyLine, only: entry), state: state)
             try keep(Self.png(Self.host(once, size: CGSize(width: 540, height: 480), appearance: look)), "consent-once-\(name).png")
         }
         SessionActions.copyPath(entry)

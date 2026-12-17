@@ -476,7 +476,8 @@ struct AgentHeaderItems: View {
                 }
             }
         }
-        .onAppear { model.work.watch() }
-        .onDisappear { model.work.stop() }
+        // Pages stay built while hidden: the watch runs only while the page shows.
+        .whileShown { model.work.watch() }
+        .onPageHide { model.work.stop() }
     }
 }

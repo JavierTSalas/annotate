@@ -128,12 +128,33 @@ private struct GuideCard: View {
 
     private var writer: some View {
         let model = state.insights.model
+        let provider = state.settings.settings.aiProvider
+        let withProvider: String = provider.map { "With \($0.label)" } ?? "With an AI provider"
+        let options: [(value: InsightsModel, title: String, symbol: String?, count: Int?)] = [
+            (value: .off, title: "Off", symbol: nil, count: nil),
+            (value: .device, title: "On this Mac, private", symbol: "lock", count: nil),
+            (value: .provider, title: withProvider, symbol: "sparkles", count: nil),
+        ]
         return VStack(alignment: .leading, spacing: 8) {
-            SegmentedSwitch(options: [(InsightsModel.off, "Off", nil, nil), (.device, "On this Mac, private", "lock", nil), (.sonnet, "With Claude", "sparkles", nil)],
-                            selection: Binding(get: { model.usesClaude ? .sonnet : model }, set: { state.chooseWriter($0) }))
-            Text(model == .off ? "No names are written." : model == .device ? "Nothing leaves this Mac."
-                 : "The words and the text on screen go to Claude, with your own account.")
-                .font(.system(size: 12)).foregroundStyle(Palette.textTertiary)
+            SegmentedSwitch(options: options, selection: Binding(get: { model }, set: { state.chooseWriter($0) }))
+            Text(writerNote(model, provider)).font(.system(size: 12)).foregroundStyle(Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The warning comes before the choice: a provider that leaves the Mac says so here, and its
+    /// pick opens the sheet with the facts. Nothing is sent before the button of that sheet.
+    private func writerNote(_ model: InsightsModel, _ provider: AIProviderID?) -> String {
+        switch model {
+        case .off: return "No names are written."
+        case .device:
+            guard let provider else { return "Nothing leaves this Mac. Settings › Smart search has the AI providers." }
+            let leaves = state.settings.settings.makeAIProvider()?.leavesDevice ?? false
+            return leaves ? "Nothing leaves this Mac. With \(provider.label), text leaves it, and Annotate asks you first."
+                : "Nothing leaves this Mac, also with \(provider.label)."
+        case .provider: return state.settings.settings.smartSearchLeavesDevice
+            ? "The words and the text on screen go to \(provider?.label ?? "the provider"), after your yes."
+            : "The provider runs on this Mac. Nothing leaves it."
         }
     }
 

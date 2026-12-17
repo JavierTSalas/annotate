@@ -14,10 +14,24 @@ public struct AIHTTPRequest: Sendable, Equatable {
 public struct AIHTTPResponse: Sendable, Equatable {
     public var status: Int
     public var body: Data
+    /// Header names in lowercase.
+    public var headers: [String: String]
 
-    public init(status: Int, body: Data) {
+    public init(status: Int, body: Data, headers: [String: String] = [:]) {
         self.status = status
         self.body = body
+        self.headers = Dictionary(headers.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Seconds from `Retry-After`: a number of seconds or an HTTP date. Nil when absent or not readable.
+    public func retryAfter(now: Date = Date()) -> TimeInterval? {
+        guard let raw = headers["retry-after"]?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
+        if let seconds = Double(raw) { return seconds >= 0 ? seconds : nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f.date(from: raw).map { max(0, $0.timeIntervalSince(now)) }
     }
 }
 
@@ -42,7 +56,10 @@ public struct URLSessionTransport: AITransport {
         defer { session.finishTasksAndInvalidate() }
         do {
             let (data, response) = try await session.data(for: r)
-            return AIHTTPResponse(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+            let http = response as? HTTPURLResponse
+            var headers: [String: String] = [:]
+            for (name, value) in http?.allHeaderFields ?? [:] { headers["\(name)"] = "\(value)" }
+            return AIHTTPResponse(status: http?.statusCode ?? 0, body: data, headers: headers)
         } catch let error as URLError where error.code == .timedOut {
             throw AIFailure.timeout
         } catch {
@@ -101,8 +118,11 @@ public struct OpenAICompatibleProvider: AIProvider {
 
     public var privacyLine: String {
         if isLocal { return "The text of a session goes to the model on this Mac (\(baseURL.host ?? "localhost")). Nothing leaves the Mac." }
-        let place = providerID == .openRouter ? "OpenRouter and the maker of the model that you pick" : (baseURL.host ?? "the endpoint")
-        return "The text of a session (words, names, window titles) goes to \(place). No audio and no video."
+        if providerID == .openRouter {
+            return "The text of a session (words, names, window titles) goes to OpenRouter and the maker of the model that you pick. "
+                + "Annotate asks OpenRouter for providers that keep no data and do not train on it. No audio and no video."
+        }
+        return "The text of a session (words, names, window titles) goes to \(baseURL.host ?? "the endpoint"). No audio and no video."
     }
 
     public func availability() async -> AIAvailability {
@@ -129,9 +149,15 @@ public struct OpenAICompatibleProvider: AIProvider {
         // Some models behind an endpoint do not take a forced tool or strict arguments.
         if response.status == 400 { response = try await send(forced: false) }
         guard (200..<300).contains(response.status) else {
+            if response.status == 429 || response.status == 503, let wait = response.retryAfter() {
+                throw AIFailure.busy(response.status, retryAfter: wait)
+            }
             throw AIFailure.http(response.status, Self.errorText(response.body))
         }
         guard let json = JSONValue.parse(String(decoding: response.body, as: UTF8.self)) else { throw AIFailure.noAnswer }
+        if case .array(let choices)? = json["choices"], choices.first?["finish_reason"]?.stringValue == "length" {
+            throw AIFailure.truncated
+        }
         guard let answer = Self.answer(in: json, tool: request.tool) else { throw AIFailure.noAnswer }
         return AIResponse(json: answer, model: json["model"]?.stringValue ?? model,
                           inputTokens: json["usage"]?["prompt_tokens"]?.intValue,
@@ -159,6 +185,14 @@ public struct OpenAICompatibleProvider: AIProvider {
             body["tool_choice"] = ["type": "function", "function": ["name": .string(request.tool)]]
             // OpenRouter: use only upstream providers that support each parameter of this request.
             if openRouter { body["provider"] = ["require_parameters": true] }
+        }
+        if openRouter {
+            // As in Prospector: only upstream providers that keep no data and do not train on it.
+            var routing: [String: JSONValue] = [:]
+            if case .object(let set)? = body["provider"] { routing = set }
+            routing["data_collection"] = "deny"
+            routing["zdr"] = true
+            body["provider"] = .object(routing)
         }
         return .object(body)
     }

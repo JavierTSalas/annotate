@@ -97,19 +97,23 @@ extension Sessions {
         static let configuration = CommandConfiguration(
             abstract: "Write the name, summary, topics, follow-ups and chapters of sessions.",
             discussion: """
-            Saves insights.json in each session folder. --model device uses the language model of macOS: private, \
-            nothing leaves this Mac. haiku and sonnet run `claude -p` with no tools: the words and the text on the \
-            screen go to the model of your Claude Code login. That needs your yes: in the app, or --send-text for this \
-            run. Sessions marked to stay away from AI services are never sent. The default is the session_insights_model setting. \
-            Set ANNOTATE_CLAUDE_PATH when claude is not on the PATH.
+            Saves insights.json in each session folder for smart search. --model device uses the language model of macOS: \
+            private, nothing leaves this Mac. --model provider uses the AI provider of the settings, or --provider: \
+            claude_code, codex, openrouter or openai_compatible. Claude Code and Codex run in Annotate's controlled \
+            context: an empty folder, no tools, servers, hooks, plugins, skills or memory. A provider that sends text off \
+            this Mac needs your yes: in the app, or --send-text for this run. Sessions marked to stay away from AI \
+            services are never sent. The key of OpenRouter or an endpoint comes from ANNOTATE_AI_KEY.
             """)
         @Argument(help: "Session folders. With --all, every session that needs insights.") var sessions: [String] = []
         @Flag(help: "Every session under --root whose insights are missing or stale.") var all = false
         @Option(help: "The folder that holds the sessions. Default: ~/Movies/Annotate") var root: String?
-        @Option(help: "device (private, on this Mac), haiku or sonnet. Default: the setting.") var model: String?
-        @Flag(help: "Print the prompt and the claude command. Send nothing.") var dryRun = false
+        @Option(help: "device (private, on this Mac) or provider. Default: the setting.") var model: String?
+        @Option(help: "claude_code, codex, openrouter or openai_compatible. Default: the ai_provider setting.") var provider: String?
+        @Option(name: .customLong("ai-model"), help: "The model of the provider. Default: the ai_model setting.") var aiModel: String?
+        @Option(help: "The base URL of an OpenAI-compatible endpoint. Default: the ai_endpoint setting.") var endpoint: String?
+        @Flag(help: "Print the prompt and where it would go. Send nothing.") var dryRun = false
         @Flag(help: "Make insights again even when they are current.") var force = false
-        @Flag(help: "For haiku and sonnet: yes, send the words, names, window titles and screen text of these sessions to Anthropic.")
+        @Flag(help: "For a provider that leaves this Mac: yes, send the words, names, window titles and screen text of these sessions to it.")
         var sendText = false
 
         private func openLibrary(_ folder: URL) throws -> SessionLibrary {
@@ -129,14 +133,44 @@ extension Sessions {
             #endif
         }
 
-        func run() async throws {
-            let settings = (try? AnnotateSettings.load(from: SettingsFileOption.defaultURL)) ?? AnnotateSettings()
-            let chosen = try model.map {
-                guard let m = InsightsModel(rawValue: $0.lowercased()), m != .off else {
-                    throw ValidationError("Use --model device, haiku or sonnet.")
+        /// The settings of this run: the file, and the options on top.
+        func runSettings() throws -> (AnnotateSettings, InsightsModel) {
+            var settings = (try? AnnotateSettings.load(from: SettingsFileOption.defaultURL)) ?? AnnotateSettings()
+            var chosen = settings.sessionInsightsModel
+            if let model {
+                let raw = model.lowercased()
+                if InsightsModel.legacyClaudeModels.contains(raw) {
+                    chosen = .provider
+                    settings.setAIProvider(.claudeCode, model: raw)
+                } else {
+                    guard let m = InsightsModel(rawValue: raw), m != .off else { throw ValidationError("Use --model device or provider.") }
+                    chosen = m
                 }
-                return m
-            } ?? settings.sessionInsightsModel
+            }
+            if provider != nil || aiModel != nil || endpoint != nil {
+                var id = settings.aiProvider
+                if let provider {
+                    guard let p = AIProviderID(rawValue: provider.lowercased()) else {
+                        throw ValidationError("Use --provider \(AIProviderID.allCases.map(\.rawValue).joined(separator: ", ")).")
+                    }
+                    id = p
+                    if model == nil { chosen = .provider }
+                }
+                let keep = id == settings.aiProvider
+                settings.setAIProvider(id, model: aiModel ?? (keep ? settings.aiModel : nil),
+                                       endpoint: endpoint ?? (keep ? settings.aiEndpoint : nil))
+            }
+            return (settings, chosen)
+        }
+
+        func run() async throws {
+            let (settings, chosen) = try runSettings()
+            guard chosen != .off else { throw ValidationError("Smart search is off. Use --model device or provider.") }
+            let key: @Sendable () -> String? = { ProcessInfo.processInfo.environment["ANNOTATE_AI_KEY"] }
+            let ai = chosen == .provider ? settings.makeAIProvider(key: key) : nil
+            if chosen == .provider, ai == nil {
+                throw ValidationError("Pick a provider: --provider claude_code, codex, openrouter or openai_compatible (with --endpoint).")
+            }
             var folders = sessions.map(folderURL)
             if all {
                 let rootURL = root.map(folderURL) ?? settings.sessionsRootURL
@@ -150,20 +184,20 @@ extension Sessions {
                     print("# \(folder.lastPathComponent)")
                     print(try InsightsMaker.input(folder: folder, onScreen: seen(folder)).prompt())
                 }
-                guard chosen != .device else { print("The model of macOS reads this, on this Mac."); return }
-                let exe = ClaudeLocator.find()?.path ?? "claude"
-                let runner = ClaudeCodeRunner(executable: URL(fileURLWithPath: exe), model: chosen == .off ? .haiku : chosen)
-                print("Command: \(exe) \(runner.arguments.map { $0.contains(" ") || $0.contains("{") ? "'\($0)'" : $0 }.joined(separator: " "))")
+                if let ai {
+                    print("Provider: \(ai.label). \(ai.privacyLine)")
+                } else {
+                    print("The model of macOS reads this, on this Mac.")
+                }
                 return
             }
-            guard chosen != .off else { throw ClaudeCodeRunner.Failure.off }
-            let consent = chosen.provider.flatMap { provider in
-                sendText ? AIConsent(provider: provider, destination: chosen.destination ?? provider, scope: .allSessions) : settings.aiConsent
+            if let ai, case .missing(let why) = await ai.availability() { throw ValidationError(why) }
+            // The yes of this run: --send-text names the provider that is set now, for these sessions.
+            let yes: AIConsent? = ai.flatMap { p in
+                sendText ? AIConsent(provider: p.id, destination: p.destination, scope: .allSessions) : settings.aiConsent
             }
-            let exe = ClaudeLocator.find()
-            if chosen.usesClaude, exe == nil {
-                throw ValidationError("Claude Code (claude) was not found. Install it, or set ANNOTATE_CLAUDE_PATH.")
-            }
+            let gate = AIConsentGate.fixed(yes)
+            let aiModel = settings.aiModel ?? settings.aiProvider?.defaultModel
             var failed = 0
             for folder in folders {
                 let start = Date()
@@ -173,13 +207,14 @@ extension Sessions {
                     guard let entry = library.entries.first(where: { $0.folder.lastPathComponent == folder.lastPathComponent }) else {
                         throw ValidationError("\(folder.path) is not a session.")
                     }
-                    guard case .written(let i) = try await SessionEnricher.enrich(entry, library: library, model: chosen, claude: exe, consent: consent) else {
+                    guard case .written(let i) = try await SessionEnricher.enrich(entry, library: library, model: chosen, provider: ai,
+                                                                                  aiModel: aiModel, consent: gate) else {
                         print("\(folder.lastPathComponent): \(entry.displayTitle) (too little to summarize)")
                         continue
                     }
                     #else
-                    guard chosen.usesClaude, let exe else { throw ValidationError("Use --model haiku or --model sonnet here.") }
-                    let i = try await InsightsMaker.make(folder: folder, runner: ClaudeCodeRunner(executable: exe, model: chosen), consent: consent)
+                    guard let ai else { throw ValidationError("Use --model provider here: the model of macOS is not on this system.") }
+                    let i = try await InsightsMaker.make(folder: folder, provider: ai, model: aiModel, consent: gate)
                     #endif
                     print("\(folder.lastPathComponent): \(i.title ?? "-") · \(i.tags.joined(separator: ", ")) (\(Int(Date().timeIntervalSince(start))) s)")
                 } catch {

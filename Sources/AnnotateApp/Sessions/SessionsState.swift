@@ -20,9 +20,9 @@ final class SessionsState {
     let insights: InsightsWorker
     let calendar: CalendarModel
     let storage: StorageModel
+    let dictionary: DictionaryModel
     let settings: SettingsStore
     let search: GlobalSearch
-    let dictionary: DictionaryModel
     /// The agent demo and its guide.
     let demo: DemoCenter
     /// The agents on this Mac and their connection: Settings › Agents and the guide.
@@ -57,7 +57,8 @@ final class SessionsState {
     }
 
     init(library: LibraryModel, settings: SettingsStore = .shared, calendarAccess: (any CalendarAccess)? = GoogleCalendarAccess(),
-         storageBackend: (any StorageBackend)? = nil, agendaURL: URL? = nil, background: Bool = true) {
+         storageBackend: (any StorageBackend)? = nil, agendaURL: URL? = nil, background: Bool = true,
+         dictionaryStore: DictionaryStore? = nil) {
         self.library = library
         self.settings = settings
         insights = InsightsWorker(library: library, settings: settings)
@@ -65,9 +66,10 @@ final class SessionsState {
         calendar = CalendarModel(library: library, access: calendarAccess, agendaURL: agendaURL)
         storage = StorageModel(backend: storageBackend ?? DriveStorageBackend(settings: settings.settings, root: library.library.root),
                                settings: settings, root: library.library.root)
+        // Without a store of its own, only the app reads the real dictionary: a test reads nothing.
+        dictionary = DictionaryModel(store: dictionaryStore ?? (background ? DictionaryStore() : nil))
         search = GlobalSearch(library: library)
-        dictionary = DictionaryModel()
-        demo = DemoCenter(library: library)
+        demo = DemoCenter(library: library, dictionary: dictionaryStore ?? DictionaryStore())
         agentsModel = AgentsModel()
         library.hideShorterThanMs = Int64(settings.settings.hideShorterThanSeconds) * 1000
         storage.onChange = { [weak self] in self?.filesMoved() }
@@ -85,6 +87,7 @@ final class SessionsState {
     private func refreshed() {
         demo.sync(entries: library.library.entries)
         insights.kick()
+        Task { [dictionary] in await dictionary.refresh() }
         calendar.rejoin()
         PosterStore.shared.warm(library.visible.map(\.entry))
         guard let review, let fresh = library.library.entries.first(where: { $0.id == review.entry.id }), fresh != review.entry else { return }
@@ -178,25 +181,31 @@ final class SessionsState {
         self.page = page
     }
 
-    /// Picks who writes names. A writer that sends text off this Mac opens the question first.
+    /// Picks who writes for smart search, from any screen. A provider that sends text off this
+    /// Mac opens the question first, and nothing changes before its button. A provider that is
+    /// not set up yet opens its settings.
     func chooseWriter(_ m: InsightsModel) {
-        guard m.provider != nil else { insights.setModel(m); return }
-        if settings.settings.aiConsent?.covers(m) == true { insights.setModel(m) } else { consent = ConsentRequest(model: m) }
+        switch insights.setModel(m) {
+        case .applied: break
+        case .askFirst: consent = insights.consentRequest()
+        case .needsProvider: show(.settings(.ai))
+        }
     }
 
     /// Writes one name again. An older session that the yes does not cover asks for itself.
     func writeAgain(_ e: LibraryEntry) {
-        if insights.mustAsk(e) { consent = ConsentRequest(model: insights.model, only: e) } else { insights.redo(e) }
+        if insights.mustAsk(e), let ask = insights.consentRequest(only: e) { consent = ask } else { insights.redo(e) }
     }
 
     /// The button in the question. This is the only way from a click to text that leaves this Mac.
+    /// The yes names the provider and destination that the sheet showed; if the settings changed
+    /// since, it covers nothing and nothing is sent.
     func agree(_ request: ConsentRequest, scope: AIConsent.Scope) {
         consent = nil
-        guard let provider = request.model.provider, let destination = request.model.destination else { return }
         if let e = request.only {
-            insights.redo(e, once: AIConsent(provider: provider, destination: destination, scope: .allSessions))
+            insights.redo(e, once: AIConsent(provider: request.provider.rawValue, destination: request.destination, scope: .allSessions))
         } else {
-            insights.setModel(request.model, consent: AIConsent(provider: provider, destination: destination, scope: scope))
+            insights.setModel(.provider, consent: AIConsent(provider: request.provider.rawValue, destination: request.destination, scope: scope))
         }
     }
 

@@ -1,5 +1,6 @@
 import AnnotateCore
 import AnnotateDrive
+import AnnotateInsights
 import AnnotateSpeech
 import Foundation
 
@@ -113,13 +114,15 @@ final class PostSession {
                                                       locale: settings.transcriptLocale, dictionary: dictionary)
                 let report = try await transcriber.transcribeSession(folder: folder)
                 outcome.transcriptSegments = report.segments
-                outcome.newWords = DictionaryNews.newWords(before: wordsBefore, after: dictionary.load())
                 log("transcript of \(name) by \(speech.engine.rawValue): \(report.segments) lines, \(report.fixes ?? 0) words put right.")
             } catch {
                 outcome.transcriptError = "\(error)"
                 log("the transcript of \(name) failed: \(error)")
             }
         }
+        learnWords(folder: folder, dictionary: dictionary)
+        // The people, titles and screenshot text of the session count as new words too.
+        if outcome.transcriptSegments != nil { outcome.newWords = DictionaryNews.newWords(before: wordsBefore, after: dictionary.load()) }
         if let sync {
             do {
                 outcome.syncLink = try await sync.sync(sessionFolder: folder) { _ in }
@@ -135,6 +138,21 @@ final class PostSession {
             }
         }
         return outcome
+    }
+
+    /// Feeds the dictionary from what the session showed, all on this Mac: the people of the
+    /// meeting (active at once), window titles and the text of moment screenshots (candidates
+    /// until a second session or source shows them). The words of agents come in when they write.
+    private nonisolated static func learnWords(folder: URL, dictionary: DictionaryStore) {
+        guard let s = try? AgentSession(folder: folder), s.manifest.demo != true else { return }
+        let learned = (try? DictionaryLearner.learnFromSession(s, in: dictionary)) ?? []
+        // At most 40 screenshots: Vision takes about 0.1 s for each.
+        let text = s.manifest.moments.compactMap(\.screenshot).prefix(40)
+            .compactMap { ScreenReader.text(ofImageAt: folder.appendingPathComponent($0)) }
+            .joined(separator: "\n")
+        let seen = text.isEmpty ? [] : (try? DictionaryLearner.learnFromScreenText(text, session: s, in: dictionary,
+                                                                                    isKnownWord: { EnglishWords.contains($0) })) ?? []
+        if !learned.isEmpty || !seen.isEmpty { log("the dictionary learned \(learned.count + seen.count) words from \(folder.lastPathComponent).") }
     }
 
     /// A session title can hold a percent sign, so the text is not the format.

@@ -40,6 +40,42 @@ final class OnboardingSnapshotTests: XCTestCase {
         }
     }
 
+    /// "Make it searchable": on this Mac by default, then a provider that leaves the Mac shows its
+    /// facts beside its button. Rendering sends nothing and changes no setting.
+    func testSearchableStepShowsTheFactsBeforeAnythingIsSent() throws {
+        let model = OnboardingModel(flow: OnboardingFlow(start: .searchable))
+        let before = model.store.settings
+        let number = OnboardingStep.searchable.number
+        for (name, choice) in [("device", nil), ("codex", AIProviderID.codex), ("openrouter", .openRouter)] as [(String, AIProviderID?)] {
+            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                let view = SearchableStep(model: model, choice: choice, found: [.claudeCode, .codex])
+                try keep(render(view, size: Self.design, appearance: appearance), name: "onboarding-\(number)-searchable-\(name)-\(look).png")
+            }
+        }
+        XCTAssertEqual(model.store.settings, before)
+        XCTAssertTrue(SearchableCopy.note(nil, found: true).contains("Nothing leaves"))
+        let warning = SearchableCopy.note(.codex, found: true)
+        XCTAssertTrue(warning.hasPrefix("This sends text off your Mac"))
+        XCTAssertTrue(warning.contains("OpenAI through Codex"))
+        XCTAssertTrue(warning.contains("Never audio, video or screenshots"))
+        XCTAssertTrue(SearchableCopy.note(.claudeCode, found: true).contains("Anthropic through Claude Code"))
+        XCTAssertEqual(SearchableCopy.button(.codex), "Send to Codex and Turn On")
+    }
+
+    /// The choice in the step is one tap: well under the 200 ms budget.
+    func testAPickInTheSearchableStepIsFast() throws {
+        let model = OnboardingModel(flow: OnboardingFlow(start: .searchable))
+        let host = NSHostingView(rootView: SearchableStep(model: model, choice: .codex, found: [.codex]))
+        host.frame = NSRect(x: 0, y: 0, width: 560, height: 520)
+        host.layoutSubtreeIfNeeded()
+        let start = Date()
+        host.rootView = SearchableStep(model: model, choice: .claudeCode, found: [.codex])
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let ms = Date().timeIntervalSince(start) * 1000
+        XCTAssertLessThan(ms, 200, "a pick took \(Int(ms)) ms")
+    }
+
     func testAStepChangeIsFast() throws {
         let model = OnboardingModel(flow: OnboardingFlow(start: .hotkey))
         let host = NSHostingView(rootView: OnboardingView(model: model))

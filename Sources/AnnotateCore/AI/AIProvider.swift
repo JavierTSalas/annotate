@@ -74,10 +74,14 @@ public enum AIFailure: Error, Equatable, CustomStringConvertible {
     /// Not installed, not signed in, or no key.
     case notAvailable(String)
     case http(Int, String)
+    /// Too many requests or a busy server, and the provider said how many seconds to wait.
+    case busy(Int, retryAfter: TimeInterval)
     case network(String)
     case timeout
     /// The model did not call the tool and gave no JSON.
     case noAnswer
+    /// The answer stopped at the limit of output tokens. The loop asks again with more room.
+    case truncated
     /// The answer did not pass the checks, also after the repair turns.
     case invalid([String])
     /// A local agent failed or broke its isolation.
@@ -91,8 +95,8 @@ public enum AIFailure: Error, Equatable, CustomStringConvertible {
     public var isRetryable: Bool {
         switch self {
         case .http(let status, _): return status == 408 || status == 429 || status >= 500
-        case .network, .timeout: return true
-        case .notAvailable, .noAnswer, .invalid, .agent, .noConsent, .kept: return false
+        case .busy, .network, .timeout: return true
+        case .notAvailable, .noAnswer, .truncated, .invalid, .agent, .noConsent, .kept: return false
         }
     }
 
@@ -102,9 +106,11 @@ public enum AIFailure: Error, Equatable, CustomStringConvertible {
         case .http(401, _), .http(403, _): return "The provider refused the key. Check it in Settings."
         case .http(429, _): return "The provider has too many requests now. Annotate tries again later."
         case .http(let status, let body): return "The provider answered \(status). \(body)".trimmingCharacters(in: .whitespaces)
+        case .busy(_, let seconds): return "The provider is busy. Annotate tries again in \(Int(seconds.rounded(.up))) s."
         case .network(let why): return "No connection to the provider. \(why)"
         case .timeout: return "The provider did not answer in time."
         case .noAnswer: return "The model gave no answer in the shape that Annotate asked for."
+        case .truncated: return "The answer of the model was too long and stopped in the middle."
         case .invalid(let errors): return "The answer of the model was not valid: " + errors.prefix(3).joined(separator: "; ")
         case .agent(let text): return text
         case .noConsent(let destination): return "Annotate does not send text to \(destination) without your yes. Turn it on in Settings."

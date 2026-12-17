@@ -37,6 +37,9 @@ extension AnnotateSettings {
         case onboardingCompleted = "onboarding_completed"
         case onboardingStep = "onboarding_step"
         case sessionInsightsModel = "session_insights_model"
+        case aiProvider = "ai_provider"
+        case aiModel = "ai_model"
+        case aiEndpoint = "ai_endpoint"
         case appearance
 
         /// One line for `annotate settings show` and `--help`.
@@ -74,7 +77,10 @@ extension AnnotateSettings {
             case .notifyNewWords: return "Name the new dictionary words in a banner: true or false."
             case .notifySyncFailure: return "A banner when a session did not sync: true or false."
             case .onboardingStep: return "The onboarding step to resume after a restart. 'none' clears it."
-            case .sessionInsightsModel: return "Who writes session names, summaries and tags: off, device (private, on this Mac), or haiku or sonnet (Claude Code with your login)."
+            case .sessionInsightsModel: return "Smart search, who writes session names, summaries and tags: off, device (private, on this Mac) or provider (the ai_provider; text leaves the Mac only after your yes in the app)."
+            case .aiProvider: return "The AI provider of smart search: none, claude_code, codex, openrouter or openai_compatible. A key goes in the Keychain, never here."
+            case .aiModel: return "The model of the AI provider, for example haiku or openai/gpt-5-mini. 'default' uses the default of the provider."
+            case .aiEndpoint: return "The base URL of an OpenAI-compatible endpoint, for example http://localhost:11434/v1. 'none' clears it."
             case .appearance: return "Window appearance: system, light or dark."
             }
         }
@@ -126,6 +132,9 @@ extension AnnotateSettings {
         case .onboardingCompleted: return String(onboardingCompleted)
         case .onboardingStep: return onboardingStep?.rawValue ?? "none"
         case .sessionInsightsModel: return sessionInsightsModel.rawValue
+        case .aiProvider: return aiProvider?.rawValue ?? "none"
+        case .aiModel: return aiModel ?? "default"
+        case .aiEndpoint: return aiEndpoint ?? "none"
         case .appearance: return appearance.rawValue
         }
     }
@@ -217,10 +226,31 @@ extension AnnotateSettings {
             }
             onboardingStep = step
         case .sessionInsightsModel:
+            if InsightsModel.legacyClaudeModels.contains(raw.lowercased()) {
+                // The words of an older version: Claude Code with that model.
+                sessionInsightsModel = .provider
+                aiProvider = .claudeCode
+                aiModel = raw.lowercased()
+                break
+            }
             guard let model = InsightsModel(rawValue: raw.lowercased()) else {
                 throw fail("use one of \(InsightsModel.allCases.map(\.rawValue).joined(separator: ", "))")
             }
             sessionInsightsModel = model
+        case .aiProvider:
+            if raw.isEmpty || raw.lowercased() == "none" { aiProvider = nil; break }
+            guard let id = AIProviderID(rawValue: raw.lowercased()) else {
+                throw fail("use none or one of \(AIProviderID.allCases.map(\.rawValue).joined(separator: ", "))")
+            }
+            aiProvider = id
+        case .aiModel:
+            if raw.isEmpty || raw.lowercased() == "default" { aiModel = nil; break }
+            guard !raw.contains(where: \.isWhitespace), raw.count <= 200 else { throw fail("use a model name without spaces") }
+            aiModel = raw
+        case .aiEndpoint:
+            if raw.isEmpty || raw.lowercased() == "none" { aiEndpoint = nil; break }
+            guard AIEndpoint.parse(raw) != nil else { throw fail("use an http or https URL, for example http://localhost:11434/v1") }
+            aiEndpoint = raw
         case .appearance:
             guard let mode = Appearance(rawValue: raw.lowercased()) else { throw fail("use system, light or dark") }
             appearance = mode

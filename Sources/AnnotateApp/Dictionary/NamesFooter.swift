@@ -1,14 +1,14 @@
 import AnnotateCore
 import SwiftUI
 
-/// What writes the names, and whether it is done.
+/// Smart search in the sidebar: who writes, and the state. "Smart search · Codex · up to date".
 struct NamesFooter: View {
     let state: SessionsState
     private var worker: InsightsWorker { state.insights }
 
     var body: some View {
         Button {
-            if let m = worker.waitsForYes { state.consent = ConsentRequest(model: m) } else { state.show(.settings(.sync)) }
+            if worker.waitsForYes, let ask = worker.consentRequest() { state.consent = ask } else { state.show(.settings(.ai)) }
         } label: {
             HStack(spacing: 9) {
                 Group {
@@ -24,7 +24,9 @@ struct NamesFooter: View {
             .padding(.horizontal, 17).frame(minHeight: 42).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(worker.statusText + (worker.waitsForYes == nil ? ". Click for the settings." : ". Click to see what it sends."))
+        .help(worker.statusText + (worker.waitsForYes ? ". Click to see what it sends." : ". Click for the settings."))
+        .accessibilityLabel(worker.statusText)
+        .accessibilityHint(worker.waitsForYes ? "Shows what smart search would send, and where." : "Opens the settings of smart search.")
     }
 
     private var trouble: Bool {
