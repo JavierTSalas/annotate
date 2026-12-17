@@ -60,6 +60,32 @@ final class SegmentBuilderTests: XCTestCase {
         XCTAssertEqual(lines[0].startedAt, UTCStamp("2026-12-17T04:49:01.620Z"))
     }
 
+    /// A result without word times starts where the result before it ended.
+    /// The level envelope moves the line to where speech really starts.
+    func testEnvelopeMovesLineToTheSpeech() {
+        // 20 ms frames: silence to 1.7 s, speech 1.7 s to 3.0 s, silence after.
+        var envelope = [Float](repeating: 0.001, count: 250)
+        for i in 85..<150 { envelope[i] = 0.2 }
+        let phrase = RecognizedPhrase(text: "Second sentence.", start: 0.4, end: 4.0)
+        let lines = SegmentBuilder().segments(from: [phrase], speaker: .others, recordingStartedAt: recordingStart,
+                                              envelope: envelope, envelopeFrameMs: 20)
+        XCTAssertEqual(Double(lines[0].offsetMs), 1_680, accuracy: 20)
+        XCTAssertEqual(Double(lines[0].endedAt.milliseconds(since: recordingStart)), 3_020, accuracy: 20)
+    }
+
+    func testEnvelopeNeverMakesALineLongerOrMovesASilentLine() {
+        let loud = [Float](repeating: 0.3, count: 100)
+        let phrase = RecognizedPhrase(text: "All sound.", start: 0.5, end: 1.0)
+        let lines = SegmentBuilder().segments(from: [phrase], speaker: .me, recordingStartedAt: recordingStart,
+                                              envelope: loud)
+        XCTAssertEqual(lines[0].offsetMs, 500)
+        XCTAssertEqual(lines[0].endedAt.milliseconds(since: recordingStart), 1_000)
+        let quiet = [Float](repeating: 0, count: 100)
+        let still = SegmentBuilder().segments(from: [phrase], speaker: .me, recordingStartedAt: recordingStart,
+                                              envelope: quiet)
+        XCTAssertEqual(still[0].offsetMs, 500)
+    }
+
     func testDropsEmptyAndPunctuationOnlyLines() {
         let phrases = [RecognizedPhrase(text: " ", start: 0, end: 1), RecognizedPhrase(text: "...", start: 1, end: 2)]
         XCTAssertTrue(SegmentBuilder().segments(from: phrases, speaker: .me, recordingStartedAt: recordingStart).isEmpty)

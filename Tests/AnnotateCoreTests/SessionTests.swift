@@ -167,6 +167,19 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(merged.map(\.startedAt), merged.map(\.startedAt).sorted())
     }
 
+    func testEchoThatSpansTwoSystemLinesIsDropped() {
+        func seg(_ s: Speaker, _ from: Int64, _ to: Int64, _ text: String) -> TranscriptSegment {
+            TranscriptSegment(speaker: s, startedAt: start.advanced(byMilliseconds: from),
+                              endedAt: start.advanced(byMilliseconds: to), offsetMs: from, text: text)
+        }
+        let system = [seg(.others, 5_000, 7_000, "Second sentence of the test."),
+                      seg(.others, 7_200, 9_000, "It has more words.")]
+        let merged = TranscriptMerger.merge(microphone: [
+            seg(.me, 5_300, 9_100, "sentence of the test it has more words"),
+        ], system: system)
+        XCTAssertEqual(merged.map(\.speaker), [.others, .others])
+    }
+
     func testARecordingWithAnUnknownAudioSourceStillLoads() throws {
         let json = """
         {"file":"recording_2026-12-17T04-49-00.120Z.mp4","started_at":"2026-12-17T04:49:00.120Z",

@@ -26,9 +26,14 @@ public struct SegmentBuilder: Sendable {
     ///   - trackOffsetMs: where the audio file starts in the recording, in
     ///     milliseconds. Usually 0. It is not 0 when the first audio sample
     ///     comes after the first video frame.
+    ///   - envelope: RMS level per frame of the audio file. When given, each
+    ///     line is shrunk to the frames that hold sound, because a result
+    ///     without word times starts where the result before it ended.
     public func segments(from phrases: [RecognizedPhrase], speaker: Speaker,
-                         recordingStartedAt: UTCStamp, trackOffsetMs: Int64 = 0) -> [TranscriptSegment] {
+                         recordingStartedAt: UTCStamp, trackOffsetMs: Int64 = 0,
+                         envelope: [Float] = [], envelopeFrameMs: Int = 20) -> [TranscriptSegment] {
         let lines = phrases.sorted { $0.start < $1.start }.flatMap(cut)
+            .map { trim($0, envelope: envelope, frameMs: envelopeFrameMs) }
         return lines.compactMap { line in
             let text = Self.normalize(line.text)
             guard text.contains(where: { $0.isLetter || $0.isNumber }) else { return nil }
@@ -78,6 +83,27 @@ public struct SegmentBuilder: Sendable {
         }
         if let line = current { lines.append(line) }
         return lines
+    }
+
+    /// Shrinks a line to the frames that hold sound: frames at 15 % or more
+    /// of the loudest frame of the line, plus one frame on each side. It never
+    /// makes a line longer, and it keeps a line with no sound as it is.
+    func trim(_ line: Line, envelope: [Float], frameMs: Int) -> Line {
+        guard !envelope.isEmpty, frameMs > 0 else { return line }
+        let frame = Double(frameMs) / 1000
+        let first = max(0, Int(line.start / frame))
+        let last = min(envelope.count - 1, Int((line.end / frame).rounded(.up)))
+        guard first <= last else { return line }
+        let region = envelope[first...last]
+        guard let loudest = region.max(), loudest > 0.002 else { return line }
+        let threshold = loudest * 0.15
+        guard let on = region.firstIndex(where: { $0 >= threshold }),
+              let off = region.lastIndex(where: { $0 >= threshold }) else { return line }
+        var out = line
+        out.start = max(line.start, Double(on - 1) * frame)
+        out.end = min(line.end, Double(off + 2) * frame)
+        if out.end < out.start { out.end = out.start }
+        return out
     }
 
     static func endsSentence(_ text: String) -> Bool {

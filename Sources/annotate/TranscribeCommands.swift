@@ -31,6 +31,8 @@ struct Transcribe: AsyncParsableCommand {
     var locale: String?
     @Flag(help: "List the supported and the installed locales.") var listLocales = false
     @Flag(help: "Download the speech model for the locale, then exit.") var prepare = false
+    @Flag(help: "With --audio: print the raw recognizer results with word times, as JSON. For diagnosis.")
+    var phrases = false
     @Flag(help: "Print JSON.") var json = false
     @Flag(help: "Print no progress.") var quiet = false
 
@@ -66,6 +68,16 @@ struct Transcribe: AsyncParsableCommand {
 
         let transcriber = OnDeviceTranscriber(recognizer: AppleSpeechRecognizer(), extractor: AVAudioExtractor(),
                                               locale: localeID, progress: progress)
+        if let audio, phrases {
+            let work = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-phrases-\(UUID().uuidString).caf")
+            defer { try? FileManager.default.removeItem(at: work) }
+            let extracted = try await AVAudioExtractor().extract(from: folderURL(audio), audioTrackIndex: track, to: work)
+            let result = try await AppleSpeechRecognizer().recognize(audioFile: extracted.url, locale: localeID,
+                                                                     progress: progress)
+            Self.endProgressLine(enabled: !quiet && !json)
+            return try printJSON(result)
+        }
+
         if let audio {
             var start = UTCStamp.now()
             if let startedAt {

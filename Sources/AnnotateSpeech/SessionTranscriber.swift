@@ -10,12 +10,19 @@ public struct ExtractedAudio: Sendable, Equatable {
     public var durationMs: Int64
     /// Highest absolute sample value, 0 to 1. Close to 0 means silence.
     public var peak: Float
+    /// RMS level of each frame of `envelopeFrameMs`, from the start of the
+    /// file. Used to find where speech really starts and ends in a line.
+    public var envelope: [Float]
+    public var envelopeFrameMs: Int
 
-    public init(url: URL, startOffsetMs: Int64, durationMs: Int64, peak: Float) {
+    public init(url: URL, startOffsetMs: Int64, durationMs: Int64, peak: Float,
+                envelope: [Float] = [], envelopeFrameMs: Int = 20) {
         self.url = url
         self.startOffsetMs = startOffsetMs
         self.durationMs = durationMs
         self.peak = peak
+        self.envelope = envelope
+        self.envelopeFrameMs = envelopeFrameMs
     }
 
     /// A track that a disabled source filled with silence.
@@ -244,7 +251,8 @@ public struct OnDeviceTranscriber: AudioTranscribing {
         if audio.isSilent { return ([], audio) }
         let phrases = try await recognizer.recognize(audioFile: audio.url, locale: locale, progress: progress)
         let segments = builder.segments(from: phrases, speaker: speaker, recordingStartedAt: recordingStartedAt,
-                                        trackOffsetMs: audio.startOffsetMs)
+                                        trackOffsetMs: audio.startOffsetMs, envelope: audio.envelope,
+                                        envelopeFrameMs: audio.envelopeFrameMs)
         return (segments, audio)
     }
 
