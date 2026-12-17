@@ -106,6 +106,31 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertFalse(model.restartIsSlow)
     }
 
+    func testARestartStartsTheBundleOrTheBareProgram() {
+        XCTAssertEqual(PermissionCenter.startCommand(for: URL(fileURLWithPath: "/Applications/Annotate.app")),
+                       "/usr/bin/open -n '/Applications/Annotate.app'")
+        let bare = PermissionCenter.startCommand(for: URL(fileURLWithPath: "/tmp/build/debug"),
+                                                 executable: URL(fileURLWithPath: "/tmp/build/debug/AnnotateApp"))
+        XCTAssertEqual(bare, "'/tmp/build/debug/AnnotateApp' >/dev/null 2>&1 &")
+        XCTAssertNil(PermissionCenter.startCommand(for: URL(fileURLWithPath: "/tmp/build/debug"), executable: nil))
+    }
+
+    func testTheQuitLogNamesTheSender() {
+        XCTAssertEqual(QuitSource.describe(pid: 7, own: 7) { _ in nil }, "Annotate itself, by an Apple event")
+        XCTAssertEqual(QuitSource.describe(pid: 9, own: 7) { _ in nil }, "a process with no app, pid 9")
+        // No Apple event runs in a test: the quit comes from Annotate.
+        XCTAssertTrue(QuitSource.current.hasPrefix("Annotate itself"))
+    }
+
+    func testANewWindowIsHeldInFrontForItsFirstSeconds() {
+        XCTAssertEqual(FrontHold.checks, FrontHold.checks.sorted())
+        XCTAssertLessThanOrEqual(FrontHold.checks.last ?? 0, 3, "The window must go back to its level after 3 s")
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                              styleMask: [.titled], backing: .buffered, defer: true)
+        // A window that is not on the screen is not in front.
+        XCTAssertFalse(FrontHold.isInFront(window))
+    }
+
     // MARK: Permission guide
 
     func testAppInstallerRules() throws {

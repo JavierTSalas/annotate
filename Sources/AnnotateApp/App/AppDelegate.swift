@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // One log line names who asked: Annotate, the Dock, System Settings or another process.
+        QuitSource.note()
         guard let model, !quitting else { return .terminateNow }
         quitting = true
         // A recording must reach the disk, so its stop has no time limit.

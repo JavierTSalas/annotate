@@ -122,6 +122,9 @@ final class PermissionCenter {
     private(set) var systemAudioLevel: Double = 0
 
     @ObservationIgnored private var registeredForScreenRecording = false
+    /// The helper of a restart, and what it starts. See `relaunch`.
+    @ObservationIgnored private var restartHelper: Process?
+    @ObservationIgnored private var restartCommand: String?
     @ObservationIgnored private var meter: SystemAudioMeter?
     @ObservationIgnored private var meterTimer: Timer?
     @ObservationIgnored private var meterRestarts = 0
@@ -351,23 +354,40 @@ final class PermissionCenter {
     /// - Returns: false when the helper that starts the new copy did not start. Then nothing quits.
     @discardableResult
     func relaunch(from app: URL? = nil, force: Bool = false) -> Bool {
-        let pid = ProcessInfo.processInfo.processIdentifier
-        let bundle = app ?? Bundle.main.bundleURL
-        let target: String
-        if bundle.pathExtension == "app" {
-            // `-n` starts a new copy also when macOS still lists the old one.
-            target = "/usr/bin/open -n \(Self.quoted(bundle.path))"
-        } else if let exe = Bundle.main.executableURL {
-            target = "\(Self.quoted(exe.path)) >/dev/null 2>&1 &"
-        } else {
+        guard startRestartHelper(for: app ?? Bundle.main.bundleURL) else { return false }
+        let recording: Bool = LiveApp.model?.session.isRecording ?? false
+        if force, !recording { Self.exitIfQuitHangs(after: 2) }
+        NSApp.terminate(nil)
+        return true
+    }
+
+    /// The command that starts a copy of Annotate. Nil when there is nothing to start.
+    static func startCommand(for bundle: URL, executable: URL? = Bundle.main.executableURL) -> String? {
+        if bundle.pathExtension == "app" { return RestartScript.open(bundle: bundle.path) }
+        return executable.map { RestartScript.run(executable: $0.path) }
+    }
+
+    /// Starts the helper that opens the new copy when this process ends.
+    /// One helper for each start command: a second "Restart Now" must not start a second copy.
+    private func startRestartHelper(for bundle: URL) -> Bool {
+        guard let start = Self.startCommand(for: bundle) else {
             log.error("Restart failed: no app to start")
             return false
         }
-        // The helper waits for this process to end, lets macOS forget it, and starts the new copy.
-        let script = "while /bin/kill -0 \(pid) 2>/dev/null; do /bin/sleep 0.1; done; /bin/sleep 0.3; \(target)"
+        if let helper = restartHelper, helper.isRunning {
+            if restartCommand == start {
+                log.notice("Restarting. Helper \(helper.processIdentifier) waits already")
+                return true
+            }
+            // Another target, for example the copy in Applications. The old helper must not start its copy.
+            helper.terminate()
+        }
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let name = Bundle.main.executableURL?.lastPathComponent ?? "Annotate"
+        let script = RestartScript(pid: pid, uid: getuid(), processName: name, start: start)
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", script]
+        task.arguments = ["-c", script.text]
         do {
             try task.run()
         } catch {
@@ -378,10 +398,9 @@ final class PermissionCenter {
             log.error("Restart failed: the helper ended at once")
             return false
         }
-        log.notice("Restarting. Helper \(task.processIdentifier) waits for \(pid), force \(force)")
-        let recording: Bool = LiveApp.model?.session.isRecording ?? false
-        if force, !recording { Self.exitIfQuitHangs(after: 2) }
-        NSApp.terminate(nil)
+        restartHelper = task
+        restartCommand = start
+        log.notice("Restarting. Helper \(task.processIdentifier) waits for \(pid)")
         return true
     }
 
@@ -391,9 +410,5 @@ final class PermissionCenter {
             NSLog("Annotate: the quit for a restart did not finish in time. The app ends now.")
             exit(0)
         }
-    }
-
-    private static func quoted(_ path: String) -> String {
-        "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }

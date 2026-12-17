@@ -71,6 +71,8 @@ enum Onboarding {
         w.isMovableByWindowBackground = false
         w.isReleasedWhenClosed = false
         w.identifier = NSUserInterfaceItemIdentifier("annotate.onboarding")
+        // Shows in the Space that the person looks at, also beside a full screen app.
+        w.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         w.center()
         model.onClose = { [weak w] in w?.close() }
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
@@ -86,10 +88,46 @@ enum Onboarding {
         WindowLift.track(w)
         bringToFront()
         model.started()
-        // A menu bar app that starts from `open`, or after a restart, can come up behind other windows.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            bringToFront()
+        FrontHold.start(w)
+    }
+}
+
+/// Keeps a new window in front for its first seconds.
+///
+/// Annotate is a menu bar app. When it starts from `open`, or after a restart,
+/// macOS does not always make it the active app, and the window can come up
+/// behind the windows of other apps. So the window starts above them, and
+/// Annotate asks again to be the active app until the window is the key window.
+@MainActor
+enum FrontHold {
+    /// The times of the checks, in seconds after the window shows.
+    static let checks: [Double] = [0.3, 0.8, 1.6, 3.0]
+
+    static func start(_ window: NSWindow) {
+        // The pen has its own level for this window. See `WindowLift`.
+        if !LiveApp.penOn { window.level = .floating }
+        Task { @MainActor [weak window] in
+            var last = 0.0
+            for time in checks {
+                try? await Task.sleep(for: .milliseconds(Int((time - last) * 1000)))
+                last = time
+                guard let window, window.isVisible else { return }
+                if isInFront(window) { break }
+                NSApplication.shared.activate()
+                NSRunningApplication.current.activate(options: [])
+                window.makeKeyAndOrderFront(nil)
+                window.orderFrontRegardless()
+            }
+            guard let window, window.isVisible else { return }
+            // Back to the level of the pen state. The window stays in front of its level.
+            WindowLift.apply()
+            if window.level == .floating { window.level = .normal }
+            if !isInFront(window) { window.orderFrontRegardless() }
         }
+    }
+
+    /// True when the person can type into the window.
+    static func isInFront(_ window: NSWindow) -> Bool {
+        NSApplication.shared.isActive && window.isKeyWindow
     }
 }
