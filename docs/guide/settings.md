@@ -18,8 +18,8 @@ The app, the CLI and the tests read the same file. Keys use snake_case. A key th
 | `wheel_hold_ms` | `180` | Hold time that opens the wheel, in ms |
 | `ink_color` | `#FF5A36` | Ink color, `#RRGGBB` |
 | `ink_width` | `4` | Ink width in points |
-| `record_system_audio` | `true` | Record the call on track 1 |
-| `record_microphone` | `true` | Record your microphone on track 2 |
+| `record_system_audio` | `true` | Record the call on track 2 |
+| `record_microphone` | `true` | Record your microphone on track 3 |
 | `max_long_edge_px` | `2560` | Largest video edge, in pixels |
 | `frames_per_second` | `30` | Video frame rate |
 | `sessions_root` | `~/Movies/Annotate` | The folder for sessions |

@@ -22,6 +22,7 @@ Annotate is an early build. Each section shows one mark.
 | [Record](recording.md) | Record the screen with the meeting audio. Get a transcript. |
 | [Google Meet](google-meet.md) | Make your ink visible to the call. Get clean audio. |
 | [Whiteboard and playground](modes.md) | Draw on a blank canvas, or practice |
+| [Meeting review](review.md) | Watch a session and jump to its moments |
 | [Google Drive](drive.md) | Sync sessions to Drive |
 | [Settings](settings.md) | Change expiry, hotkey, ink, audio, folder, sync |
 | [Troubleshooting](troubleshooting.md) | Fix permissions, missing audio, missing ink |

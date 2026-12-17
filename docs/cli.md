@@ -110,7 +110,9 @@ annotate sessions verify "$(annotate simulate --out /tmp/sessions)"
 
 ## capture record
 
-**In review.** Record a session: video, system audio (track 1) and microphone (track 2).
+**In review.** Record a session: video, system audio and microphone.
+
+The session format now has three audio tracks: 1 mix, 2 system, 3 microphone. The help text in PR 2 still names two tracks. Find a track by its `source`, not by its index.
 Ctrl-C stops early and keeps the recording.
 
 ```text
@@ -130,8 +132,8 @@ annotate capture record [--seconds <n>] [--out <dir>] [--title <title>]
 | `--display <id>` | main display | The display to record, from `annotate doctor` |
 | `--exclude-window <id>` | none | A window id to leave out of the video. Repeat for more. |
 | `--microphone-id <id>` | system default | Microphone device id, from `annotate doctor` |
-| `--no-system-audio` | off | Do not record system audio. Track 1 holds silence. |
-| `--no-microphone` | off | Do not record the microphone. Track 2 holds silence. |
+| `--no-system-audio` | off | Do not record system audio. That track holds silence. |
+| `--no-microphone` | off | Do not record the microphone. That track holds silence. |
 | `--codec <codec>` | `hevc`, then `h264` | Video codec |
 | `--fragment-seconds <n>` | `2` | Seconds between fragments. A killed recording keeps all but the last fragment. |
 | `--max-long-edge <px>` | `2560` | Long edge of the video, in pixels |
@@ -206,6 +208,8 @@ These commands are designed and not built. The names can change.
 | `annotate moments <session>` | List moments by UTC time or video offset |
 | `annotate transcript <session> --from <t> --to <t>` | Read a transcript window |
 | `annotate sessions export <session> --for-agent` | One compact bundle for a model |
+| `annotate sessions render <session>` | Write `review.html` and `review-data.js` into a session folder |
+| `annotate review [<session>] [--port <n>]` | Serve the review page, or a library of all sessions, on `127.0.0.1` |
 | `annotate mcp` | A read-only MCP server over stdio for agents |
 
 The app commands talk to the running app over a Unix socket at `~/Library/Application Support/Annotate/control.sock`.

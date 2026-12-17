@@ -41,7 +41,7 @@ These commands reset the grant for every app.
 
 - Check that `record_system_audio` is `true` in [Settings](settings.md).
 - Check that the Screen Recording permission is on. It also covers system audio.
-- Play a sound and run `annotate capture record --seconds 5 --json`. Track 1 (`system_audio`) must show `frames` more than 0, and `silenceFilled` must be `false`.
+- Play a sound and run `annotate capture record --seconds 5 --json`. The `system_audio` track must show `frames` more than 0, and `silenceFilled` must be `false`.
 
 ### The recording has no sound from me
 

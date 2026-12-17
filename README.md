@@ -35,10 +35,11 @@ Annotate puts all of them on one clock.
 | --- | --- |
 | **Draw** | Pencil, eraser, undo, redo, clear all. Nothing else. One hotkey, ⌃⌥A. Hold it for a wheel. |
 | **Fade** | All ink fades 60 s after your last stroke. One timer, so nothing disappears mid-thought. Undo brings it back. |
-| **Record** | The screen, the meeting audio and your microphone, as two separate tracks. Your disk first. |
+| **Record** | The screen, the meeting audio and your microphone, Three audio tracks: the mix, the others, you. Your disk first. |
 | **Moments** | Each burst of drawing saves a screenshot at the last pen-up, the strokes, and the words spoken around it. |
 | **One clock** | Every file name is a UTC time. Screenshot time minus recording time is the offset into the video. |
 | **Sync** | The session folder goes to Google Drive. |
+| **Review** | Double-click `review.html` in a session folder. Watch the meeting, jump to each moment, read who said what. No install, no account, no server. *(Planned)* |
 | **Agents** | `SESSION.md` gives the whole meeting as text with image links. A model reads it without the video. |
 
 Pen on is always obvious: a pen cursor, a thin coral glow at the screen edge, and a filled menu bar icon.
@@ -95,7 +96,8 @@ annotate sessions show "/tmp/sessions/<folder>"
     SESSION.md                                 the timeline as text: moments, words, image links
     session.json                               the manifest
     events.jsonl                               append-only log, written during the meeting
-    recording_2026-12-17T04-49-00.120Z.mp4     video, track 1 others, track 2 me
+    recording_2026-12-17T04-49-00.120Z.mp4     video, audio tracks: 1 mix, 2 others, 3 me
+    review.html                                the meeting page: video, timeline, transcript, moments (planned)
     transcript.md                              who said what, in UTC
     moments/2026-12-17T04-49-06.720Z.png       the screen with your ink, at the last pen-up
     moments/2026-12-17T04-49-06.720Z.json      the strokes of that moment
@@ -120,6 +122,7 @@ Find a moment in the video with subtraction:
 | [User guide](docs/guide/README.md) | Drawing, the wheel, expiry, moments, recording, whiteboard, playground, Drive, Meet |
 | [CLI reference](docs/cli.md) | Every `annotate` command and option |
 | [Session format](docs/session-format.md) | The folder, file names, JSON fields, time rules |
+| [Meeting review](docs/guide/review.md) | The local meeting page, and how a teammate opens it |
 | [Privacy](docs/privacy.md) | What is recorded, where it is stored, what leaves your Mac |
 | [Troubleshooting](docs/guide/troubleshooting.md) | Permissions, the monthly prompt, missing audio |
 | [Brand](docs/brand/README.md) | Mark, color, type, motion |

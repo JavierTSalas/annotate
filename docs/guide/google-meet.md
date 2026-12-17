@@ -41,7 +41,7 @@ annotate doctor
 annotate capture record --seconds 10 --json
 ```
 
-In the JSON, `recording.audio` has one entry for each track. `frames` must be more than 0 for both tracks. *(In review)*
+In the JSON, `recording.audio` has one entry for each track. `frames` must be more than 0 for the system and microphone tracks. *(In review)*
 
 ## Tell the others
 

@@ -7,11 +7,11 @@
 | Data | When | Where it goes |
 | --- | --- | --- |
 | Screen video of one display, with your ink | Only while Recording is on | The session folder |
-| System audio: the other people in the call, and any other sound your Mac plays | Only while Recording is on | Track 1 of the recording |
-| Your microphone | Only while Recording is on | Track 2 of the recording |
+| System audio: the other people in the call, and any other sound your Mac plays | Only while Recording is on | Track 2 of the recording, and the mix on track 1 |
+| Your microphone | Only while Recording is on | Track 3 of the recording, and the mix on track 1 |
 | A screenshot at the end of each moment | Each time you draw in screen or whiteboard mode, with or without a recording | `moments/` |
 | Your strokes | Same as screenshots | `session.json`, `moments/*.json` |
-| A transcript of both tracks | After you stop, when the transcript is on | `transcript.json`, `transcript.md` |
+| A transcript of the system and microphone tracks | After you stop, when the transcript is on | `transcript.json`, `transcript.md` |
 
 The screenshot shows the whole display. It can show notifications, other windows and private data. Turn on **Do Not Disturb** during calls.
 
@@ -40,6 +40,8 @@ To delete a session, delete its folder.
 | Session folders | You turn on Google sign-in sync | Your Google Drive, `Annotate/` folder |
 | Session folders | You turn on Drive folder sync | The Google Drive for desktop folder. Google's app uploads it. |
 | Nothing else | | |
+
+The review page (`review.html`, planned) makes no network request. `annotate review` serves pages on `127.0.0.1` only. Other computers cannot reach it.
 
 - The transcript runs on your Mac with Apple SpeechAnalyzer. Audio is not sent to Apple or to anyone else. macOS may download the speech model once.
 - Google sign-in asks for `drive.file` only. Annotate can reach only the files it created. It cannot read the rest of your Drive.
