@@ -45,6 +45,8 @@ public final class ScreenRecorder: @unchecked Sendable {
         /// Problems found while recording, such as a silent system audio
         /// tap. The app can show them.
         public var warnings: [String] = []
+        /// "tap", "screencapturekit" or "none"; nil for the synthetic source.
+        public var systemAudioSource: String?
         public var durationMs: Int64 { endedHostMs - startedHostMs }
     }
 
@@ -405,6 +407,7 @@ public final class ScreenRecorder: @unchecked Sendable {
             queue.async { self.finish(at: stopTime, continuation) }
         }
         result.warnings = source.warnings
+        result.systemAudioSource = source.systemAudioRoute
         if settings.optimizeAfterStop {
             // A failure keeps the fragmented file, which still plays.
             if (try? await Remuxer.optimizeForPlayback(result.file)) != nil {

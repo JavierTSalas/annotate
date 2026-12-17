@@ -93,6 +93,23 @@ final class ResamplerTests: XCTestCase {
         XCTAssertLessThan(result.resampler.report.maxDriftMs, 1)
     }
 
+    func testClockDriftReanchorsToTheInputTime() throws {
+        let r = AudioResampler(sampleRate: 48_000, channels: 2, report: AudioTrackReport(source: "test", index: 1))
+        for i in 0..<10 {
+            _ = try r.process(tone(rate: 48_000, channels: 2, frames: 480, start: Int64(i * 480)))
+        }
+        XCTAssertEqual(r.report.driftResets, 0)
+        // The device clock jumps 30 ms ahead: under the 100 ms gap limit,
+        // over the 20 ms drift limit.
+        let jumped = Int64(10 * 480 + 1_440)
+        let out = try XCTUnwrap(r.process(tone(rate: 48_000, channels: 2, frames: 480, start: jumped)))
+        XCTAssertEqual(r.report.driftResets, 1)
+        XCTAssertEqual(r.report.gaps, 0)
+        let expected = CMTime(value: 1_000 * 48_000 + jumped, timescale: 48_000)
+        XCTAssertEqual(CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(out)), CMTimeGetSeconds(expected),
+                       accuracy: 0.001)
+    }
+
     func testAirPodsMicrophoneAt24kBecomes48kMono() throws {
         let result = try run(rate: 24_000, channels: 1, outChannels: 1)
         XCTAssertEqual(Double(result.frames), 48_000, accuracy: 600)
@@ -408,7 +425,7 @@ final class RecorderTests: XCTestCase {
             let hit = try XCTUnwrap(s.firstIndex { abs($0) > 0.15 }, "track \(index) has no click")
             firstClick[index] = Double(hit) / 48_000
         }
-        print("click at: \(firstClick)")
+        print("click at: \(firstClick), started \(result.startedHostMs), audio: \(result.audio)")
         let times = firstClick.values
         XCTAssertLessThan(times.max()! - times.min()!, 0.02, "\(firstClick)")
         // The source starts just before frame 0, so the click is near 1.0 s.
