@@ -61,11 +61,21 @@ final class OnboardingSnapshotTests: XCTestCase {
     func testOnboardingIsAPageOfTheMainWindow() async throws {
         let root = settingsFile.deletingLastPathComponent().appendingPathComponent("sessions")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let main = SessionsWindow(root: root, syncQueueURL: nil, live: false)
-        let window = try XCTUnwrap(main.window)
-        let host = try XCTUnwrap(window.contentView)
-        let windowsBefore = NSApp.windows.count
+        var main = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+        var window = try XCTUnwrap(main.window)
+        var host = try XCTUnwrap(window.contentView)
+        var windowsBefore = NSApp.windows.count
         for (name, size) in [("small", Self.design), ("wide", Self.wide)] {
+            if name == "wide" {
+                // A window of its own: the page of the small one is still on its way out.
+                XCTAssertEqual(NSApp.windows.count, windowsBefore, "onboarding opens no window")
+                main = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+                window = try XCTUnwrap(main.window)
+                host = try XCTUnwrap(window.contentView)
+                windowsBefore = NSApp.windows.count
+            }
+            // The tour draws its end at once: no wait in a test.
+            main.state.inkTourMoves = false
             window.setContentSize(size)
             host.layoutSubtreeIfNeeded()
             host.display()
@@ -95,8 +105,8 @@ final class OnboardingSnapshotTests: XCTestCase {
             XCTAssertTrue(main.state.inkTour)
         }
         XCTAssertEqual(NSApp.windows.count, windowsBefore, "onboarding opens no window")
-        // The tour brings the sidebar in, then the pen writes its notes. Let it play out.
-        try await Task.sleep(for: .milliseconds(3_600))
+        // The tour brings the sidebar in, then the pen writes its notes. Here its end shows at once.
+        for _ in 0..<20 where !main.state.tourSidebarIn { try await Task.sleep(for: .milliseconds(10)) }
         host.layoutSubtreeIfNeeded()
         XCTAssertTrue(main.state.tourSidebarIn)
         XCTAssertTrue(main.state.showSidebar)

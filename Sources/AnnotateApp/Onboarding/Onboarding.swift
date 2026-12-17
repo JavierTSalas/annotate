@@ -135,7 +135,7 @@ enum Onboarding {
 
     /// The page lifts away, the library shows, and the ink tour brings the sidebar in.
     static func detach(from state: SessionsState) {
-        let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !state.inkTourMoves
         withAnimation(calm ? nil : .easeOut(duration: 0.32)) {
             state.onboarding = nil
             state.show(.library)

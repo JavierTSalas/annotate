@@ -139,11 +139,17 @@ struct InkTourView: View {
         GeometryReader { g in
             let origin = g.frame(in: .global).origin
             ZStack(alignment: .topLeading) {
-                Color.black.opacity(0.08).contentShape(Rectangle()).onTapGesture { state.endInkTour() }
+                // A sheet of paper over the pages, so the notes never stand on the words of a
+                // session. The sidebar and the meetings switch stay clear: the notes point at them.
+                TourPaper(sidebar: state.tourSidebarIn ? SessionsMetrics.sidebarWidth : 0,
+                          hole: state.guideTargets[.meetings]?.offsetBy(dx: -origin.x, dy: -origin.y))
+                    .fill(Palette.ground.opacity(0.9), style: FillStyle(eoFill: true))
+                    .allowsHitTesting(false)
+                Color.clear.contentShape(Rectangle()).onTapGesture { state.endInkTour() }
                 ForEach(Array(Self.notes.enumerated()), id: \.offset) { i, note in
                     if let rect = state.guideTargets[note.target]?.offsetBy(dx: -origin.x, dy: -origin.y) {
                         InkNote(text: note.text, target: rect, labelAt: labelPoint(note.target, rect, g.size), seed: i + 2,
-                                drawn: i < drawn, reduceMotion: reduceMotion)
+                                drawn: i < drawn, reduceMotion: still)
                     }
                 }
                 finaleCard
@@ -168,28 +174,33 @@ struct InkTourView: View {
         .padding(.leading, 22).padding(.trailing, 12).padding(.vertical, 12)
         .floating(radius: 16, line: Palette.hairline, shadow: 0.25, blur: 24)
         .opacity(finale ? 1 : 0)
-        .offset(y: finale || reduceMotion ? 0 : 16)
+        .offset(y: finale || still ? 0 : 16)
         .allowsHitTesting(finale)
     }
+
+    /// Nothing moves: Reduce Motion is on, or a test asked for the end of the tour.
+    private var still: Bool { reduceMotion || !state.inkTourMoves }
 
     private var hotkey: String { HotkeyCenter.Combo.fromSettings(state.settings.settings.hotkey).display }
 
     /// Where the words of a note start: right of the sidebar for its buttons, under the
     /// header for the meetings switch. Always inside the window.
     private func labelPoint(_ target: GuideTarget, _ r: CGRect, _ size: CGSize) -> CGPoint {
-        let x0 = SessionsMetrics.sidebarWidth + 72
+        // Each note stands beside its button, at about the same height, so its arrow is short
+        // and crosses no other loop.
+        let x0 = SessionsMetrics.sidebarWidth + 64
         let p: CGPoint
         switch target {
-        case .record: p = CGPoint(x: x0, y: r.midY + 70)
-        case .search: p = CGPoint(x: x0 + 30, y: r.midY + 150)
-        case .meetings: p = CGPoint(x: r.maxX + 70, y: r.maxY + 34)
+        case .record: p = CGPoint(x: x0, y: r.midY - 6)
+        case .search: p = CGPoint(x: x0 + 26, y: r.midY + 26)
+        case .meetings: p = CGPoint(x: r.maxX + 62, y: r.midY - 20)
         }
-        return CGPoint(x: min(max(p.x, 16), size.width - 320), y: min(max(p.y, 16), size.height - 160))
+        return CGPoint(x: min(max(p.x, 16), max(16, size.width - 300)), y: min(max(p.y, 8), size.height - 160))
     }
 
     private func play() async {
         state.showSidebar = true
-        guard !reduceMotion else {
+        guard !still else {
             state.tourSidebarIn = true
             drawn = Self.notes.count
             finale = true
@@ -219,9 +230,8 @@ private struct InkNote: View {
 
     var body: some View {
         let loop = target.insetBy(dx: -10, dy: -9)
-        let start = CGPoint(x: labelAt.x - 8, y: labelAt.y + 12)
-        let end = CGPoint(x: loop.midX + (labelAt.x > loop.maxX ? loop.width / 2 + 2 : 0),
-                          y: labelAt.y > loop.maxY ? loop.maxY + 4 : loop.midY)
+        let start = CGPoint(x: labelAt.x - 8, y: labelAt.y + 16)
+        let end = Self.arrowEnd(from: start, loop: loop)
         let ink = BrandTokens.coral
         ZStack(alignment: .topLeading) {
             InkLoop(seed: seed)
@@ -247,5 +257,27 @@ private struct InkNote: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
         .accessibilityHidden(!drawn)
+    }
+
+    /// Where the arrow ends: the point of the loop that faces the words, a little outside it.
+    static func arrowEnd(from start: CGPoint, loop: CGRect) -> CGPoint {
+        let dx = start.x - loop.midX, dy = start.y - loop.midY
+        let a = loop.width / 2 + 7, b = loop.height / 2 + 7
+        let reach = sqrt(dx * dx / (a * a) + dy * dy / (b * b))
+        guard reach > 1 else { return CGPoint(x: loop.maxX + 7, y: loop.midY) }
+        return CGPoint(x: loop.midX + dx / reach, y: loop.midY + dy / reach)
+    }
+}
+
+/// The paper of the tour: the window without the sidebar and without the button that a note points at.
+private struct TourPaper: Shape {
+    var sidebar: CGFloat
+    var hole: CGRect?
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.addRect(CGRect(x: r.minX + sidebar, y: r.minY, width: max(0, r.width - sidebar), height: r.height))
+        if let hole { p.addRoundedRect(in: hole.insetBy(dx: -16, dy: -14), cornerSize: CGSize(width: 22, height: 22)) }
+        return p
     }
 }

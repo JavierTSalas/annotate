@@ -49,6 +49,8 @@ final class SessionsState {
     private(set) var inkTour = false
     /// False while the tour waits to bring the sidebar in.
     var tourSidebarIn = true
+    /// False draws the end of the tour at once, as with Reduce Motion. For tests.
+    var inkTourMoves = true
     /// The open question whether text may leave this Mac. Nothing is sent before the answer.
     var consent: ConsentRequest?
     /// Where the buttons are that the guide points at.

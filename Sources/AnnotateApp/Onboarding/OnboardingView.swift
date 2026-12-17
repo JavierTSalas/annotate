@@ -9,7 +9,8 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            StepHeader(step: model.step)
+            // A close of the window keeps the step, so each step needs a way out.
+            StepHeader(step: model.step, skip: model.step == .draw ? nil : { model.finish() })
                 .padding(.bottom, 22)
             ZStack {
                 stepBody.id(model.step).transition(BrandTokens.stepTransition(reduceMotion: reduceMotion))
@@ -60,6 +61,8 @@ struct OnboardingFrame: ViewModifier {
 /// The mark and the name, "STEP 2 OF 12", and a line of ink that grows with each step.
 struct StepHeader: View {
     let step: OnboardingStep
+    /// Ends onboarding from this step. Nil shows no button: the first step has its own.
+    var skip: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -68,11 +71,20 @@ struct StepHeader: View {
                 AnnotateMark(lineWidth: 2.6).frame(width: 22, height: 22)
                 Text("Annotate").font(.system(size: 15, weight: .semibold)).foregroundStyle(BrandTokens.text)
                 Spacer()
+                if let skip {
+                    Button("Skip setup", action: skip)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(BrandTokens.textTertiary)
+                        .help("Close and start using Annotate. Settings has every option.")
+                        .padding(.trailing, 10)
+                }
                 Text("STEP \(step.number) OF \(OnboardingStep.count)")
                     .font(BrandTokens.label)
                     .tracking(12 * 0.14)
                     .foregroundStyle(BrandTokens.textSecondary)
                     .contentTransition(.numericText())
+                    .accessibilityLabel("Step \(step.number) of \(OnboardingStep.count)")
             }
             ZStack {
                 InkLine(seed: 7).stroke(BrandTokens.line(light: 0.1, dark: 0.14), style: InkLine.style(2))
@@ -82,9 +94,8 @@ struct StepHeader: View {
             }
             .frame(height: 8)
             .animation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.82), value: step)
+            .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(step.number) of \(OnboardingStep.count)")
     }
 }
 
