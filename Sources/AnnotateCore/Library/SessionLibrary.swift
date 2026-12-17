@@ -78,7 +78,7 @@ public struct LibrarySync: Codable, Sendable, Equatable {
         switch job.state {
         case .queued: state = .queued
         case .running: state = .syncing
-        case .retrying, .waitingForNetwork, .waitingForSignIn: state = .waiting
+        case .retrying, .waitingForNetwork, .waitingForSignIn, .waitingForKeychain: state = .waiting
         case .done: state = .synced
         case .failed: state = .failed
         }

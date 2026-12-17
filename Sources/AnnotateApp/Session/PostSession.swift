@@ -41,6 +41,8 @@ final class PostSession {
         var synced = false
         var syncLink: URL?
         var syncError: String?
+        /// The sync waits until the person allows Keychain access.
+        var needsKeychain = false
     }
 
     /// The result for the last session that finished its work.
@@ -61,6 +63,9 @@ final class PostSession {
             let outcome = await PostSession.run(folder: folder, settings: settings, sync: sync)
             self?.lastOutcome = outcome
             self?.pending.removeAll { $0 == folder }
+            if outcome.needsKeychain, let drive = self?.driveSync(for: settings) {
+                await KeychainAccessPrompt.ask(sync: drive)
+            }
         }
     }
 
@@ -70,11 +75,16 @@ final class PostSession {
     }
 
     private func sessionSync(for settings: AnnotateSettings) -> (any SessionSyncing)? {
+        driveSync(for: settings)?.sessionSync
+    }
+
+    /// The app's one sync for the current mode. The control socket uses it too.
+    func driveSync(for settings: AnnotateSettings) -> DriveSync? {
         guard settings.syncMode != .off else { return nil }
         if drive?.mode != settings.syncMode {
             drive = (settings.syncMode, DriveSync(settings: settings))
         }
-        return drive?.sync.sessionSync
+        return drive?.sync
     }
 
     /// Not on the main actor: speech and uploads take minutes.
@@ -103,7 +113,11 @@ final class PostSession {
                 log("\(name) is synced.")
             } catch {
                 outcome.syncError = "\(error)"
-                log("the sync of \(name) failed: \(error)")
+                outcome.needsKeychain = (error as? SyncFailure)?.kind == .keychain
+                    || (error as? DriveError)?.kind == .keychain
+                log(outcome.needsKeychain
+                    ? "the sync of \(name) waits for Keychain access to the Google sign-in."
+                    : "the sync of \(name) failed: \(error)")
             }
         }
         return outcome

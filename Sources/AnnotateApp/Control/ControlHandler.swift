@@ -1,4 +1,5 @@
 import AnnotateCore
+import AnnotateDrive
 import AppKit
 
 /// Answers the control socket. Each command calls the same code as the
@@ -13,6 +14,17 @@ final class ControlHandler {
 
     func handle(_ request: ControlRequest) async -> ControlResponse {
         let start = CACurrentMediaTime()
+        if request.cmd == .sync {
+            do {
+                let report = try await sync(request.value ?? "status", path: request.path)
+                let ms = (CACurrentMediaTime() - start) * 1000
+                return ControlResponse(id: request.id, ok: true, sync: report, handledMs: ms)
+            } catch let error as ControlError {
+                return .failure(request.id, error.message)
+            } catch {
+                return .failure(request.id, "sync: \(error)")
+            }
+        }
         do {
             let bench = try await run(request)
             let ms = (CACurrentMediaTime() - start) * 1000
@@ -74,6 +86,8 @@ final class ControlHandler {
             try await hotkey(request.value ?? "tap")
         case .record:
             try await record(request.value ?? "status")
+        case .sync:
+            break
         case .bench:
             return await BenchRunner(model: model).run(samples: max(5, min(request.samples ?? 30, 500)))
         }
@@ -92,6 +106,36 @@ final class ControlHandler {
         for stroke in strokes {
             await SyntheticMouse.stroke(stroke, in: window, intervalMs: max(0, request.intervalMs ?? 8))
         }
+    }
+
+    /// The app owns the Google sign-in, so the CLI syncs through it.
+    private func sync(_ action: String, path: String?) async throws -> ControlSyncReport {
+        let settings = SettingsStore.shared.settings
+        guard let post = PostSession.shared, let drive = post.driveSync(for: settings) else {
+            throw ControlError(message: "sync is off. Run: annotate sync config --mode google")
+        }
+        switch action {
+        case "status":
+            break
+        case "unlock":
+            await KeychainAccessPrompt.ask(sync: drive)
+        case "now":
+            if let path {
+                guard let destination = drive.destination else { throw ControlError(message: "sync is off") }
+                try await drive.engine.enqueue(folder: URL(fileURLWithPath: path, isDirectory: true),
+                                               destination: destination)
+            }
+            await drive.engine.waitForDrain()
+            try await drive.engine.recoverAfterLaunch()
+            try await drive.engine.networkAvailable()
+            let jobs = try await Task.detached { try await drive.engine.drain() }.value
+            if jobs.contains(where: { $0.state == .waitingForKeychain }) {
+                await KeychainAccessPrompt.ask(sync: drive)
+            }
+        default:
+            throw ControlError(message: "sync takes status, now or unlock")
+        }
+        return try await drive.syncReport()
     }
 
     /// The same calls as the Record button of the bar.
