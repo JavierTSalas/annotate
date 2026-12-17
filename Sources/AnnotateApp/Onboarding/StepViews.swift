@@ -353,14 +353,20 @@ struct ScreenRecordingStep: View {
                 }
             }
         } buttons: {
-            Button("Later") { model.next() }.buttonStyle(QuietButtonStyle())
-            Button(asked ? "Open System Settings Again" : "Open System Settings") {
-                asked = true
-                model.allowScreenRecording()
+            if status == .granted {
+                Button("Next") { model.next() }
+                    .buttonStyle(CoralButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button("Later") { model.next() }.buttonStyle(QuietButtonStyle())
+                Button(asked ? "Open System Settings Again" : "Open System Settings") {
+                    asked = true
+                    model.allowScreenRecording()
+                }
+                .buttonStyle(CoralButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(found)
             }
-            .buttonStyle(CoralButtonStyle())
-            .keyboardShortcut(.defaultAction)
-            .disabled(found)
         }
     }
 
@@ -442,7 +448,7 @@ struct Waveform: View {
                 for i in 0..<count {
                     let x = CGFloat(i) * step + step / 2
                     let wave = 0.5 + 0.5 * sin(t * 3.1 + Double(i) * 0.55 + seed) * sin(t * 1.3 + Double(i) * 0.21 + seed * 2)
-                    let amplitude = live.map { min(1, $0 * 1.6) * (0.35 + 0.65 * wave) } ?? (0.12 + 0.55 * wave * wave)
+                    let amplitude = live.map { (0.08 + min(0.92, $0 * 1.6)) * (0.35 + 0.65 * wave) } ?? (0.12 + 0.55 * wave * wave)
                     let h = max(3, size.height * amplitude)
                     let rect = CGRect(x: x - 1.5, y: (size.height - h) / 2, width: 3, height: h)
                     context.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(color))
@@ -464,9 +470,16 @@ struct DriveStep: View {
             ZStack {
                 BrandTokens.ground
                 VStack(spacing: 14) {
-                    Image(systemName: "folder.badge.checkmark")
-                        .font(.system(size: 30, weight: .regular))
-                        .foregroundStyle(BrandTokens.text, BrandTokens.coral)
+                    ZStack {
+                        Image(systemName: "folder")
+                            .font(.system(size: 34, weight: .regular))
+                            .foregroundStyle(BrandTokens.text)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 13, weight: .heavy))
+                            .foregroundStyle(BrandTokens.coral)
+                            .offset(y: 3)
+                    }
+                    .accessibilityHidden(true)
                     Text("My Drive / Annotate /").font(BrandTokens.mono).foregroundStyle(BrandTokens.textSecondary)
                     Text("\(sample)/").font(BrandTokens.mono).foregroundStyle(BrandTokens.coral)
                 }
