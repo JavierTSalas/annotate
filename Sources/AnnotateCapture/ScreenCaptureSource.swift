@@ -28,6 +28,9 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
     private var handler: (@Sendable (SampleBox, MediaKind) -> Void)?
     private var filter: SCContentFilter?
     private var stopError: Error?
+    private var tap: SystemAudioTap?
+    private var systemAudioVia = "none"
+
 
     /// - Parameters:
     ///   - displayID: the display to record. `nil`: the main display.
@@ -42,6 +45,10 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
 
     /// Bundle ids whose audio goes to the meeting track, after `start`.
     public var meetingAppsCaptured: [String] { locked { meetingApps } }
+
+    /// Where system audio comes from after `start`: "tap" (Core Audio
+    /// process tap), "screencapturekit" (fallback) or "none".
+    public var systemAudioSource: String { locked { systemAudioVia } }
 
     /// The error that stopped the stream, if the system stopped it.
     public var lastError: Error? { locked { stopError } }
@@ -63,6 +70,20 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         var microphone = settings.microphone
         if microphone { microphone = Self.microphoneAllowed() }
 
+        // System audio from a Core Audio tap; ScreenCaptureKit audio only
+        // when the tap cannot start. See `SystemAudioTap`.
+        var systemTap: SystemAudioTap?
+        if settings.systemAudio, settings.systemAudioTap {
+            let newTap = SystemAudioTap()
+            do {
+                try newTap.start { sample in handler(SampleBox(sample), .systemAudio) }
+                systemTap = newTap
+            } catch {
+                FileHandle.standardError.write(Data("annotate: \(error); using ScreenCaptureKit system audio\n".utf8))
+            }
+        }
+        let sckSystemAudio = settings.systemAudio && systemTap == nil
+
         let config = SCStreamConfiguration()
         config.width = size.width
         config.height = size.height
@@ -71,7 +92,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         config.colorSpaceName = CGColorSpace.sRGB
         config.queueDepth = 6
         config.showsCursor = true
-        config.capturesAudio = settings.systemAudio
+        config.capturesAudio = sckSystemAudio
         config.excludesCurrentProcessAudio = true
         config.sampleRate = Int(settings.audioSampleRate)
         config.channelCount = 2
@@ -80,7 +101,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
 
         let newStream = SCStream(filter: filter, configuration: config, delegate: self)
         try newStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
-        if settings.systemAudio { try newStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue) }
+        if sckSystemAudio { try newStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue) }
         if microphone { try newStream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: sampleQueue) }
 
         locked {
@@ -88,6 +109,8 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
             self.handler = handler
             self.filter = filter
             self.stopError = nil
+            self.tap = systemTap
+            self.systemAudioVia = systemTap != nil ? "tap" : (sckSystemAudio ? "screencapturekit" : "none")
         }
         do {
             try await newStream.startCapture()
@@ -95,7 +118,9 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
             locked {
                 self.stream = nil
                 self.handler = nil
+                self.tap = nil
             }
+            systemTap?.stop()
             throw Self.mapPermission(error)
         }
         if settings.meetingAudio {
@@ -140,13 +165,15 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
     }
 
     public func stop() async {
-        let (stream, meeting) = locked { () -> (SCStream?, SCStream?) in
-            let s = (self.stream, self.meetingStream)
+        let (stream, meeting, tap) = locked { () -> (SCStream?, SCStream?, SystemAudioTap?) in
+            let s = (self.stream, self.meetingStream, self.tap)
             self.stream = nil
+            self.tap = nil
             self.meetingStream = nil
             self.handler = nil
             return s
         }
+        tap?.stop()
         try? await meeting?.stopCapture()
         try? await stream?.stopCapture()
     }
