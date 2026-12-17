@@ -17,7 +17,8 @@ public struct ParakeetRecognizer: SpeechRecognizing {
     /// What the recognizer gets for the dictionary: see `RecognizerVocabulary` for the lift of
     /// each term and the parts of names.
     static func customTerms(_ vocabulary: [DictionaryTerm]) -> [CustomVocabularyTerm] {
-        RecognizerVocabulary.entries(vocabulary, isKnownWord: { EnglishWords.contains($0) }).map {
+        RecognizerVocabulary.entries(vocabulary, isKnownWord: { EnglishWords.contains($0) },
+                                     isCommonName: { CommonNames.contains($0) }).map {
             CustomVocabularyTerm(text: $0.text, weight: $0.weight, aliases: $0.aliases.isEmpty ? nil : $0.aliases)
         }
     }

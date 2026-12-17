@@ -7,16 +7,19 @@ import XCTest
 final class SpeechVocabularyTests: XCTestCase {
     private let t0 = UTCStamp("2026-12-17T05:00:00.000Z")!
 
-    func testANameAndItsFirstNameLift() {
+    func testANameLiftsOnlyItsRarePart() throws {
+        try XCTSkipUnless(CommonNames.contains("Dana"), "This Mac has no list of first names")
         var dana = DictionaryTerm(text: "Dana Ruiz", kind: .person, firstSeen: t0)
         dana.soundsLike = ["ainer"]
         let terms = ParakeetRecognizer.customTerms([dana, DictionaryTerm(text: "kubectl", kind: .code, firstSeen: t0)])
-        XCTAssertEqual(terms.map(\.text), ["Dana Ruiz", "kubectl"])
-        XCTAssertEqual(terms[0].weight, RecognizerVocabulary.personWeight)
-        XCTAssertEqual(terms[0].aliases ?? [], ["Dana", "Ruiz"])
-        XCTAssertFalse((terms[0].aliases ?? []).contains("ainer"), "A heard form never lifts")
-        XCTAssertEqual(terms[1].weight, RecognizerVocabulary.weight)
-        XCTAssertNil(terms[1].aliases)
+        XCTAssertEqual(terms.map(\.text), ["kubectl", "Ruiz"], "A lift of Dana made it Daener on the Mac")
+        XCTAssertTrue(terms.allSatisfy { $0.weight == RecognizerVocabulary.weight && $0.aliases == nil })
+    }
+
+    func testCommonNames() {
+        XCTAssertFalse(CommonNames.contains("Ruiz"))
+        XCTAssertFalse(CommonNames.contains(""))
+        XCTAssertFalse(CommonNames.contains("Dana Ruiz"))
     }
 
     func testAWordIsAsSureAsItsLeastSurePiece() {

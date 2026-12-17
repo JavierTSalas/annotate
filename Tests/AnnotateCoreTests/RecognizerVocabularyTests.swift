@@ -10,36 +10,36 @@ final class RecognizerVocabularyTests: XCTestCase {
         DictionaryTerm(text: text, kind: kind, firstSeen: t0)
     }
 
-    func testANameLiftsMoreAndItsPartsLiftAlone() {
-        let entries = RecognizerVocabulary.entries([term("Dana Ruiz", .person), term("kubectl", .code)],
-                                                   isKnownWord: { self.common.contains($0.lowercased()) })
-        XCTAssertEqual(entries.map(\.text), ["Dana Ruiz", "kubectl"])
-        XCTAssertEqual(entries[0].weight, RecognizerVocabulary.personWeight)
-        XCTAssertEqual(entries[0].aliases, ["Dana", "Ruiz"], "People say a first name more often than a whole name")
-        XCTAssertEqual(entries[1].weight, RecognizerVocabulary.weight)
-        XCTAssertEqual(entries[1].aliases, [])
-        XCTAssertLessThan(RecognizerVocabulary.personWeight, 4.5, "Below FluidAudio's default, which pulled other words in")
+    private let names: Set<String> = ["dana", "priya"]
+
+    private func entries(_ terms: [DictionaryTerm]) -> [VocabularyEntry] {
+        RecognizerVocabulary.entries(terms, isKnownWord: { self.common.contains($0.lowercased()) },
+                                     isCommonName: { self.names.contains($0.lowercased()) })
     }
 
-    func testAPartThatIsAnOrdinaryWordOrAnotherTermDoesNotLift() {
-        let entries = RecognizerVocabulary.entries([term("Will Mark", .person), term("Dana", .person), term("Dana Ruiz", .person),
-                                                    term("Al Ng", .person)],
-                                                   isKnownWord: { self.common.contains($0.lowercased()) })
-        XCTAssertEqual(entries[0].aliases, [], "will and mark are ordinary words: the lift ignores case")
-        XCTAssertEqual(entries[1].aliases, [], "A one-word name is its own text")
-        XCTAssertEqual(entries[2].aliases, ["Ruiz"], "Dana is a term of its own")
-        XCTAssertTrue(entries.allSatisfy { !$0.aliases.contains("Al") }, "Too short for the recognizer")
+    func testANameLiftsOnlyItsRareParts() {
+        // Measured on the Mac: a lift of "Dana" or "Dana Ruiz" turned "Dana" into "Daener";
+        // a lift of "Ruiz" alone got "Dana Ruiz" right.
+        let out = entries([term("Dana Ruiz", .person), term("kubectl", .code)])
+        XCTAssertEqual(out.map(\.text), ["kubectl", "Ruiz"])
+        XCTAssertTrue(out.allSatisfy { $0.weight == RecognizerVocabulary.weight && $0.aliases.isEmpty })
+        XCTAssertLessThan(RecognizerVocabulary.weight, 4.5, "Below FluidAudio's default, which pulled other words in")
+    }
+
+    func testACommonNameAnOrdinaryWordOrAnotherTermDoesNotLift() {
+        let out = entries([term("Dana", .person), term("Will Mark", .person), term("Priya Ramaswamy", .person),
+                           term("Ramaswamy", .product), term("Al Ng", .person)])
+        XCTAssertEqual(out.map(\.text), ["Ramaswamy"], "Each surface lifts once; common names, words and short parts not at all")
     }
 
     func testHeardFormsNeverLift() {
-        var t = term("Dana", .person)
-        t.soundsLike = ["ainer"]
-        let entry = RecognizerVocabulary.entries([t])[0]
-        XCTAssertFalse(([entry.text] + entry.aliases).contains { $0.lowercased() == "ainer" })
+        var t = term("Dana Ruiz", .person)
+        t.soundsLike = ["ainer", "ruas"]
+        XCTAssertFalse(entries([t]).contains { ["ainer", "ruas"].contains($0.text.lowercased()) })
     }
 
     func testTooShortTermsAreLeftOut() {
-        XCTAssertEqual(RecognizerVocabulary.entries([term("Al", .person), term("Q3", .other), term("Zed", .other)]).map(\.text), ["Zed"])
+        XCTAssertEqual(RecognizerVocabulary.entries([term("Al", .other), term("Q3", .other), term("Zed", .other)]).map(\.text), ["Zed"])
     }
 
     // MARK: Unsure words
