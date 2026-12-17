@@ -81,7 +81,7 @@ final class ControlTests: XCTestCase {
 
     func testStaleSocketFileIsReplaced() throws {
         let path = tempSocket()
-        FileManager.default.createFile(atPath: path.path, contents: Data())
+        _ = FileManager.default.createFile(atPath: path.path, contents: Data())
         let server = ControlServer(path: path) { ControlResponse(id: $0.id, ok: true) }
         try server.start()
         defer { server.stop() }
