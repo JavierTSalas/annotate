@@ -6,6 +6,7 @@ import SwiftUI
 struct ReviewView: View {
     @Bindable var model: ReviewModel
     let insights: InsightsWorker
+    let storage: StorageModel
     @FocusState.Binding var transcriptSearchFocused: Bool
 
     var body: some View {
@@ -13,7 +14,7 @@ struct ReviewView: View {
             ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ReviewHeader(model: model, insights: insights)
-                PlayerArea(model: model)
+                PlayerArea(model: model, storage: storage)
                 SpeakerTimeline(model: model)
                 if let chapters = model.entry.insights?.chapters, !chapters.isEmpty {
                     ChapterStrip(model: model, chapters: chapters)
@@ -186,6 +187,7 @@ struct TalkShareBar: View {
 
 struct PlayerArea: View {
     let model: ReviewModel
+    let storage: StorageModel
 
     var body: some View {
         ZStack {
@@ -193,6 +195,8 @@ struct PlayerArea: View {
             if let player = model.player {
                 PlayerView(player: player)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else if let off = model.offloadedRecording {
+                InDrivePlaceholder(model: model, storage: storage, path: off.path, size: off.size)
             } else {
                 VStack(spacing: 6) {
                     Image(systemName: "video.slash").font(.system(size: 26))
@@ -698,5 +702,42 @@ struct ChapterStrip: View {
 
     private func isActive(_ i: Int) -> Bool {
         model.currentMs >= chapters[i].offsetMs && (i + 1 == chapters.count || model.currentMs < chapters[i + 1].offsetMs)
+    }
+}
+
+/// The recording is in Drive only: download it, or play it from Drive.
+struct InDrivePlaceholder: View {
+    let model: ReviewModel
+    let storage: StorageModel
+    let path: String
+    let size: Int64
+
+    var body: some View {
+        let id = model.entry.id
+        VStack(spacing: 10) {
+            Image(systemName: "icloud").font(.system(size: 28)).foregroundStyle(SessionsStyle.others)
+            Text("The recording is in Drive").font(.system(size: 14, weight: .semibold)).foregroundStyle(BrandTokens.text)
+            Text("Moved off this Mac to save \(StorageModel.bytes(size)). Moments, words and screenshots stay here.")
+                .font(.system(size: 12)).foregroundStyle(BrandTokens.textSecondary).multilineTextAlignment(.center)
+                .frame(maxWidth: 340)
+            if let p = storage.busy[id], p >= 0 {
+                HStack(spacing: 8) {
+                    ProgressView(value: p).frame(width: 180)
+                    Button("Stop") { storage.cancelDownload(id) }.buttonStyle(QuietSmallButton())
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Button { storage.download(id: id, folder: model.review.folder, title: model.entry.displayTitle) } label: {
+                        Label("Download \(StorageModel.bytes(size))", systemImage: "icloud.and.arrow.down")
+                    }
+                    .buttonStyle(CoralSmallButton())
+                    if let link = storage.streamLink(folder: model.review.folder, path: path) {
+                        Button { NSWorkspace.shared.open(link) } label: { Label("Play from Drive", systemImage: "play.circle") }
+                            .buttonStyle(QuietSmallButton())
+                    }
+                }
+            }
+        }
+        .padding(20)
     }
 }

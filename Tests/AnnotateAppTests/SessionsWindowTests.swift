@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import AnnotateApp
+import AnnotateDrive
 
 /// Workstream L, sessions app: the Sessions window, offscreen.
 ///
@@ -24,7 +25,7 @@ final class SessionsWindowTests: XCTestCase {
 
     private func openState() async -> SessionsState {
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: nil)
+        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
         await library.refresh()
         await state.open(library.selectedEntry)
         return state
@@ -37,7 +38,7 @@ final class SessionsWindowTests: XCTestCase {
         _ = Self.host(SessionsRootView(state: await openState()))
         print("Sessions window cold build: \(Int(Date().timeIntervalSince(warm) * 1000)) ms")
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: nil)
+        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
         let host = Self.host(SessionsRootView(state: state))
         let start = Date()
         await library.refresh()
@@ -128,7 +129,7 @@ final class SessionsWindowTests: XCTestCase {
     func testEmptyLibraryRenders() async throws {
         let empty = tempFolder()
         let library = LibraryModel(library: SessionLibrary(root: empty, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: nil)
+        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
         await library.refresh()
         XCTAssertTrue(library.hits.isEmpty)
         XCTAssertNil(state.review)
@@ -137,7 +138,7 @@ final class SessionsWindowTests: XCTestCase {
 
     func testCalendarJoinsEventsWithSessions() async throws {
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess())
+        let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess(), storageBackend: FakeStorage())
         await library.refresh()
         let q4 = try XCTUnwrap(library.library.entries.first { $0.title == "Q4 forecast review" })
         // One event at the time of the newest session, one not recorded an hour later.
@@ -170,11 +171,47 @@ final class SessionsWindowTests: XCTestCase {
 
     func testCalendarWithoutConnectionShowsSessions() async throws {
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess(connected: false))
+        let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess(connected: false), storageBackend: FakeStorage())
         await library.refresh()
         await state.calendar.load()
         XCTAssertEqual(state.calendar.status, .notConnected)
         XCTAssertTrue(state.calendar.items.allSatisfy { $0.eventId == nil && $0.isRecorded })
+    }
+
+    func testStoragePage() async throws {
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let fake = FakeStorage()
+        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: fake)
+        await library.refresh()
+        await state.storage.load()
+        let report = try XCTUnwrap(state.storage.report)
+        XCTAssertEqual(report.sessions.count, 3)
+        XCTAssertEqual(state.storage.unsynced.map(\.sessionId), ["c"])
+        state.mode = .storage
+        let host = Self.host(SessionsRootView(state: state))
+        try keep(Self.png(host), "sessions-storage.png")
+
+        state.storage.freeUpAll()
+        for _ in 0..<100 where state.storage.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(state.storage.notice, "Freed 1.2 GB. The files stay in Drive.")
+        XCTAssertEqual(await fake.calls.value, ["auto"])
+    }
+
+    func testOffloadedRecordingShowsDrivePlaceholder() async throws {
+        let state = await openState()
+        let review = try XCTUnwrap(state.review)
+        XCTAssertNil(review.offloadedRecording)
+        let folder = review.review.folder
+        let file = try XCTUnwrap(review.review.recording?.file)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+        let manifest = #"{"files":{"\#(file)":{"fingerprint":{"size":1200000000,"modified_ms":0},"destination":"google","offloaded_at":"2026-12-17T06:00:00.000Z"}}}"#
+        try Data(manifest.utf8).write(to: folder.appendingPathComponent(OffloadManifest.fileName))
+        let reopened = SessionsState(library: state.library, calendarAccess: nil, storageBackend: FakeStorage())
+        await reopened.open(state.library.selectedEntry)
+        let r = try XCTUnwrap(reopened.review)
+        XCTAssertNil(r.player)
+        XCTAssertEqual(r.offloadedRecording?.size, 1_200_000_000)
+        try keep(Self.png(Self.host(SessionsRootView(state: reopened))), "sessions-in-drive.png")
     }
 
     // MARK: Helpers
@@ -219,4 +256,54 @@ struct FakeCalendarAccess: CalendarAccess {
         return "token"
     }
     func connect() async throws {}
+}
+
+actor CallLog {
+    var value: [String] = []
+    func add(_ s: String) { value.append(s) }
+}
+
+/// A Storage backend with a fixed report.
+struct FakeStorage: StorageBackend {
+    let calls = CallLog()
+
+    func report() async throws -> StorageReport {
+        let json = """
+        {"policy":{"keep_days":30,"min_file_bytes":20971520,"auto_offload":true},
+         "total_local_bytes":2400000000,"total_offloaded_bytes":800000000,"reclaimable_bytes":1200000000,
+         "sessions":[
+          {"session_id":"a","folder":"/tmp/a","title":"Q4 forecast review","started_at":"2026-12-17T04:00:00.000Z","age_days":0,
+           "is_old":false,"local_bytes":1100000000,"offloaded_bytes":0,"reclaimable_bytes":0,"sync_state":"done",
+           "files":[{"path":"recording.mp4","size":1050000000,"kind":"recording","location":"local","reclaimable":false},
+                    {"path":"moments/1.png","size":50000000,"kind":"screenshot","location":"local","reclaimable":false}]},
+          {"session_id":"b","folder":"/tmp/b","title":"Kickoff","started_at":"2026-10-01T16:00:00.000Z","age_days":77,
+           "is_old":true,"local_bytes":1250000000,"offloaded_bytes":0,"reclaimable_bytes":1200000000,"sync_state":"done",
+           "files":[{"path":"recording.mp4","size":1200000000,"kind":"recording","location":"local","reclaimable":true},
+                    {"path":"session.json","size":50000000,"kind":"text","location":"local","reclaimable":false}]},
+          {"session_id":"c","folder":"/tmp/c","title":"Old planning","started_at":"2026-09-01T16:00:00.000Z","age_days":107,
+           "is_old":true,"local_bytes":50000000,"offloaded_bytes":800000000,"reclaimable_bytes":0,
+           "files":[{"path":"recording.mp4","size":800000000,"kind":"recording","location":"offloaded","reclaimable":false}]}
+         ]}
+        """
+        return try AnnotateJSON.decoder().decode(StorageReport.self, from: Data(json.utf8))
+    }
+
+    func offload(session: URL, force: Bool) async throws -> OffloadResult {
+        await calls.add("offload \(session.lastPathComponent)")
+        return try AnnotateJSON.decoder().decode(OffloadResult.self, from: Data(#"{"session_id":"b","freed_bytes":1200000000,"offloaded":[],"skipped":{}}"#.utf8))
+    }
+
+    func autoOffload() async -> [OffloadResult] {
+        await calls.add("auto")
+        return [try! await offload(session: URL(fileURLWithPath: "/tmp/b"), force: false)].map { $0 }
+    }
+
+    func fetch(session: URL, paths: [String]?, progress: @escaping @Sendable (Double) -> Void) async throws -> [String] {
+        progress(1)
+        return []
+    }
+
+    func streamLink(session: URL, path: String) -> URL? { URL(string: "https://drive.google.com/file/d/x/view") }
+    func setPolicy(_ policy: StoragePolicy) async {}
+    func syncAll(folders: [URL]) async throws -> Int? { folders.count }
 }
