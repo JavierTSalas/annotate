@@ -87,6 +87,38 @@ See [meetings.md](meetings.md).
 The types are `session_started`, `recording_started`, `recording_stopped`, `moment`, `meeting` and `session_ended`. A `meeting` line holds the whole `meeting` object; the last one wins.
 Each line reaches the disk when it happens. After a crash, `annotate sessions rebuild FOLDER` restores `session.json` and `SESSION.md` from this log.
 
+## Agent work
+
+Agents write two files into a session through `annotate mcp` or `annotate work`. Annotate does not write them during a meeting.
+
+| File | Content |
+| --- | --- |
+| `work.json` | Summary, action items and work log. The schema is below. |
+| `WORK.md` | The same content as text, with action items grouped by screen. |
+
+Writers hold `.work.lock` while they change `work.json`. A lock older than 10 s is stale.
+
+`work.json` has `schema_version` (1), `session` (the folder name), `summary`, `items` and `log`.
+
+An item:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `A1`, `A2`, … in order of creation |
+| `title`, `detail` | What to do, and what was seen and said |
+| `status` | `open`, `in_progress`, `done` or `wont_do` |
+| `at` | When it came up in the meeting, UTC |
+| `video_offset_ms`, `recording` | `at` minus the start of the recording that covers it |
+| `moment`, `screenshot` | The moment it came from, and its screenshot path. Absent when the item has no moment. |
+| `screen` | `app`, `bundle_id`, `window`, `url`, `name`. Every field is optional. Fields the agent leaves out come from the screen recorded at `at`. Items group by `name`, else the URL without its query, else app and window. |
+| `themes` | Lowercase tags to group by |
+| `priority`, `owner` | Free text |
+| `created_at`, `updated_at`, `created_by` | Bookkeeping. `created_by` is the MCP client name. |
+| `notes` | `at`, `by`, `text`. A status change adds a note such as `Status open → done.` |
+
+A log entry has `at`, `by`, `kind` (`worked_on`, `fix` or `note`), `text`, `items` (item ids) and `link`.
+The summary has `text` (Markdown), `updated_at` and `by`.
+
 ## Rules that `annotate sessions verify` checks
 
 - `id` is the folder name, and the folder name begins with the start time.

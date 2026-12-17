@@ -83,6 +83,25 @@ public struct AgentSession: Sendable {
         return covering.map { ($0.file, stamp.milliseconds(since: $0.startedAt)) }
     }
 
+    // MARK: Screen
+
+    /// What was on screen at `t`: the screen of a moment that covers `t`,
+    /// else the last `screen_changed` entry at or before `t`.
+    public func screen(at t: UTCStamp) -> ScreenContext? {
+        if let m = manifest.moments.first(where: { $0.startedAt <= t && t <= $0.endedAt }), let sc = m.screen, !sc.isEmpty {
+            return sc
+        }
+        return (manifest.screens ?? []).last { $0.at <= t }.map(\.screen).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Screen changes in `[from, to)`, with the screen active at `from` first.
+    public func screenChanges(from: UTCStamp, to: UTCStamp) -> [ScreenChange] {
+        let all = manifest.screens ?? []
+        var out = all.filter { $0.at >= from && $0.at < to }
+        if out.first?.at != from, let active = all.last(where: { $0.at < from }) { out.insert(active, at: 0) }
+        return out
+    }
+
     // MARK: Moments
 
     /// Moments that overlap `[from, to]`. Nil bounds are open.
