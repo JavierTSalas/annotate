@@ -136,14 +136,15 @@ final class MixerTests: XCTestCase {
         let mixer = AudioMixer(origin: origin, sources: [.systemAudio, .microphone])
         try mixer.add(constant(0.25, channels: 2, frames: 960, atSample: 0), from: .systemAudio)
         XCTAssertNil(try mixer.drain(), "the microphone has not reached sample 0 yet, and the lag is under 300 ms")
-        try mixer.add(constant(0.5, channels: 1, frames: 480, atSample: 0), from: .microphone)
+        try mixer.add(constant(0.4, channels: 1, frames: 480, atSample: 0), from: .microphone)
         let out = try XCTUnwrap(mixer.drain())
         XCTAssertEqual(CMSampleBufferGetNumSamples(out), 480)
         XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(out), origin)
         let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: out))
         let first = pcm.floatChannelData![0][0], last = pcm.floatChannelData![1][479]
-        XCTAssertEqual(first, 0.75, accuracy: 1e-6)
-        XCTAssertEqual(last, 0.75, accuracy: 1e-6)
+        // 0.25 + 0.4 stays below the limiter knee, so the sum is exact.
+        XCTAssertEqual(first, 0.65, accuracy: 1e-6)
+        XCTAssertEqual(last, 0.65, accuracy: 1e-6)
         withExtendedLifetime(pcm) {}
         let rest = try XCTUnwrap(mixer.drain(final: true))
         XCTAssertEqual(CMSampleBufferGetNumSamples(rest), 480)
