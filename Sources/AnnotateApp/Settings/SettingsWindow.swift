@@ -8,12 +8,13 @@ import SwiftUI
 @MainActor
 enum SettingsWindow {
     enum Pane: String, CaseIterable {
-        case general, recording, sync, permissions
+        case general, recording, meetings, sync, permissions
 
         var title: String {
             switch self {
             case .general: return "General"
             case .recording: return "Recording"
+            case .meetings: return "Meetings"
             case .sync: return "Sessions"
             case .permissions: return "Permissions"
             }
@@ -23,6 +24,7 @@ enum SettingsWindow {
             switch self {
             case .general: return "gearshape"
             case .recording: return "record.circle"
+            case .meetings: return "video"
             case .sync: return "externaldrive.badge.icloud"
             case .permissions: return "hand.raised"
             }
@@ -70,5 +72,6 @@ enum SettingsWindow {
         w.center()
         window = w
         self.tabs = tabs
+        WindowLift.track(w)
     }
 }

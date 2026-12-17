@@ -1,16 +1,19 @@
 import Foundation
 
-/// The six onboarding steps, in order. Drawing comes first, because it needs no permission.
+/// The onboarding steps, in order. Drawing comes first, because it needs no permission.
 public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
     case draw
     case hotkey
     case screenRecording = "screen_recording"
     case microphone
+    /// Automation for the browsers, so each moment saves the page.
+    case context
     case drive
     case meetTip = "meet_tip"
 
-    /// 1 to 6.
+    /// 1 to `count`.
     public var number: Int { Self.allCases.firstIndex(of: self)! + 1 }
+    public static var count: Int { allCases.count }
 
     public var title: String {
         switch self {
@@ -18,13 +21,14 @@ public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
         case .hotkey: return "Your hotkey"
         case .screenRecording: return "Allow Screen Recording"
         case .microphone: return "Allow Microphone"
+        case .context: return "Save where you were"
         case .drive: return "Connect Google Drive"
         case .meetTip: return "One tip for Meet"
         }
     }
 
     /// True for the steps that the person can skip.
-    public var isOptional: Bool { self == .drive || self == .screenRecording || self == .microphone }
+    public var isOptional: Bool { [.screenRecording, .microphone, .context, .drive].contains(self) }
 }
 
 /// What the app knows when it chooses the next step.
@@ -32,11 +36,15 @@ public struct OnboardingFacts: Sendable, Equatable {
     public var screenRecordingGranted: Bool
     public var microphoneGranted: Bool
     public var driveConnected: Bool
+    /// Every installed browser allows Automation, or moment context is off.
+    public var browsersReady: Bool
 
-    public init(screenRecordingGranted: Bool = false, microphoneGranted: Bool = false, driveConnected: Bool = false) {
+    public init(screenRecordingGranted: Bool = false, microphoneGranted: Bool = false, driveConnected: Bool = false,
+                browsersReady: Bool = false) {
         self.screenRecordingGranted = screenRecordingGranted
         self.microphoneGranted = microphoneGranted
         self.driveConnected = driveConnected
+        self.browsersReady = browsersReady
     }
 }
 
@@ -81,6 +89,7 @@ public struct OnboardingFlow: Sendable, Equatable {
         switch s {
         case .screenRecording: return facts.screenRecordingGranted
         case .microphone: return facts.microphoneGranted
+        case .context: return facts.browsersReady
         case .drive: return facts.driveConnected
         default: return false
         }

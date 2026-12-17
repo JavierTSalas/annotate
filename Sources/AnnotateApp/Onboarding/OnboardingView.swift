@@ -30,13 +30,14 @@ struct OnboardingView: View {
         case .hotkey: HotkeyStep(model: model)
         case .screenRecording: ScreenRecordingStep(model: model)
         case .microphone: MicrophoneStep(model: model)
+        case .context: ContextStep(model: model)
         case .drive: DriveStep(model: model)
         case .meetTip: MeetTipStep(model: model)
         }
     }
 }
 
-/// Progress dots and "STEP 2 OF 6".
+/// Progress dots and "STEP 2 OF 7".
 struct StepHeader: View {
     let step: OnboardingStep
 
@@ -51,13 +52,13 @@ struct StepHeader: View {
             }
             .animation(BrandTokens.easeOut, value: step)
             Spacer()
-            Text("STEP \(step.number) OF 6")
+            Text("STEP \(step.number) OF \(OnboardingStep.count)")
                 .font(BrandTokens.label)
                 .tracking(12 * 0.14)
                 .foregroundStyle(BrandTokens.textSecondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(step.number) of 6")
+        .accessibilityLabel("Step \(step.number) of \(OnboardingStep.count)")
     }
 }
 
@@ -97,7 +98,13 @@ struct StepLayout<Picture: View, Buttons: View>: View {
             }
             Spacer(minLength: 12)
             HStack(spacing: 12) {
-                if showsBack && model.step != .draw {
+                if model.step == .draw {
+                    Button("Skip setup") { model.finish() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(BrandTokens.textTertiary)
+                        .help("Close and start using Annotate. Settings has every option.")
+                } else if showsBack {
                     Button("Back") { model.back() }
                         .buttonStyle(.plain)
                         .font(.system(size: 13, weight: .medium))
