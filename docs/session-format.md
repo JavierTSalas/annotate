@@ -8,9 +8,11 @@ Annotate/
     SESSION.md                                 timeline as text: moments, spoken words, image links
     session.json                               manifest
     events.jsonl                               append-only log, written during the meeting
-    recording_2026-12-17T04-49-00.120Z.mp4     video, system audio track, microphone track
+    recording_2026-12-17T04-49-00.120Z.mp4     video and three audio tracks: mix, system, microphone
     transcript.json                            segments: speaker, UTC start and end, offset, text
     transcript.md                              one line for each segment
+    review.html                                the meeting review page: open it by double-click
+    review-data.js                             the data for that page, derived from session.json
     moments/
       2026-12-17T04-49-06.720Z.png             the screen with ink at the last pen-up
       2026-12-17T04-49-06.720Z.json            the same moment as in session.json
@@ -23,7 +25,7 @@ Check any folder with `annotate sessions verify FOLDER`.
 
 - **One clock.** A session reads the wall clock once. Each later time is that anchor plus a monotonic offset. A clock change during a meeting cannot move screenshots against the video.
 - **Correlation is subtraction.** The UTC time in a screenshot name, minus the UTC time in the recording name, is the offset into the video. `video_offset_ms` holds the same number.
-- **File names** use `YYYY-MM-DDTHH-MM-SS.mmmZ`. They sort in time order. They have no colon, so they are legal on Windows and in Drive.
+- **File names** use `YYYY-MM-DDTHH-MM-SS.mmmZ`. They sort in time order. They have no colon, so they are legal in Drive and on every common file system.
 - **Folder names** use `YYYY-MM-DDTHH-MM-SSZ`, then a space and the title slug when there is a title.
 - **JSON times** use RFC 3339 with milliseconds, for example `2026-12-17T04:52:13.480Z`.
 
@@ -56,7 +58,9 @@ A point is `[x, y, t]`: `x` and `y` are fractions of the display from 0 to 1 wit
 | `started_at` | UTC time of the first video frame |
 | `ended_at` | UTC time of the stop. Absent after a crash. |
 | `width_px`, `height_px`, `codec` | Video properties |
-| `audio_tracks` | `index`, `source` (`system` or `microphone`), `speaker` (`others` or `me`) |
+| `audio_tracks` | `index`, `source` (`mix`, `system` or `microphone`), `speaker` (`others` or `me`, absent for the mix) |
+
+A recording has three audio tracks. Track 1 is the mix of both sides, because many players, the review page and the Drive preview play only the first track. Track 2 is system audio and track 3 is the microphone. The transcript uses tracks 2 and 3. Find a track by its `source`, not by its index.
 
 ## Transcript
 

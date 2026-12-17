@@ -1,7 +1,13 @@
 name: CI
 
+# Thread branches get CI through their pull request (a draft is enough).
+# A push runs CI only on the base branch, so each commit builds once.
 on:
   push:
+    branches:
+      - claude/project-thread-6q9s1f
+      - master
+      - main
   pull_request:
 
 concurrency:

@@ -24,7 +24,7 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     /// Hold time that opens the wheel, in milliseconds.
     public var wheelHoldMs: Int = 180
     /// Ink color as `#RRGGBB`.
-    public var inkColor: String = "#FF5A36"
+    public var inkColor: String = "#FF5B45"
     /// Ink width in points.
     public var inkWidth: Double = 4
     public var recordSystemAudio: Bool = true
