@@ -205,6 +205,12 @@ final class DemoCenter {
         pollTask = nil
     }
 
+    /// The review of the demo closed. A run of "Run it for me" keeps the watch until it ends.
+    func stopWatchingUnlessRunning() {
+        guard running == nil else { return }
+        stopWatching()
+    }
+
     func poll() async {
         guard let folder else { return }
         let dictionary = self.dictionary, activity = self.activity, answer = self.answer

@@ -22,7 +22,6 @@ final class SessionsState {
     let storage: StorageModel
     let settings: SettingsStore
     let search: GlobalSearch
-    let agents: AgentConnection
     let dictionary: DictionaryModel
     /// The agent demo and its guide.
     let demo: DemoCenter
@@ -67,7 +66,6 @@ final class SessionsState {
         storage = StorageModel(backend: storageBackend ?? DriveStorageBackend(settings: settings.settings, root: library.library.root),
                                settings: settings, root: library.library.root)
         search = GlobalSearch(library: library)
-        agents = AgentConnection()
         dictionary = DictionaryModel()
         demo = DemoCenter(library: library)
         agentsModel = AgentsModel()
@@ -153,6 +151,8 @@ final class SessionsState {
         if entry.isDemo == true {
             review?.onShowMoment = { [weak self] in self?.demo.didLook() }
             demo.startWatching()
+        } else {
+            demo.stopWatchingUnlessRunning()
         }
     }
 
@@ -162,6 +162,7 @@ final class SessionsState {
         review?.close()
         review = nil
         focus = nil
+        demo.stopWatchingUnlessRunning()
     }
 
     /// The session before or after the open one.

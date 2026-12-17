@@ -172,7 +172,9 @@ public struct AgentGuide: Sendable, Equatable {
     public func isPassed(_ step: Step) -> Bool {
         if isDone(step) || input.skipped.contains(step) { return true }
         // An agent at work does not wait for a click on a moment.
-        return step == .look && agentStarted
+        if step == .look && agentStarted { return true }
+        // A copied prompt passes Connect: the agent may be connected in a way the app does not see.
+        return step == .connect && (input.asked || input.running)
     }
 
     public func state(of step: Step) -> State {

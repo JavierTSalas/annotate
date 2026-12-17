@@ -46,7 +46,9 @@ final class AgentsModel {
             home = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-agent-home-\(ProcessInfo.processInfo.processIdentifier)")
         }
         if let home {
-            return AgentConnector(tool: AgentConnection.tool, home: home, applications: [home.appendingPathComponent("Applications")], env: ["PATH": ""])
+            // The tool is a path in the test home too: a handshake never starts the installed app.
+            let tool = env["ANNOTATE_AGENT_TOOL"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent("annotate-test-tool")
+            return AgentConnector(tool: tool, home: home, applications: [home.appendingPathComponent("Applications")], env: ["PATH": ""])
         }
         return AgentConnector(tool: AgentConnection.tool, env: env)
     }

@@ -108,28 +108,6 @@ struct LibraryPage: View {
     }
 }
 
-/// The first view of a new library: one sentence and one button.
-private struct WelcomeEmpty: View {
-    let state: SessionsState
-
-    var body: some View {
-        VStack(spacing: 18) {
-            AnnotateMark(lineWidth: 9).frame(width: 76, height: 76)
-            VStack(spacing: 6) {
-                Text("Record your first session").font(BrandTokens.title).foregroundStyle(Palette.text)
-                Text("Annotate keeps the screen, the words and what you draw, all in one place.")
-                    .font(BrandTokens.body).foregroundStyle(Palette.textSecondary)
-            }
-            HStack(spacing: 10) {
-                Button("Start recording") { state.perform(.record) }.buttonStyle(CoralButton(size: .large))
-                Button("Show me around") { state.perform(.guide) }.buttonStyle(QuietButton(size: .large))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, 60)
-    }
-}
-
 /// Connect the calendar, or why it does not answer. Nothing when it works.
 struct CalendarNotice: View {
     let model: CalendarModel

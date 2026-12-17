@@ -365,6 +365,7 @@ struct WelcomeCards: View {
                 card(symbol: "wand.and.stars", title: entry.title, detail: entry.body ?? "",
                      button: state.demo.adding ? "Adding…" : entry.action.title, coral: true) { state.startDemo() }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 620)
             Button("Show me around") { state.perform(.guide) }.buttonStyle(.plain)
                 .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.textSecondary)

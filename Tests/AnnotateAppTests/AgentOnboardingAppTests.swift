@@ -19,6 +19,8 @@ final class AgentOnboardingAppTests: XCTestCase {
     private var defaults: UserDefaults!
     private var settings: SettingsStore!
     private static var keptWindows: [NSWindow] = []
+    private static let variables = ["ANNOTATE_SETTINGS_FILE", "ANNOTATE_SUPPORT_DIR", "ANNOTATE_SESSIONS_ROOT", "ANNOTATE_AGENT_HOME"]
+    private var saved: [(String, String?)] = []
 
     override func setUp() async throws {
         base = tempFolder()
@@ -26,6 +28,7 @@ final class AgentOnboardingAppTests: XCTestCase {
         support = base.appendingPathComponent("support")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        saved = Self.variables.map { ($0, ProcessInfo.processInfo.environment[$0]) }
         setenv("ANNOTATE_SETTINGS_FILE", base.appendingPathComponent("settings.json").path, 1)
         setenv("ANNOTATE_SUPPORT_DIR", support.path, 1)
         setenv("ANNOTATE_SESSIONS_ROOT", root.path, 1)
@@ -37,7 +40,10 @@ final class AgentOnboardingAppTests: XCTestCase {
 
     override func tearDown() async throws {
         Self.keptWindows = []
-        unsetenv("ANNOTATE_AGENT_HOME")
+        // Other test classes see the variables as they were.
+        for (name, value) in saved {
+            if let value { setenv(name, value, 1) } else { unsetenv(name) }
+        }
         try? FileManager.default.removeItem(at: base)
     }
 
@@ -50,6 +56,9 @@ final class AgentOnboardingAppTests: XCTestCase {
         await library.refresh()
         return state
     }
+
+    /// A path as the file system names it: no trailing slash, /var and /private/var the same.
+    private func resolved(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
 
     private func waitFor(_ what: String, _ condition: () -> Bool) async throws {
         for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
@@ -77,7 +86,7 @@ final class AgentOnboardingAppTests: XCTestCase {
         XCTAssertLessThan(ms, 200, "adding and opening the demo took \(Int(ms)) ms")
 
         let review = try XCTUnwrap(state.review)
-        XCTAssertTrue(review.entry.folder.path.hasPrefix(root.path), "the demo goes to the test folder, never the real one")
+        XCTAssertTrue(resolved(review.entry.folder).hasPrefix(resolved(root)), "the demo goes to the test folder, never the real one")
         XCTAssertEqual(review.tab, .work, "the demo opens on the Work tab")
         XCTAssertTrue(review.tabs.contains(.work))
         XCTAssertEqual(review.review.markers.count, 4)
@@ -196,7 +205,7 @@ final class AgentOnboardingAppTests: XCTestCase {
         try FileManager.default.createDirectory(at: home.appendingPathComponent("Applications/Cursor.app"), withIntermediateDirectories: true)
         state.agentsModel.refresh()
         try await waitFor("Cursor is found") { state.agentsModel.state(.cursor) == .notConnected }
-        XCTAssertEqual(state.agentsModel.connector.home, home, "the test reads its own HOME, never the person's")
+        XCTAssertEqual(resolved(state.agentsModel.connector.home), resolved(home), "the test reads its own HOME, never the person's")
 
         state.show(.settings(.agents))
         let host = host(SessionsRootView(state: state))

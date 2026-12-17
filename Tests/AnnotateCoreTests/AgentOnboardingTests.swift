@@ -23,6 +23,19 @@ final class AgentOnboardingTests: XCTestCase {
     }
 
     /// No PATH and no override: no agent command line is found, so every change is a file edit.
+    /// Every apply in a test gets this runner: a command would fail the test, never start a real agent.
+    private func noRun(_ exe: URL, _ args: [String]) throws -> (status: Int32, output: String) {
+        XCTFail("a test started \(exe.path) \(args)")
+        return (1, "no command in a test")
+    }
+
+    func testATestHomeNeverLooksInTheSystemFolders() {
+        XCTAssertFalse(connector().usesSystemFolders)
+        let found = LocalAgentLocator.candidates(.claudeCode, env: ["PATH": ""], home: home, systemFolders: false)
+            + LocalAgentLocator.candidates(.codex, env: ["PATH": ""], home: home, systemFolders: false)
+        XCTAssertTrue(found.allSatisfy { $0.path.hasPrefix(home.path) }, "\(found)")
+    }
+
     private func connector(env: [String: String] = ["PATH": ""]) -> AgentConnector {
         AgentConnector(tool: tool, home: home, applications: [apps], env: env)
     }
@@ -59,7 +72,7 @@ final class AgentOnboardingTests: XCTestCase {
             let change = c.connectChange(client)
             XCTAssertEqual(change.kind, .file(file), client.label)
             XCTAssertTrue(change.summary.contains("annotate"), change.summary)
-            try c.apply(change)
+            try c.apply(change, run: noRun)
             XCTAssertEqual(c.state(client), .connected(readOnly: false), client.label)
 
             let json = try XCTUnwrap(JSONValue.parse(read(client)))
@@ -69,7 +82,7 @@ final class AgentOnboardingTests: XCTestCase {
             XCTAssertEqual(json[key]?["annotate"]?["args"], ["mcp"])
             XCTAssertEqual(json[key]?["annotate"]?["type"]?.stringValue, client == .vscode ? "stdio" : nil)
 
-            try c.apply(c.disconnectChange(client))
+            try c.apply(c.disconnectChange(client), run: noRun)
             let after = try XCTUnwrap(JSONValue.parse(read(client)))
             XCTAssertNil(after[key]?["annotate"], client.label)
             XCTAssertEqual(after[key]?["other"]?["command"]?.stringValue, "/bin/other", "Disconnect removes exactly that entry")
@@ -79,7 +92,7 @@ final class AgentOnboardingTests: XCTestCase {
 
     func testReadOnlyConnectAddsTheFlag() throws {
         let c = connector()
-        try c.apply(c.connectChange(.cursor, readOnly: true), readOnly: true)
+        try c.apply(c.connectChange(.cursor, readOnly: true), readOnly: true, run: noRun)
         XCTAssertEqual(c.state(.cursor), .connected(readOnly: true))
         XCTAssertTrue(c.snippet(.cursor, readOnly: true).contains("--read-only"))
     }
@@ -90,7 +103,7 @@ final class AgentOnboardingTests: XCTestCase {
         let jsonc = "{\n  // my servers\n  \"servers\": {}\n}\n"
         try jsonc.write(to: file, atomically: true, encoding: .utf8)
         let c = connector()
-        XCTAssertThrowsError(try c.apply(c.connectChange(.vscode)))
+        XCTAssertThrowsError(try c.apply(c.connectChange(.vscode), run: noRun))
         XCTAssertEqual(read(.vscode), jsonc)
     }
 
@@ -111,13 +124,13 @@ final class AgentOnboardingTests: XCTestCase {
         try before.write(to: file, atomically: true, encoding: .utf8)
         let c = connector()
         XCTAssertEqual(c.state(.codex), .notConnected)
-        try c.apply(c.connectChange(.codex))
+        try c.apply(c.connectChange(.codex), run: noRun)
         let text = read(.codex)
         XCTAssertTrue(text.contains("[mcp_servers.annotate]\ncommand = \"\(tool.path)\"\nargs = [\"mcp\"]"), text)
         XCTAssertTrue(text.contains("[profiles.fast]\nmodel = \"mini\""))
         XCTAssertEqual(c.state(.codex), .connected(readOnly: false))
 
-        try c.apply(c.disconnectChange(.codex))
+        try c.apply(c.disconnectChange(.codex), run: noRun)
         XCTAssertEqual(read(.codex).trimmingCharacters(in: .whitespacesAndNewlines), before.trimmingCharacters(in: .whitespacesAndNewlines))
         XCTAssertEqual(c.state(.codex), .notConnected)
     }

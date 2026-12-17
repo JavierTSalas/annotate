@@ -153,7 +153,14 @@ public struct AgentConnector: Sendable {
 
     /// The command line of the agent, when it has one on this Mac.
     public func executable(_ client: AgentClient) -> URL? {
-        client.localAgent.flatMap { LocalAgentLocator.find($0, env: env, home: home) }
+        client.localAgent.flatMap { LocalAgentLocator.find($0, env: env, home: home, systemFolders: usesSystemFolders) }
+    }
+
+    /// Only the real home looks in /opt/homebrew/bin and /usr/local/bin. Another home (a test) never
+    /// finds a real agent there, so it can never run one.
+    public var usesSystemFolders: Bool {
+        home.standardizedFileURL.resolvingSymlinksInPath().path
+            == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
     public func isInstalled(_ client: AgentClient) -> Bool {
