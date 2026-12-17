@@ -6,8 +6,9 @@ public enum LocalAgentLocator {
     /// `ANNOTATE_CLAUDE_PATH` and `ANNOTATE_CODEX_PATH` name the executable directly.
     static func override(_ agent: LocalAgent) -> String { agent == .claudeCode ? "ANNOTATE_CLAUDE_PATH" : "ANNOTATE_CODEX_PATH" }
 
-    public static func candidates(_ agent: LocalAgent, env: [String: String], home: URL) -> [URL] {
-        if agent == .claudeCode { return ClaudeLocator.candidates(env: env, home: home) }
+    /// `systemFolders` false leaves out /opt/homebrew/bin and /usr/local/bin: a test home sees only its own files.
+    public static func candidates(_ agent: LocalAgent, env: [String: String], home: URL, systemFolders: Bool = true) -> [URL] {
+        if agent == .claudeCode { return ClaudeLocator.candidates(env: env, home: home, systemFolders: systemFolders) }
         var out: [URL] = []
         if let path = env[override(agent)], !path.isEmpty {
             out.append(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
@@ -19,13 +20,15 @@ public enum LocalAgentLocator {
         for rel in [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".cargo/bin"] {
             out.append(home.appendingPathComponent(rel).appendingPathComponent(name))
         }
-        out += ["/opt/homebrew/bin", "/usr/local/bin"].map { URL(fileURLWithPath: $0).appendingPathComponent(name) }
+        if systemFolders {
+            out += ["/opt/homebrew/bin", "/usr/local/bin"].map { URL(fileURLWithPath: $0).appendingPathComponent(name) }
+        }
         return out
     }
 
     public static func find(_ agent: LocalAgent, env: [String: String] = ProcessInfo.processInfo.environment,
-                            home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
-        candidates(agent, env: env, home: home).first { FileManager.default.isExecutableFile(atPath: $0.path) }
+                            home: URL = FileManager.default.homeDirectoryForCurrentUser, systemFolders: Bool = true) -> URL? {
+        candidates(agent, env: env, home: home, systemFolders: systemFolders).first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 }
 

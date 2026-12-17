@@ -93,6 +93,7 @@ final class ReviewModel {
 
     /// Stops playback and removes the observers. Call when the view goes away.
     func close() {
+        work.stop()
         player?.pause()
         if let observer { player?.removeTimeObserver(observer) }
         observer = nil
@@ -164,7 +165,11 @@ final class ReviewModel {
     }
 
     /// Shows a moment: in the recording, or its picture when there is none.
+    /// Called when the person opens a moment. The agent guide counts it as step 1.
+    @ObservationIgnored var onShowMoment: (() -> Void)?
+
     func show(_ marker: SessionReview.Marker) {
+        onShowMoment?()
         if let i = review.markers.firstIndex(where: { $0.id == marker.id }) { shownMoment = i }
         seek(toMs: marker.positionMs)
     }

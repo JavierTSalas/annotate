@@ -332,8 +332,13 @@ struct SessionsRootView: View {
         .foregroundStyle(Palette.text)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: state.isSessionOpen)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: state.search.isOpen)
-        .sheet(item: $state.sheet) { _ in AgentSheet(model: state.agents) { state.sheet = nil } }
+        .sheet(item: $state.sheet) { _ in AgentsSheet(state: state) { state.sheet = nil } }
         .sheet(item: $state.consent) { ConsentSheet(request: $0, state: state) }
+        .confirmationDialog("Remove the demo?", isPresented: $state.confirmRemoveDemo) {
+            Button("Move to Trash", role: .destructive) { state.removeDemo() }
+        } message: {
+            Text("The demo meeting goes to the Trash, with the words it added to the dictionary. You can add it again at any time.")
+        }
         .onChange(of: state.focus) { _, f in
             searchFocused = f == .search
             transcriptFocused = f == .transcript

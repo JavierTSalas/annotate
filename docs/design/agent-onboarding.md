@@ -172,3 +172,22 @@ Claude desktop, Cursor, VS Code, and "Other".
   Codex), never the person's real agent configs. All five checks must pass with each agent. Put each
   agent's real answer in the report next to the expected card, and tune the screens, the tool
   descriptions and the server instructions (not the checks) until a small, cheap model passes too.
+
+## 8. Built in the app (PR into the redesign branch)
+
+- `Sources/AnnotateApp/Agents/`: `DemoCenter` (add, open, watch, "Run it for me", reset, remove, the video),
+  `AgentGuideViews` (the guide card drawn from Core's `AgentGuide`, the welcome cards, the onboarding step),
+  `AgentsModel` (Settings › Agents and step 2), `WorkViews` (the Work tab and `WorkModel`, which reads
+  `work.json` again when it changes).
+- Connect is `AgentConnector` in Core (`Sources/AnnotateCore/Agent/AgentConnectors.swift`). The first click
+  shows the change; only the second makes it. Claude Code and Codex: their own `mcp add` / `mcp remove` when
+  the command line is found, else the file. Claude desktop, Cursor: `mcpServers` in their JSON file. VS Code:
+  `servers` with `"type": "stdio"` in the user `mcp.json`. Codex file: a `[mcp_servers.annotate]` table; every
+  other line stays. A JSON file with comments is left alone ("copy the config"). After Connect, a handshake
+  (`initialize` + `tools/list`, no tool call) gives the tool count.
+- `ANNOTATE_AGENT_HOME` puts every agent config under another folder. Tests set it; a test run without it
+  gets an empty temporary home, so it never reads the agent configs of the person.
+- "Run it for me": at most 10 runs for each launch of the app. No test starts a real agent.
+- Not built yet: "Have your agent review it" after the first real recording, the notification when a work
+  pass sets a summary (part 2 posts notifications), corrected words with "Fixed by … · Undo" in the
+  transcript, item squares on the speaker timeline, ⌘K over action items.

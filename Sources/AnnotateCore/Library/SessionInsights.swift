@@ -226,7 +226,7 @@ public enum InsightsPrompt {
 /// Finds the `claude` executable. A Mac app does not get the shell PATH, so
 /// it looks in the usual install places too.
 public enum ClaudeLocator {
-    public static func candidates(env: [String: String], home: URL) -> [URL] {
+    public static func candidates(env: [String: String], home: URL, systemFolders: Bool = true) -> [URL] {
         var out: [URL] = []
         if let path = env["ANNOTATE_CLAUDE_PATH"], !path.isEmpty {
             out.append(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
@@ -238,7 +238,9 @@ public enum ClaudeLocator {
                     ".volta/bin/claude"] {
             out.append(home.appendingPathComponent(rel))
         }
-        out += ["/opt/homebrew/bin/claude", "/usr/local/bin/claude"].map { URL(fileURLWithPath: $0) }
+        if systemFolders {
+            out += ["/opt/homebrew/bin/claude", "/usr/local/bin/claude"].map { URL(fileURLWithPath: $0) }
+        }
         return out
     }
 

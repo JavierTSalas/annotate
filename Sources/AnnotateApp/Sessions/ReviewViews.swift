@@ -20,6 +20,7 @@ struct ReviewView: View {
                 if wide {
                     HStack(spacing: 0) {
                         ReviewStage(model: model, state: state)
+                            .overlay(alignment: .topLeading) { guideCard }
                         if state.showTranscript {
                             VDivider()
                             panel.frame(width: SessionsMetrics.panelWidth)
@@ -28,6 +29,7 @@ struct ReviewView: View {
                 } else {
                     VStack(spacing: 0) {
                         ReviewStage(model: model, state: state)
+                            .overlay(alignment: .topLeading) { guideCard }
                             .frame(height: state.showTranscript ? g.size.height * 0.54 : g.size.height)
                         if state.showTranscript {
                             Rectangle().fill(Palette.hairline).frame(height: 1)
@@ -42,6 +44,13 @@ struct ReviewView: View {
         .onChange(of: state.focus) { _, f in if f == .transcript { model.tab = .transcript } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Session: \(model.entry.displayTitle)")
+    }
+
+    /// The agent guide on the demo. It floats over the stage, so the Work tab stays in view.
+    @ViewBuilder private var guideCard: some View {
+        if model.entry.isDemo == true && state.demo.showGuide {
+            AgentGuideCard(state: state).padding(16).transition(.opacity)
+        }
     }
 
     private var panel: some View {
@@ -68,6 +77,7 @@ struct ReviewHeader: View {
             IconButton(symbol: "chevron.down", help: "Older session (⌘↓)") { state.step(1) }
                 .disabled(state.library.neighbour(of: e.id, by: 1) == nil)
             Spacer(minLength: 8)
+            AgentHeaderItems(model: model, state: state)
             SyncMark(sync: e.sync)
             IconButton(symbol: state.library.isPinned(e.id) ? "pin.fill" : "pin", help: state.library.isPinned(e.id) ? "Unpin" : "Pin",
                        active: state.library.isPinned(e.id)) { state.library.togglePin(e.id) }
