@@ -408,7 +408,7 @@ final class RecorderTests: XCTestCase {
             let hit = try XCTUnwrap(s.firstIndex { abs($0) > 0.15 }, "track \(index) has no click")
             firstClick[index] = Double(hit) / 48_000
         }
-        print("click at: \(firstClick)")
+        print("click at: \(firstClick), started \(result.startedHostMs), audio: \(result.audio)")
         let times = firstClick.values
         XCTAssertLessThan(times.max()! - times.min()!, 0.02, "\(firstClick)")
         // The source starts just before frame 0, so the click is near 1.0 s.
