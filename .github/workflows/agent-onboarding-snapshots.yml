@@ -1,0 +1,44 @@
+name: Agent onboarding snapshots
+
+# Renders the agent demo and its guide offscreen on macOS, in light and dark,
+# and keeps the PNGs as a build artifact, so the UI can be reviewed without a Mac.
+on:
+  push:
+    # Only the owner's branches and the base. A merge of the base into
+    # another thread's branch must not take a macOS runner for this.
+    branches:
+      - claude/project-thread-b5y76w
+      - claude/project-thread-hchrer
+    paths:
+      - "Sources/AnnotateApp/Agents/**"
+      - "Sources/AnnotateApp/Sessions/ReviewViews.swift"
+      - "Sources/AnnotateApp/Onboarding/BrandTokens.swift"
+      - "Tests/AnnotateAppTests/AgentOnboardingAppTests.swift"
+      - ".github/workflows/agent-onboarding-snapshots.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: agent-onboarding-snapshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snapshots:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render
+        env:
+          ANNOTATE_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
+        run: swift test --filter AgentOnboardingAppTests 2>&1 | cat
+      - name: Print the PNGs as base64
+        # For reviewers that can read the job log but cannot download artifacts.
+        if: always()
+        run: |
+          cd "${{ runner.temp }}/snapshots" || exit 0
+          for f in *.png; do echo "SNAPSHOT-BEGIN $f"; base64 -i "$f" | tr -d '\n'; echo; echo "SNAPSHOT-END $f"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-onboarding-snapshots
+          path: ${{ runner.temp }}/snapshots
+          if-no-files-found: warn

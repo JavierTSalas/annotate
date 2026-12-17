@@ -8,6 +8,7 @@ struct ReviewView: View {
     @Bindable var model: ReviewModel
     let state: SessionsState
     @FocusState.Binding var transcriptSearchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The width from which the side panel gets its own column.
     static let wideWidth: CGFloat = 900
@@ -16,11 +17,10 @@ struct ReviewView: View {
         VStack(spacing: 0) {
             ReviewHeader(model: model, state: state)
             GeometryReader { g in
-                let wide = g.size.width >= Self.wideWidth
+                let wide = g.size.width >= Self.wideWidth + (showsGuide ? AgentGuideCard.columnWidth : 0)
                 if wide {
                     HStack(spacing: 0) {
-                        ReviewStage(model: model, state: state)
-                            .overlay(alignment: .topLeading) { guideCard }
+                        stageRow
                         if state.showTranscript {
                             VDivider()
                             panel.frame(width: SessionsMetrics.panelWidth)
@@ -28,9 +28,8 @@ struct ReviewView: View {
                     }
                 } else {
                     VStack(spacing: 0) {
-                        ReviewStage(model: model, state: state)
-                            .overlay(alignment: .topLeading) { guideCard }
-                            .frame(height: state.showTranscript ? g.size.height * 0.54 : g.size.height)
+                        stageRow
+                            .frame(height: state.showTranscript ? g.size.height * (showsGuide ? 0.62 : 0.54) : g.size.height)
                         if state.showTranscript {
                             Rectangle().fill(Palette.hairline).frame(height: 1)
                             panel
@@ -46,11 +45,22 @@ struct ReviewView: View {
         .accessibilityLabel("Session: \(model.entry.displayTitle)")
     }
 
-    /// The agent guide on the demo. It floats over the stage, so the Work tab stays in view.
-    @ViewBuilder private var guideCard: some View {
-        if model.entry.isDemo == true && state.demo.showGuide {
-            AgentGuideCard(state: state).padding(16).transition(.opacity)
+    private var showsGuide: Bool { model.entry.isDemo == true && state.demo.showGuide }
+
+    /// The stage, and on the demo the agent guide in a column of its own at its right.
+    /// The guide never lies over the stage, so the title and the drawing stay in view,
+    /// and the Work tab in the side panel stays in view too.
+    private var stageRow: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ReviewStage(model: model, state: state)
+            if showsGuide {
+                AgentGuideCard(state: state)
+                    .padding(.top, 18).padding(.bottom, 18).padding(.trailing, AgentGuideCard.gap)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
+            }
         }
+        .animation(BrandTokens.stepChange(reduceMotion: reduceMotion), value: showsGuide)
     }
 
     private var panel: some View {
