@@ -714,11 +714,20 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
 public enum WordMatch {
     /// The places of `phrase` in `text`.
     public static func ranges(of phrase: String, in text: String) -> [Range<String.Index>] {
+        guard let regex = regex(of: phrase) else { return [] }
+        return ranges(of: regex, in: text)
+    }
+
+    /// The pattern of a phrase: whole words, any case, any white space between the words.
+    static func regex(of phrase: String) -> NSRegularExpression? {
         let words = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }
-        guard !words.isEmpty else { return [] }
+        guard !words.isEmpty else { return nil }
         let pattern = "(?<![\\p{L}\\p{N}])" + words.joined(separator: "\\s+") + "(?![\\p{L}\\p{N}])"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
-        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }
+
+    static func ranges(of regex: NSRegularExpression, in text: String) -> [Range<String.Index>] {
+        regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
     }
 
     /// True when the text has the phrase. `folded` says that the text went through `SearchQuery.fold`.

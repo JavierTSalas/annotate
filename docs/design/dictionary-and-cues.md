@@ -200,7 +200,13 @@ Each term: `text`, `sounds_like` (misheard forms seen), `kind` (person, product,
 
 **How terms are used**:
 - Before recognition: active terms go to the engine as vocabulary.
-- After recognition: a deterministic pass replaces known `sounds_like` forms (word-bounded, case kept);
+- After recognition: a deterministic pass (`TranscriptFixer.apply`) replaces known `sounds_like` forms
+  (word-bounded, case kept). The same pass writes a term that has a capital inside it (`HubSpot`,
+  `OpenRouter`, `SwiftUI`, `NSHostingView`) where the recognizer wrote its parts apart or in another case
+  (`hub spot`, `Swift UI`, `NS hosting view`, `hubspot`). No stored form is necessary for that. Parts that
+  are common words stay apart (`linked in`, `we work`, `face time`); those terms match in one piece only.
+  With a lexicon (`isKnownWord`), an ordinary word is not rewritten to a term that differs only in its
+  capitals (`react` stays). Each of these fixes is a normal fix: it shows, and it can be undone;
   then the optional AI pass proposes fixes for technical typos ("cube control" → "kubectl") as structured
   edits `{line, from, to, term, confidence}`. Edits above the threshold apply; the original text stays in
   the transcript file (`original_text`), so every fix can be undone and is shown with a dotted underline.
