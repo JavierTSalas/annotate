@@ -1,0 +1,107 @@
+import Foundation
+
+/// The user settings of Annotate.
+///
+/// One JSON file holds them, so the app, the CLI and the tests read the same
+/// values. A key that is absent from the file takes its default, so an old
+/// file stays valid when a new setting is added.
+public struct AnnotateSettings: Codable, Sendable, Equatable {
+    public enum SyncMode: String, Codable, Sendable, CaseIterable {
+        /// Sessions stay on this Mac.
+        case off
+        /// Upload with Google sign-in and the Drive API.
+        case googleSignIn = "google_sign_in"
+        /// Copy the finished session into the Google Drive for desktop folder.
+        case driveFolder = "drive_folder"
+    }
+
+    /// Seconds from the last stroke to the fade. 0 means never.
+    public var expirySeconds: Int = 60
+    /// Pause that closes a burst of strokes, in milliseconds.
+    public var momentGapMs: Int64 = 2_500
+    /// The hotkey chord, for example `ctrl+opt+a`.
+    public var hotkey: String = "ctrl+opt+a"
+    /// Hold time that opens the wheel, in milliseconds.
+    public var wheelHoldMs: Int = 180
+    /// Ink color as `#RRGGBB`.
+    public var inkColor: String = "#FF5B45"
+    /// Ink width in points.
+    public var inkWidth: Double = 4
+    public var recordSystemAudio: Bool = true
+    public var recordMicrophone: Bool = true
+    /// Cap for the long edge of the video, in pixels.
+    public var maxLongEdgePx: Int = 2_560
+    public var framesPerSecond: Int = 30
+    /// The folder that holds the sessions. Nil means `~/Movies/Annotate`.
+    public var sessionsRoot: String?
+    public var syncMode: SyncMode = .off
+    /// BCP 47 locale for the transcript, for example `en-US`. Nil means the system locale.
+    public var transcriptLocale: String?
+    public var transcribeAfterRecording: Bool = true
+    public var onboardingCompleted: Bool = false
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AnnotateSettings()
+        expirySeconds = try c.decodeIfPresent(Int.self, forKey: .expirySeconds) ?? d.expirySeconds
+        momentGapMs = try c.decodeIfPresent(Int64.self, forKey: .momentGapMs) ?? d.momentGapMs
+        hotkey = try c.decodeIfPresent(String.self, forKey: .hotkey) ?? d.hotkey
+        wheelHoldMs = try c.decodeIfPresent(Int.self, forKey: .wheelHoldMs) ?? d.wheelHoldMs
+        inkColor = try c.decodeIfPresent(String.self, forKey: .inkColor) ?? d.inkColor
+        inkWidth = try c.decodeIfPresent(Double.self, forKey: .inkWidth) ?? d.inkWidth
+        recordSystemAudio = try c.decodeIfPresent(Bool.self, forKey: .recordSystemAudio) ?? d.recordSystemAudio
+        recordMicrophone = try c.decodeIfPresent(Bool.self, forKey: .recordMicrophone) ?? d.recordMicrophone
+        maxLongEdgePx = try c.decodeIfPresent(Int.self, forKey: .maxLongEdgePx) ?? d.maxLongEdgePx
+        framesPerSecond = try c.decodeIfPresent(Int.self, forKey: .framesPerSecond) ?? d.framesPerSecond
+        sessionsRoot = try c.decodeIfPresent(String.self, forKey: .sessionsRoot)
+        syncMode = try c.decodeIfPresent(SyncMode.self, forKey: .syncMode) ?? d.syncMode
+        transcriptLocale = try c.decodeIfPresent(String.self, forKey: .transcriptLocale)
+        transcribeAfterRecording = try c.decodeIfPresent(Bool.self, forKey: .transcribeAfterRecording)
+            ?? d.transcribeAfterRecording
+        onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? d.onboardingCompleted
+    }
+
+    // MARK: Derived values
+
+    /// The engine rules that these settings give.
+    public func engineConfig(aspect: Double = 1.6) -> AnnotationEngine.Config {
+        AnnotationEngine.Config(expiryMs: Int64(max(0, expirySeconds)) * 1000,
+                                momentGapMs: max(250, momentGapMs), aspect: aspect)
+    }
+
+    /// The folder that holds the sessions.
+    public var sessionsRootURL: URL {
+        if let sessionsRoot, !sessionsRoot.isEmpty {
+            return URL(fileURLWithPath: (sessionsRoot as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Movies", isDirectory: true)
+            .appendingPathComponent("Annotate", isDirectory: true)
+    }
+
+    // MARK: File
+
+    /// `~/Library/Application Support/Annotate` on macOS.
+    public static var supportDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+        return base.appendingPathComponent("Annotate", isDirectory: true)
+    }
+
+    public static var defaultURL: URL {
+        supportDirectory.appendingPathComponent("settings.json")
+    }
+
+    /// Reads the settings. A missing file gives the defaults.
+    public static func load(from url: URL = defaultURL) throws -> AnnotateSettings {
+        guard FileManager.default.fileExists(atPath: url.path) else { return AnnotateSettings() }
+        return try AnnotateJSON.decoder().decode(AnnotateSettings.self, from: Data(contentsOf: url))
+    }
+
+    public func save(to url: URL = defaultURL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try AnnotateJSON.encoder().encode(self).write(to: url, options: .atomic)
+    }
+}

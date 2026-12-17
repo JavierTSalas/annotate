@@ -4,7 +4,7 @@ import Foundation
 ///
 /// One type gives every spelling that a session uses:
 /// - JSON:        `2026-12-17T04:52:13.480Z` (RFC 3339)
-/// - File names:  `2026-12-17T04-52-13.480Z` (no colons, legal on Windows and Drive)
+/// - File names:  `2026-12-17T04-52-13.480Z` (no colons, legal in Drive)
 /// - Folders:     `2026-12-17T04-52-13Z`     (second precision)
 ///
 /// All spellings sort in time order. Formatting is done by hand so that the
