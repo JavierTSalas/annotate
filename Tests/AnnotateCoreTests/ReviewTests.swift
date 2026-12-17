@@ -49,6 +49,14 @@ final class ReviewTests: XCTestCase {
         XCTAssertTrue(d.moments[0].markdown.contains("- Screenshot: `moments/2026-12-17T04-49-06.720Z.png`"))
     }
 
+    func testPlaysTheMixWithAMeetingTrack() throws {
+        var m = try SessionStore.load(folder: Self.example)
+        m.recordings[0].audioTracks = AudioTrack.standard + [AudioTrack(index: 4, source: .meeting)]
+        XCTAssertEqual(ReviewData.build(manifest: m, transcript: []).video?.audioTrack, 1)
+        m.recordings[0].audioTracks = [AudioTrack(index: 1, source: .microphone), AudioTrack(index: 2, source: .mix)]
+        XCTAssertEqual(ReviewData.build(manifest: m, transcript: []).video?.audioTrack, 2, "Find the mix by source")
+    }
+
     func testNoRecordingAndNoTranscript() throws {
         let manifest = SessionManifest(
             id: "2026-12-17T04-48-59Z", startedAt: start, endedAt: start.advanced(byMilliseconds: 60_000),

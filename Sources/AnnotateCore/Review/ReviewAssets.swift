@@ -316,7 +316,7 @@ mark.current { background: rgba(255,210,138,.6); }
     });
     video.addEventListener("error", function () {
       P.hasVideo = false; video.classList.add("hidden");
-      showStageMsg("The recording does not play", "The file " + D.video.file + " is missing or still syncing, or this browser cannot play it. The timeline, moments and transcript still work.");
+      showStageMsg("The recording does not play", "The file " + D.video.file + " is missing, still syncing from Drive, or in a format this browser cannot play. The recording is HEVC: if Chrome does not play it, open this page in Safari. The timeline, moments and transcript still work.");
       update(true);
       applyHash();
     });
