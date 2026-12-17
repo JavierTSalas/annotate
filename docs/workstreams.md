@@ -27,11 +27,12 @@ The layers do not import each other. They meet in `Sources/AnnotateCore/Seams.sw
 | `FrameProviding.currentFramePNG()` | Capture | App: writes the frame to `SessionStore.pendingFrameURL(token:)` |
 | `SessionStore.recordingStarted` / `recordingStopped` | AnnotateCore | Capture: registers the recording and gets the file to write |
 | `AudioTranscribing.transcribe` | Speech | App and CLI: then `SessionStore.attachTranscript` |
+| `AnnotateSettings` | AnnotateCore | Every layer reads it. Onboarding and Settings write it. |
 | `SessionSyncing.sync` | Drive | App and CLI |
 
 ## A. Ink and interaction
 
-**Owns:** `Sources/AnnotateApp/`, `Tests/AnnotateAppTests/`, `scripts/`, `Resources/`.
+**Owns:** `Sources/AnnotateApp/` except `Onboarding/`, `Settings/` and `Permissions/` (workstream G), `Tests/AnnotateAppTests/`, `scripts/bundle.sh`, `Resources/`.
 
 **Spikes:** 2 (overlay in a Meet share) and 6 (hotkey hold).
 
@@ -74,37 +75,28 @@ The layers do not import each other. They meet in `Sources/AnnotateCore/Seams.sw
 
 **Done when:** `annotate capture record` writes a session that passes `annotate sessions verify`, the file has two audio tracks, and a killed recording plays.
 
-## C. Transcript and Drive
+## C. Drive sync
 
-**Owns:** `Sources/AnnotateSpeech/`, `Sources/AnnotateDrive/`, `Tests/AnnotateSpeechTests/`, `Tests/AnnotateDriveTests/`.
+**Owns:** `Sources/AnnotateDrive/`, `Tests/AnnotateDriveTests/`, `Sources/AnnotateCore/Sync/`.
 
-**Spikes:** 4 (SpeechAnalyzer) and 5 (Drive).
+**Spike:** 5 (Drive).
 
-**Scope, transcript:**
-
-- Extract each audio track of a recording. Transcribe it with SpeechAnalyzer: offline preset, audio time ranges on.
-- Microphone track is speaker `me`. System track is speaker `others`.
-- Segment time = recording `started_at` plus the position in the audio.
-- Merge with `TranscriptMerger.merge`. Save with `SessionStore.attachTranscript`.
-- Handle the model download and an unsupported locale.
-- CLI: `annotate transcribe SESSION`, and `annotate transcribe --audio FILE` for a test with any audio file.
-
-**Scope, Drive:**
+**Scope:**
 
 - Google sign-in for desktop apps: system browser, loopback redirect, PKCE. Scope `drive.file` only.
 - The client id comes from settings or from `ANNOTATE_GOOGLE_CLIENT_ID`. No client id is in the repo.
 - Tokens in the Keychain.
 - Resumable upload with retry. The Drive folder mirrors the session folder: `Annotate/<session id>/...`.
 - Order: `SESSION.md` and JSON first, screenshots second, the recording last. Upload the transcript when it is ready.
-- A sync queue that survives quit, sleep and network loss. Put its state machine in AnnotateCore with tests.
+- A sync queue that survives quit, sleep and network loss. Its state machine is in AnnotateCore with tests.
 - Drive-folder mode: find `~/Library/CloudStorage/GoogleDrive-*/My Drive` and copy the finished session there.
 - Tests against a mock HTTP server through `URLProtocol`.
 - CLI: `annotate sync login`, `logout`, `status`, `now SESSION`.
 - `Examples/` has a session folder for upload tests.
 
-**Done when:** `annotate transcribe` adds a transcript that passes `annotate sessions verify`, and `annotate sync now` uploads a session and resumes after a network loss.
+**Done when:** `annotate sync now` uploads a session and resumes after a network loss.
 
-## D. Brand and onboarding
+## D. Brand
 
 **Owns:** `Brand/`, `docs/brand/`.
 
@@ -112,6 +104,102 @@ Icon, menu bar glyph states, color and motion tokens, designs for the bar, the w
 
 ## E. Foundation and integration
 
-**Owns:** `Sources/AnnotateCore/`, `Sources/annotate/`, `docs/`, `.github/`.
+**Owns:** `Sources/AnnotateCore/` (shared rules), `Sources/annotate/main.swift`, `.github/workflows/ci.yml`, `docs/workstreams.md`, `docs/session-format.md`.
 
-Core rules, session format, CLI root, CI. Later: wiring of the layers in the app, onboarding screens, `annotate selftest`, signing and the release build.
+Core rules, session format, CLI root, CI. Merges the workstreams. Later: wiring of the layers in the app and `annotate selftest`.
+
+## F. Transcript
+
+**Owns:** `Sources/AnnotateSpeech/`, `Tests/AnnotateSpeechTests/`, `Sources/annotate/TranscribeCommands.swift`.
+
+**Spike:** 4 (SpeechAnalyzer).
+
+**Scope:**
+
+- Extract each audio track of a recording. Transcribe it with SpeechAnalyzer: offline preset, audio time ranges on.
+- Microphone track is speaker `me`. System track is speaker `others`.
+- Segment time = recording `started_at` plus the position in the audio.
+- Merge with `TranscriptMerger.merge`. Save with `SessionStore.attachTranscript`.
+- Implement `AudioTranscribing` from `Seams.swift`.
+- Handle the model download, a missing permission and an unsupported locale. Read `transcriptLocale` from `AnnotateSettings`.
+- CLI: `annotate transcribe SESSION`, and `annotate transcribe --audio FILE` for a test with any audio file.
+- CI has no microphone and may have no speech model. Put the recognizer behind a protocol and test the mapping and the merge with a fake.
+
+**Done when:** `annotate transcribe` adds a transcript that passes `annotate sessions verify`, and one hour of audio takes less than 10 minutes on a real Mac.
+
+## G. Onboarding and settings
+
+**Owns:** `Sources/AnnotateApp/Onboarding/`, `Sources/AnnotateApp/Settings/`, `Sources/AnnotateApp/Permissions/`, `Sources/annotate/SettingsCommands.swift`.
+
+**Scope:**
+
+- Onboarding in six steps, less than 60 s: draw in the playground, choose the hotkey and try the wheel, grant Screen Recording, grant Microphone, connect Google Drive (optional), read the tip to share "Entire screen" in Meet.
+- Drawing comes first, because it needs no permission.
+- Permissions: check, request, deep link to System Settings, detect the grant, restart the app when macOS requires it.
+- Settings window: expiry time, hotkey, ink color and width, audio sources, video quality, sessions folder, sync mode, transcript locale.
+- Store every value in `AnnotateSettings` (AnnotateCore). Do not use a second store.
+- Entry points for workstream A: `Onboarding.showIfNeeded()` and `SettingsWindow.show()`. Workstream A calls them from the menu.
+- CLI: `annotate settings show`, `annotate settings set KEY VALUE`, `annotate doctor` section for permissions.
+- SwiftUI. Use the tokens and designs of workstream D. Until they exist, use system colors and the coral ink color.
+
+**Done when:** a new user reaches a first stroke in less than 20 s and completes onboarding in less than 60 s, and every setting changes behavior without a restart.
+
+## H. Packaging and release
+
+**Owns:** `Packaging/`, `scripts/release/`, `.github/workflows/release.yml`, `docs/release.md`.
+
+**Scope:**
+
+- `Annotate.app` from the SwiftPM build: `Info.plist` (no Dock icon, usage strings for Screen Recording, Microphone and Speech, minimum macOS 26), entitlements, icon from `Brand/`.
+- Workstream A may land `scripts/bundle.sh` for its own runs. Build on it. Do not make a second bundle script.
+- The `annotate` CLI inside the bundle, and a command that links it into the PATH.
+- Signing: ad hoc now. Developer ID and notarization when the person supplies a Team ID. Keep both paths in the scripts.
+- A workflow that builds the app on each push to the base branch and attaches a zip to a prerelease, so that the person can download and run it.
+- Update feed plan (Sparkle, MIT). Implement it only after signing works.
+- `docs/release.md`: how to build, sign, notarize, install, and reset permissions for a test.
+
+**Done when:** the prerelease zip opens on a clean Mac with macOS 26 and the app starts.
+
+## I. Docs and README
+
+**Owns:** `README.md`, `docs/guide/`, `docs/cli.md`, `docs/privacy.md`, `docs/agents.md` (shared with K).
+
+**Scope:**
+
+- README: what Annotate is, a hero image from workstream D, install, a 60 s quick start, the session folder, links.
+- User guide: hotkey and wheel, expiry, moments, recording, whiteboard, playground, Drive, Google Meet setup ("Entire screen" share), headphones.
+- CLI reference, generated from the `--help` output where possible.
+- Privacy: what is recorded, where it is stored, what leaves the Mac.
+- Troubleshooting: permissions, the monthly Screen Recording prompt, missing audio.
+- Write only what exists on the base branch or in an open pull request. Mark planned functions as planned.
+- Style: short sentences, active voice, result first.
+
+**Done when:** a new user can install, record a session and find a moment with only the README and the guide.
+
+## J. Windows plan
+
+**Owns:** `docs/windows.md`, `.github/workflows/windows.yml`.
+
+**Scope:**
+
+- Prove that AnnotateCore and the session commands of the CLI build and pass tests on Windows. Add a Windows CI job in its own workflow file.
+- Write the port plan: overlay window, pen input, global hotkey with hold, screen capture (Windows.Graphics.Capture), system audio (WASAPI loopback), encoder (Media Foundation), transcript (Whisper), Drive, packaging.
+- For each part: the Windows API, the open-source options with licenses, the risk, and an effort estimate.
+- Compare two shells: Swift with WinRT bindings, and C# with WinUI 3 that reads the same session format. Give a recommendation.
+- No Windows app code in this workstream.
+
+**Done when:** the Windows CI job is green and `docs/windows.md` gives a plan that a new thread can execute.
+
+## K. Agent tools
+
+**Owns:** `Sources/AnnotateCore/Agent/`, `Sources/annotate/AgentCommands.swift`, `docs/agents.md`.
+
+**Scope:**
+
+- `annotate sessions export SESSION --for-agent`: one compact JSON or Markdown bundle with moments, the words around them, and screenshots scaled for a model.
+- `annotate moments SESSION` and `annotate transcript SESSION --from T --to T`: answer by UTC time or by video offset.
+- `annotate mcp`: a Model Context Protocol server over stdio with tools to list sessions, read a session, read a moment with its screenshot, and read a transcript window. Read-only.
+- `docs/agents.md`: how an agent reads a session from disk, from the CLI, from MCP, and from Google Drive.
+- Portable code only: it must build and pass tests on Linux.
+
+**Done when:** an agent with only `annotate mcp` can answer "what was circled at 04:52, and what was said?" from the example session.
