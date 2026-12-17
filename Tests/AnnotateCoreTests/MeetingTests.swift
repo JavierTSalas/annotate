@@ -422,3 +422,20 @@ final class MeetingHandoffTests: XCTestCase {
         XCTAssertThrowsError(try s.set(.meetingRecording, to: "sometimes"))
     }
 }
+
+final class StopReasonTests: XCTestCase {
+    func testStopReasonReachesTheEvents() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-reason-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let anchor = ClockAnchor(utc: UTCStamp("2026-12-17T10:00:00.000Z")!, monotonicMs: 0)
+        let store = try SessionStore(root: root, anchor: anchor, title: "Weekly sync")
+        let video = try store.recordingStarted(atMonotonicMs: 100)
+        try Data().write(to: video)
+        store.stopReason = "meeting_offer"
+        try store.finish(atMonotonicMs: 5_000)
+        let events = try SessionStore.readEvents(folder: store.folder)
+        XCTAssertEqual(events.first { $0.type == .recordingStopped }?.reason, "meeting_offer")
+        XCTAssertEqual(events.first { $0.type == .sessionEnded }?.reason, "meeting_offer")
+        XCTAssertNil(events.first { $0.type == .sessionStarted }?.reason)
+    }
+}
