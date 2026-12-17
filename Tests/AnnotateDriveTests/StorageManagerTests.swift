@@ -5,15 +5,20 @@ import XCTest
 
 final class StorageManagerTests: XCTestCase {
     private var dir: URL!
+    private var rootBefore: String?
     private let started = UTCStamp("2026-10-01T10:00:00.000Z")!
     private let now = UTCStamp("2026-12-17T10:00:00.000Z")!
 
     override func setUpWithError() throws {
         dir = try Fixture.tempDir("storage")
         MockURLProtocol.reset()
+        // Each test has a sessions folder of its own, which the variable of a test run overrides.
+        rootBefore = ProcessInfo.processInfo.environment["ANNOTATE_SESSIONS_ROOT"]
+        unsetenv("ANNOTATE_SESSIONS_ROOT")
     }
 
     override func tearDownWithError() throws {
+        if let rootBefore { setenv("ANNOTATE_SESSIONS_ROOT", rootBefore, 1) }
         try? FileManager.default.removeItem(at: dir)
     }
 
