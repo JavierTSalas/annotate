@@ -170,6 +170,10 @@ final class ReviewTests: XCTestCase {
 
     func testServerRoutes() throws {
         let folder = try copyExample()
+        // The example may ship rendered files. Remove them to prove the server writes nothing.
+        for name in [ReviewPage.htmlName, ReviewPage.dataName] {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
         let s = ReviewServer(root: root)
         let path = ReviewServer.sessionPath(folder.lastPathComponent)
         XCTAssertEqual(path, "/s/2026-12-17T04-48-59Z%20weekly-sync/")
