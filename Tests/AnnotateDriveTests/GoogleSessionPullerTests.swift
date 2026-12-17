@@ -82,13 +82,14 @@ final class PullFake: @unchecked Sendable {
         let path = url.path
         if path == "/drive/v3/files" {
             let query = q["q"] ?? ""
-            let matches: [Item] = locked {
+            let found: [Item] = locked {
                 if query.contains("sharedWithMe = true") {
                     return items.values.filter { $0.shared && $0.isFolder && $0.name == "Annotate" }
                 }
                 let parent = query.components(separatedBy: "'")[1]
                 return items.values.filter { $0.parent == parent }
-            }.sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+            }
+            let matches = found.sorted(by: { (a: Item, b: Item) -> Bool in a.id < b.id })
             let start = Int(q["pageToken"] ?? "0") ?? 0
             let page = Array(matches.dropFirst(start).prefix(pageSize))
             var out: [String: Any] = ["files": page.map(json)]
