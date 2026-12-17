@@ -104,7 +104,7 @@ final class ControlHandler {
             if !session.isRecording { throw ControlError(message: session.lastError ?? "The recording did not start") }
         case "stop":
             guard session.isRecording else { throw ControlError(message: "No recording is running") }
-            await session.stopRecording()
+            await session.stopRecording(reason: "cli")
         case "status":
             break
         default:

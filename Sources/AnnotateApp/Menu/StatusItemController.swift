@@ -165,7 +165,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         let starting = !session.isRecording
         recordPending = true
         Task { [weak self, session = self.session] in
-            if starting { await session.startRecording() } else { await session.stopRecording() }
+            if starting { await session.startRecording() } else { await session.stopRecording(reason: "menu") }
             self?.recordPending = false
             self?.refresh()
         }

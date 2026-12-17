@@ -94,7 +94,7 @@ final class AppModel {
     func shutDown() async {
         controller.finish()
         hotkeyDriver.stop()
-        await session.end()
+        await session.end(reason: "quit")
     }
 
     // MARK: Status

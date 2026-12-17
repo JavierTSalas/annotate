@@ -112,6 +112,21 @@ final class ScreenContextAppTests: XCTestCase {
         await session.end()
     }
 
+    func testStopReasonGoesToSessionEnded() async throws {
+        let (controller, session, clock) = makeController()
+        await session.startRecording()
+        controller.setPen(true, display: 1)
+        controller.drawLine(y: 0.3, clock: clock)
+        clock.now += 3_000
+        controller.tick()
+        await session.drain()
+        let folder = try XCTUnwrap(session.folder)
+        await session.stopRecording(reason: "bar")
+        let events = try String(contentsOf: folder.appendingPathComponent("events.jsonl"), encoding: .utf8)
+        let ended = try XCTUnwrap(events.split(separator: "\n").last { $0.contains("session_ended") })
+        XCTAssertTrue(ended.contains("\"reason\":\"bar\""), String(ended))
+    }
+
     func testNoScreenEventsWhileTheSessionEnds() async throws {
         // Capture can take seconds to stop. The screen watcher reads
         // `liveStore`, which is nil from the start of `end()`.
