@@ -53,6 +53,7 @@ public struct AppleSpeechRecognizer: SpeechRecognizing {
         return try await prepareModel(for: locale, progress: progress)
     }
 
+    @discardableResult
     static func prepareModel(for locale: Locale, progress: ProgressHandler?) async throws -> Bool {
         let id = locale.identifier(.bcp47)
         if await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == id }) {
@@ -90,7 +91,7 @@ public struct AppleSpeechRecognizer: SpeechRecognizing {
         } catch {
             if let oldest = reserved.first {
                 await AssetInventory.release(reservedLocale: oldest)
-                try? await AssetInventory.reserve(locale: locale)
+                _ = try? await AssetInventory.reserve(locale: locale)
             }
         }
     }

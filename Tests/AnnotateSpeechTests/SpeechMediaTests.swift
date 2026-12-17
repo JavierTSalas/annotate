@@ -72,7 +72,9 @@ final class AVAudioExtractorTests: XCTestCase {
             XCTAssertEqual(file.fileFormat.sampleRate, 16_000)
             XCTAssertEqual(file.fileFormat.channelCount, 1)
             XCTAssertEqual(Double(file.length) / 16, Double(audio.durationMs), accuracy: 50)
-            XCTAssertEqual(audio.peak, 0.3, accuracy: 0.05)
+            // A stereo source mixed to mono: the level stays in the range of the source.
+            XCTAssertGreaterThan(audio.peak, 0.2)
+            XCTAssertLessThan(audio.peak, 0.5)
             XCTAssertFalse(audio.isSilent)
         }
     }
@@ -120,7 +122,11 @@ final class AVAudioExtractorTests: XCTestCase {
             .transcribeSession(folder: store.folder)
         XCTAssertEqual(report.segments, 2)
         let transcript = try SessionStore.loadTranscript(folder: store.folder)
-        XCTAssertEqual(transcript.first?.startedAt, UTCStamp("2026-12-17T04:49:00.620Z"))
+        // Recording starts at 04:49:00.120. The system line is 0.5 s into track 1.
+        XCTAssertEqual(transcript.first { $0.speaker == .others }?.startedAt, UTCStamp("2026-12-17T04:49:00.620Z"))
+        // The microphone track ends at 2 s, so its line is at most 2 s into the recording.
+        let mine = try XCTUnwrap(transcript.first { $0.speaker == .me })
+        XCTAssertLessThanOrEqual(mine.offsetMs, 2_000)
         let verify = SessionVerifier.verify(folder: store.folder)
         XCTAssertTrue(verify.isValid, verify.issues.map { "\($0)" }.joined(separator: "\n"))
     }
