@@ -41,7 +41,7 @@ public final class MCPServer: Sendable {
 
     /// The tools this server offers.
     public var tools: [JSONValue] {
-        Self.readTools.filter { frames != nil || $0["name"]?.stringValue != "read_frame" } + (readOnly ? [] : Self.writeTools)
+        Self.readTools + (readOnly ? [] : Self.writeTools)
     }
 
     /// Reads lines until end of input. Each reply is one line, flushed at once.
@@ -185,7 +185,7 @@ public final class MCPServer: Sendable {
               "include_empty": ["type": "boolean", "description": "Keep minutes where nothing happened. Default false."]],
              required: ["session"]),
         tool("read_frame", "Read a video frame",
-             "Read the recorded screen at any time as an image, also where no moment was drawn. Use it to see the screen of each minute.",
+             "Read the recorded screen at any time as an image, also where no moment was drawn. Use it to see the screen of each minute. Video frames need macOS; elsewhere, or when the video cannot be read, it returns the screenshot of a moment within 5 s.",
              ["session": sessionArg, "at": ["type": "string", "description": .string("The time. \(timeArg)")]],
              required: ["session", "at"]),
         tool("read_work", "Read the work",
@@ -416,14 +416,42 @@ public final class MCPServer: Sendable {
     private func readFrame(_ args: JSONValue) throws -> JSONValue {
         let s = try session(args)
         guard let at = try time(args, "at", s) else { throw MissingArgument(name: "at") }
-        guard let frames else { return toolError("Video frames need the macOS build of annotate.") }
-        guard let pos = s.videoPosition(of: at) else {
-            return toolError("No recording covers \(at.rfc3339). Use read_moment for moments without a recording.")
+        let problem: String
+        if let pos = s.videoPosition(of: at) {
+            let file = s.folder.appendingPathComponent(pos.file)
+            let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int
+            if size == nil {
+                problem = "The recording file \(pos.file) is missing."
+            } else if size == 0 {
+                problem = "The recording file \(pos.file) is empty."
+            } else if let frames {
+                do {
+                    let png = try frames.frame(video: file, offsetMs: pos.offsetMs, maxLongEdge: maxImageEdge)
+                    return ok("Frame at \(at.rfc3339), video \(SessionMarkdown.clock(pos.offsetMs, milliseconds: true)) in \(pos.file)",
+                              structured: ["at": .string(at.rfc3339), "recording": .string(pos.file),
+                                           "video_offset_ms": .number(Double(pos.offsetMs)), "source": "video"],
+                              extra: [image(png)])
+                } catch {
+                    problem = "Annotate cannot read a frame from \(pos.file). The file may be damaged."
+                }
+            } else {
+                problem = "Video frames need the macOS build of annotate."
+            }
+        } else {
+            problem = "No recording covers \(at.rfc3339)."
         }
-        let png = try frames.frame(video: s.folder.appendingPathComponent(pos.file), offsetMs: pos.offsetMs, maxLongEdge: maxImageEdge)
-        return ok("Frame at \(at.rfc3339), video \(SessionMarkdown.clock(pos.offsetMs, milliseconds: true)) in \(pos.file)",
-                  structured: ["at": .string(at.rfc3339), "recording": .string(pos.file), "video_offset_ms": .number(Double(pos.offsetMs))],
-                  extra: [["type": "image", "data": .string(png.base64EncodedString()), "mimeType": "image/png"]])
+        // Fall back to the screenshot of a moment at that time (within 5 s).
+        if let m = s.nearestMoment(to: at, toleranceMs: 5_000), let url = s.screenshotURL(m), let data = try? Data(contentsOf: url) {
+            let png = scaler.scale(png: data, maxLongEdge: maxImageEdge) ?? data
+            return ok("\(problem) Showing the screenshot of moment \(s.number(of: m)) at \(m.endedAt.rfc3339) instead.",
+                      structured: ["at": .string(m.endedAt.rfc3339), "moment": .string(m.id), "source": "moment"],
+                      extra: [image(png)])
+        }
+        return toolError(problem + " No moment is within 5 s of that time.")
+    }
+
+    private func image(_ png: Data) -> JSONValue {
+        ["type": "image", "data": .string(png.base64EncodedString()), "mimeType": "image/png"]
     }
 
     private func readWork(_ args: JSONValue) throws -> JSONValue {

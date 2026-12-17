@@ -153,14 +153,29 @@ final class AgentWorkTests: XCTestCase {
         XCTAssertTrue(work.contains("**fix** by claude-code (A1): Fixed row 12"))
         XCTAssertTrue(text(try call(server, "read_timeline", ["session": "weekly"])).contains("[~] A1 Explain the forecast jump · Forecast sheet"))
 
-        // read_frame is offered only with a frame extractor.
+        // Without a frame extractor, read_frame falls back to a moment screenshot.
+        let plain = try call(server, "read_frame", ["session": "weekly", "at": "04:49:24"])
+        XCTAssertTrue(text(plain).contains("Showing the screenshot of moment 2"), text(plain))
+        XCTAssertEqual(plain["structuredContent"]?["source"], "moment")
         struct Frames: FrameExtracting {
             func frame(video: URL, offsetMs: Int64, maxLongEdge: Int) throws -> Data { Data("png@\(offsetMs)".utf8) }
         }
         let framed = MCPServer(root: root, frames: Frames())
         XCTAssertTrue(framed.tools.contains { $0["name"] == "read_frame" })
+        // The simulated recording is an empty file: say so, and fall back to a moment screenshot.
+        let empty = try call(framed, "read_frame", ["session": "weekly", "at": "04:49:45"])
+        XCTAssertEqual(empty["isError"], true)
+        XCTAssertTrue(text(empty).contains("is empty."), text(empty))
+        let near = try call(framed, "read_frame", ["session": "weekly", "at": "04:49:24"])
+        XCTAssertEqual(near["isError"], false)
+        XCTAssertTrue(text(near).contains("Showing the screenshot of moment 2"), text(near))
+        XCTAssertEqual(near["structuredContent"]?["source"], "moment")
+        // A real file goes to the extractor.
+        let rec = try session().folder.appendingPathComponent("recording_2026-12-17T04-49-00.120Z.mp4")
+        try Data("not empty".utf8).write(to: rec)
         let f = try call(framed, "read_frame", ["session": "weekly", "at": "04:49:30.120"])
         XCTAssertTrue(text(f).contains("video 00:00:30.000"), text(f))
+        XCTAssertEqual(f["structuredContent"]?["source"], "video")
         XCTAssertEqual(try call(framed, "read_frame", ["session": "weekly", "at": "04:40"])["isError"], true)
 
         // Read-only servers refuse work tools.
