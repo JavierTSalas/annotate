@@ -65,8 +65,12 @@ public enum SyncPlan {
         }
     }
 
+    /// Folders that never leave the Mac. `raw/` holds lossless per-source
+    /// audio for the transcript, and the app deletes it afterwards.
+    public static let localOnlyFolders: Set<String> = ["raw"]
+
     /// Lists the files of a session folder in upload order. Hidden files and
-    /// folders (for example `moments/.pending`) are left out.
+    /// folders (for example `moments/.pending`) and `localOnlyFolders` are left out.
     public static func items(in folder: URL) throws -> [Item] {
         let fm = FileManager.default
         let base = folder.standardizedFileURL.resolvingSymlinksInPath()
@@ -78,6 +82,9 @@ public enum SyncPlan {
         for case let url as URL in walker {
             guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
             let path = relativePath(of: url, in: base)
+            if let top = path.split(separator: "/").first, path.contains("/"), localOnlyFolders.contains(String(top)) {
+                continue
+            }
             items.append(Item(path: path, tier: tier(forPath: path), fingerprint: try FileFingerprint(of: url)))
         }
         return items.sorted(by: order)

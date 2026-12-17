@@ -39,10 +39,15 @@ Connector check: ask Claude with the Google Drive connector to list `My Drive/An
 
 ## Result
 
-- Desk research: the flow and the upload protocol do what the design needs.
-- Folder create and list with `drive.file`: PENDING.
-- 1 GB resumable upload and resume after network loss: PENDING. Mock tests pass the same flow.
-- Folder visible to the Drive connector: PENDING.
+Live run on the person's Mac, 2026-12-17, base d4de340, External client in production (unverified).
+
+- Sign-in (`annotate sync login`): done in under 30 s. No Keychain prompt blocked a command.
+- Folder create with `drive.file`: PASS. The `Annotate` root folder is made once and its id is kept in `drive.json`.
+- Upload (`annotate sync now`): PASS. A synthetic session with a 50 MB recording (52,428,800 bytes) and 12 files uploaded in 28.7 s (about 1.7 MB/s). Progress came in 8 MiB steps. `sync status` showed state done with the folder link.
+- Pull (`annotate sync pull --via api`): PASS. 12 files in 30.6 s. `sessions verify` on the pulled copy: OK, 0 warnings. The pulled recording is byte-identical (`cmp`).
+- 1 GB upload (1,073,741,824 bytes): PASS, 0 to 100 %, exit 0.
+- Resume after process kill: PASS. `kill -9` on `annotate sync now` at 30 % of a 1 GB upload. The next `sync now` started at 30 % (it asked Drive for the confirmed bytes) and finished, exit 0, state done.
+- Resume after network loss (Wi-Fi off): NOT RUN on the Mac, because Wi-Fi off also cuts the person off from Claude. Mock tests cover the offline path (`GoogleDriveRunnerTests`).
 
 ## Decision
 
@@ -54,6 +59,6 @@ Connector check: ask Claude with the Google Drive connector to list `My Drive/An
 
 ## Open risks
 
-- **Client status.** A client in Testing status expires refresh tokens after 7 days. Use an Internal client in a Workspace organization, or publish an External client.
+- **Client status.** Resolved: the client is External and in production, unverified. Each user sees Google's "unverified app" screen once. Google caps it at 100 users over the project's life. Verification is needed before wider release.
 - **Keychain prompts.** An unsigned `annotate` binary gets a new identity at each rebuild. macOS can then ask for access to the Keychain item. A signed build removes the prompt. CI and scripts can set `ANNOTATE_TOKEN_FILE`.
 - **No client in the repo.** The person must create the OAuth client and give its id and secret.
