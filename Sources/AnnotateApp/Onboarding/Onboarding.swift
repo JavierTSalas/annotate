@@ -20,6 +20,14 @@ enum Onboarding {
 
     private static var window: NSWindow?
     private static var model: OnboardingModel?
+
+    /// The window color behind the view: `BrandTokens.surface`, in light and dark.
+    static let background = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x14 / 255, green: 0x14 / 255, blue: 0x17 / 255, alpha: 1)
+            : .white
+    }
+
     static let log = Logger(subsystem: "com.annotate.app", category: "onboarding")
 
     static var isVisible: Bool { window?.isVisible ?? false }
@@ -66,8 +74,8 @@ enum Onboarding {
         w.setContentSize(NSSize(width: 560, height: 520))
         w.title = "Welcome to Annotate"
         w.titlebarAppearsTransparent = true
-        w.appearance = NSAppearance(named: .darkAqua)
-        w.backgroundColor = NSColor(srgbRed: 0x14 / 255, green: 0x14 / 255, blue: 0x17 / 255, alpha: 1)
+        // No appearance of its own: the window follows the app, light or dark.
+        w.backgroundColor = Onboarding.background
         w.isMovableByWindowBackground = false
         w.isReleasedWhenClosed = false
         w.identifier = NSUserInterfaceItemIdentifier("annotate.onboarding")

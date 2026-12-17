@@ -132,6 +132,8 @@ struct KeyCap: View {
         if lit { return BrandTokens.coral }
         return waiting && pulse ? BrandTokens.coral.opacity(0.7) : Color.white.opacity(0.1)
     }
+    /// A key cap is dark in both modes, so its legend is light in both.
+    static let legend = Color(white: 0.96)
     private var borderWidth: CGFloat { lit || waiting ? 2 : 1 }
     private var top: Color { lit ? Color(white: 0.16) : Color(white: 0.2) }
     private var fill: LinearGradient {
@@ -143,7 +145,7 @@ struct KeyCap: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Text(symbol)
             .font(.system(size: fontSize, weight: .medium))
-            .foregroundStyle(lit ? BrandTokens.coral : BrandTokens.text)
+            .foregroundStyle(lit ? BrandTokens.coral : KeyCap.legend)
             .frame(minWidth: size, minHeight: size)
             .padding(.horizontal, isWord ? 8 : 0)
             .background(shape.fill(fill).shadow(color: Color.black.opacity(0.5), radius: 0, x: 0, y: shadowY))

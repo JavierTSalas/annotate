@@ -6,17 +6,29 @@ enum BrandTokens {
     static let coral = Color(brandHex: 0xFF5B45)
     static let coralHover = Color(brandHex: 0xFF7A66)
     static let coralPress = Color(brandHex: 0xE2412D)
-    static let ground = Color(brandHex: 0x0A0A0C)
-    static let surface = Color(brandHex: 0x141417)
-    static let raised = Color(brandHex: 0x1F1F23)
-    static let hairline = Color.white.opacity(0.08)
-    static let text = Color(brandHex: 0xF5F5F7)
-    static let textSecondary = Color(brandHex: 0xA1A1A8)
-    static let textTertiary = Color(brandHex: 0x8A8A93)
-    /// Text on coral. Never white: white on coral is 3.1:1.
-    static let onCoral = ground
+    // Surfaces and text follow the appearance of the window: the light values
+    // of `Palette`, and the brand's dark values. A window that is forced dark
+    // (the permission guide) stays dark.
+    static let ground = Palette.dynamic(light: 0xF7F7F9, dark: 0x0A0A0C)
+    static let surface = Palette.dynamic(light: 0xFFFFFF, dark: 0x141417)
+    static let raised = Palette.dynamic(light: 0xEFEFF2, dark: 0x1F1F23)
+    static let hairline = line(light: 0.1, dark: 0.08)
+    /// The border of a quiet button or a field.
+    static let stroke = line(light: 0.16, dark: 0.14)
+    static let text = Palette.dynamic(light: 0x17171A, dark: 0xF5F5F7)
+    static let textSecondary = Palette.dynamic(light: 0x54545B, dark: 0xA1A1A8)
+    static let textTertiary = Palette.dynamic(light: 0x66666E, dark: 0x8A8A93)
+    /// Coral for text: more than 4.5:1 on light surfaces too.
+    static let coralText = Palette.coralText
+    /// Text on coral. Never white: white on coral is 3.1:1. Dark in both modes.
+    static let onCoral = Color(brandHex: 0x0A0A0C)
     static let halo = Color(brandHex: 0x0D0D0F).opacity(0.55)
     static let paper = Color(brandHex: 0xF4F2EE)
+
+    /// Black in light mode, white in dark mode, at an opacity for each.
+    static func line(light: Double, dark: Double) -> Color {
+        Palette.dynamic(light: 0x000000, lightAlpha: light, dark: 0xFFFFFF, darkAlpha: dark)
+    }
 
     // Type
     static let display = Font.system(size: 48, weight: .bold)
@@ -67,7 +79,7 @@ struct CoralButtonStyle: ButtonStyle {
     }
 }
 
-/// The secondary button: dark with a hairline.
+/// The secondary button: a surface with a hairline.
 struct QuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -77,7 +89,7 @@ struct QuietButtonStyle: ButtonStyle {
             .frame(height: 40)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(configuration.isPressed ? BrandTokens.raised : BrandTokens.surface))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.14)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(BrandTokens.stroke))
             .scaleEffect(configuration.isPressed ? BrandTokens.pressScale : 1)
             .animation(.easeOut(duration: BrandTokens.pressDuration), value: configuration.isPressed)
             .contentShape(Rectangle())
