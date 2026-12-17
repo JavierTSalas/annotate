@@ -77,7 +77,7 @@ final class BrowserAutomation {
         defer { asking = false }
         for browser in installed where status(browser) != .granted {
             if status(browser) == .denied {
-                openSystemSettings()
+                PermissionGuide.show(.browsers)
                 continue
             }
             if NSRunningApplication.runningApplications(withBundleIdentifier: browser.bundleID).isEmpty {

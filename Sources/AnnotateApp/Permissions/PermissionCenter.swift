@@ -119,12 +119,12 @@ final class PermissionCenter {
         case .screenRecording:
             // The first call shows the system prompt and adds Annotate to the list.
             // Later calls show nothing, so open the pane too.
-            if !CGRequestScreenCaptureAccess() { openSystemSettings(.screenRecording) }
+            if !CGRequestScreenCaptureAccess() { PermissionGuide.show(.system(.screenRecording)) }
         case .microphone:
             if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
                 _ = await AVCaptureDevice.requestAccess(for: .audio)
             } else if microphone != .granted {
-                openSystemSettings(.microphone)
+                PermissionGuide.show(.system(.microphone))
             }
         }
         refresh()
