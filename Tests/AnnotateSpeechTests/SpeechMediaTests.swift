@@ -95,6 +95,9 @@ final class AVAudioExtractorTests: XCTestCase {
         // The tone starts 1 s into the recording, after an empty edit.
         let soundAtMs = mic.startOffsetMs + Int64(Double(firstSound) / 16)
         XCTAssertEqual(Double(soundAtMs), 1_000, accuracy: 20)
+        // The level envelope shows the same start: 20 ms frames, silent before 1 s.
+        let firstLoudFrame = try XCTUnwrap(mic.envelope.firstIndex { $0 > 0.05 })
+        XCTAssertEqual(Double(firstLoudFrame * mic.envelopeFrameMs), 1_000, accuracy: 40)
     }
 
     func testSilenceIsDetected() async throws {
