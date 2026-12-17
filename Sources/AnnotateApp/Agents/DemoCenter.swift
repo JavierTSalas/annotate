@@ -8,7 +8,7 @@ import SwiftUI
 /// files while an agent works, and run an agent in the controlled context on request.
 @MainActor
 @Observable
-final class AgentDemoModel {
+final class DemoCenter {
     /// The folder of the demo, when it is in the sessions folder.
     private(set) var folder: URL?
     // What the guide knows. `AgentGuide` turns it into cards, checks and buttons.
@@ -50,11 +50,19 @@ final class AgentDemoModel {
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var runTask: Task<Void, Never>?
 
-    init(root: URL, dictionary: DictionaryStore = DictionaryStore(), activity: AgentActivityLog = AgentActivityLog()) {
-        self.root = root
+    /// True until an agent is connected: the sidebar shows a dot beside "Agents".
+    private(set) var invites = true
+
+    init(library: LibraryModel, dictionary: DictionaryStore = DictionaryStore(), activity: AgentActivityLog = AgentActivityLog()) {
+        root = library.library.root
         self.dictionary = dictionary
         self.activity = activity
     }
+
+    /// Adds the demo when it is not there, and opens it. Every entry point calls this.
+    func open(in state: SessionsState) { state.startDemo() }
+
+    func setConnected(_ any: Bool) { if invites == any { invites = !any } }
 
     var exists: Bool { folder != nil }
     var id: String? { folder?.lastPathComponent }
@@ -62,7 +70,7 @@ final class AgentDemoModel {
 
     /// The demo as the library sees it: no read of the folder.
     func sync(entries: [LibraryEntry]) {
-        let found = entries.first { $0.isDemo }?.folder
+        let found = entries.first { $0.isDemo == true }?.folder
         if found != folder { folder = found }
     }
 

@@ -233,4 +233,14 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(all.contains("## Moment 2"))
         XCTAssertTrue(all.contains("## Transcript"))
     }
+
+    func testTheDemoIsMarkedAndIsNoShortClip() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-demo-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try DemoSession.add(root: root)
+        let entry = try XCTUnwrap(SessionLibrary(root: root, syncQueueURL: nil).refresh().first { $0.folder.lastPathComponent == folder.lastPathComponent })
+        XCTAssertEqual(entry.isDemo, true)
+        XCTAssertFalse(entry.isShort(10 * 60_000))
+    }
+
 }

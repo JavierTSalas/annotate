@@ -155,7 +155,8 @@ struct CalendarWeekView: View {
 
     private func minutes(_ date: Date) -> CGFloat {
         let c = model.calendar.dateComponents([.hour, .minute], from: date)
-        return CGFloat((c.hour ?? 0) * 60 + (c.minute ?? 0))
+        let hours: Int = c.hour ?? 0, rest: Int = c.minute ?? 0
+        return CGFloat(hours * 60 + rest)
     }
 
     struct Placed {

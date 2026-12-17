@@ -34,7 +34,10 @@ struct OnboardingView: View {
         case .speech: SpeechStep(model: model)
         case .context: ContextStep(model: model)
         case .drive: DriveStep(model: model)
+        case .searchable: SearchableStep(model: model)
+        case .notices: NoticesStep(model: model)
         case .meetTip: MeetTipStep(model: model)
+        case .agent: AgentDemoStep(model: model)
         }
     }
 }

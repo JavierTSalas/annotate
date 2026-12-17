@@ -9,10 +9,10 @@ import SwiftUI
 final class SessionsState {
     enum Focus: Hashable { case search, transcript }
     enum Page: Hashable {
-        case library, calendar, storage
+        case library, calendar, dictionary, storage
         case settings(SettingsWindow.Pane)
 
-        static let all: [Page] = [.library, .calendar, .storage] + SettingsWindow.Pane.allCases.map(Page.settings)
+        static let all: [Page] = [.library, .calendar, .dictionary, .storage] + SettingsWindow.Pane.allCases.map(Page.settings)
     }
     enum Sheet: Identifiable { case agents; var id: Int { hashValue } }
 
@@ -23,10 +23,11 @@ final class SessionsState {
     let settings: SettingsStore
     let search: GlobalSearch
     let agents: AgentConnection
+    let dictionary: DictionaryModel
+    /// The agent demo and its guide.
+    let demo: DemoCenter
     /// The agents on this Mac and their connection: Settings › Agents and the guide.
     let agentsModel: AgentsModel
-    /// The agent demo and its guide.
-    let demo: AgentDemoModel
     /// "Remove the demo" asks once.
     var confirmRemoveDemo = false
     var page: Page = .library { didSet { pages.show(page, besideRail: !showSidebar) } }
@@ -67,14 +68,17 @@ final class SessionsState {
                                settings: settings, root: library.library.root)
         search = GlobalSearch(library: library)
         agents = AgentConnection()
+        dictionary = DictionaryModel()
+        demo = DemoCenter(library: library)
         agentsModel = AgentsModel()
-        demo = AgentDemoModel(root: library.library.root)
         library.hideShorterThanMs = Int64(settings.settings.hideShorterThanSeconds) * 1000
         storage.onChange = { [weak self] in self?.filesMoved() }
         library.onRefresh = { [weak self] in self?.refreshed() }
         search.run = { [weak self] in self?.perform($0) }
         demo.open = { [weak self] id in await self?.open(id: id) }
         demo.refreshLibrary = { [weak self] in await self?.library.refresh() }
+        agentsModel.onChange = { [weak self] connected in self?.demo.setConnected(connected) }
+        agentsModel.refresh()
     }
 
     var isSessionOpen: Bool { review != nil }
@@ -146,7 +150,7 @@ final class SessionsState {
         loadingId = nil
         review?.close()
         review = loaded.map { ReviewModel(review: $0, entry: entry, stream: storage.stream(entry.folder, $0)) }
-        if entry.isDemo {
+        if entry.isDemo == true {
             review?.onShowMoment = { [weak self] in self?.demo.didLook() }
             demo.startWatching()
         }
@@ -287,13 +291,14 @@ final class SessionsState {
         switch action {
         case .record: RecordingStatus.shared.toggle?()
         case .calendar: show(.calendar)
+        case .dictionary: show(.dictionary)
         case .storage: show(.storage)
+        case .agentDemo: demo.open(in: self)
         case .meetings: show(scope: .all); library.meetingsOnly = true
         case .light: settings.update { $0.appearance = .light }
         case .dark: settings.update { $0.appearance = .dark }
         case .automatic: settings.update { $0.appearance = .system }
         case .connectAgent: sheet = .agents
-        case .agentDemo: startDemo()
         case .guide: guide = Guide()
         }
     }

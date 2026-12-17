@@ -25,6 +25,8 @@ final class AgentsModel {
     /// Connect with `--read-only`: the agent can read but not write work.
     var readOnly = false
     private(set) var loaded = false
+    /// Called with "any agent connected" after each read.
+    @ObservationIgnored var onChange: (Bool) -> Void = { _ in }
 
     @ObservationIgnored let connector: AgentConnector
 
@@ -64,6 +66,7 @@ final class AgentsModel {
             if fresh != rows { rows = fresh }
             if run != runnable { runnable = run }
             loaded = true
+            onChange(anyConnected)
         }
     }
 
@@ -103,6 +106,7 @@ final class AgentsModel {
             if let i = rows.firstIndex(where: { $0.client == change.client }) { rows[i].state = result.0 }
             tools[change.client] = result.1
             if let failure = result.2 { failures[change.client] = failure }
+            onChange(anyConnected)
         }
     }
 
@@ -113,12 +117,14 @@ final class AgentsModel {
 
 /// Settings › Agents: one row for each agent, the demo, and the config for any other agent.
 struct AgentsPane: View {
-    let model: AgentsModel
-    var demo: AgentDemoModel?
+    let store: SettingsStore
+    var state: SessionsState?
+
+    private var model: AgentsModel { state?.agentsModel ?? AgentsModel.standalone }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let demo { DemoCallout(demo: demo) }
+            if let state { DemoCallout(state: state) }
             AgentList(model: model)
             OtherAgentCard(model: model)
             Text("Annotate writes to an agent config only when you press Connect, and Disconnect removes exactly that entry.")
@@ -130,7 +136,12 @@ struct AgentsPane: View {
 
 /// "Try the agent demo" as a card in Settings › Agents.
 struct DemoCallout: View {
-    let demo: AgentDemoModel
+    let state: SessionsState
+
+    private var demo: DemoCenter { state.demo }
+    private var entry: (title: String, body: String?, action: AgentGuide.Action, showsDot: Bool) {
+        AgentGuide.entry(.settings, demoAdded: demo.exists, agentConnected: state.agentsModel.anyConnected)
+    }
 
     var body: some View {
         Card {
@@ -138,12 +149,12 @@ struct DemoCallout: View {
                 Image(systemName: "wand.and.stars").font(.system(size: 20, weight: .medium)).foregroundStyle(Palette.coralText).frame(width: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Try the agent demo").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text)
-                    Text("A made-up 80-second meeting. Your agent reviews it in under two minutes.")
+                    Text(entry.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text)
+                    Text(entry.body ?? "")
                         .font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-                Button(demo.exists ? "Open the demo" : "Add the demo") { demo.start() }.buttonStyle(CoralButton())
+                Button(entry.action.title) { state.startDemo() }.buttonStyle(CoralButton())
             }
         }
     }

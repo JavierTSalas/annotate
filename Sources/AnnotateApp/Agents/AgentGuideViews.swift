@@ -8,7 +8,7 @@ struct AgentGuideCard: View {
     let state: SessionsState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var demo: AgentDemoModel { state.demo }
+    private var demo: DemoCenter { state.demo }
 
     var body: some View {
         // The stall hint counts seconds, so the card reads the clock every 5 s.
@@ -336,5 +336,50 @@ struct DemoChip: View {
             .padding(.horizontal, 7).frame(height: 18)
             .background(Capsule().fill(Palette.selection))
             .accessibilityLabel("Demo session")
+    }
+}
+
+/// The last onboarding step: "Meet your agent". Optional: "Start annotating" ends onboarding as before.
+struct AgentDemoStep: View {
+    let model: OnboardingModel
+
+    private var entry: (title: String, body: String?, action: AgentGuide.Action, showsDot: Bool) {
+        AgentGuide.entry(.onboarding, demoAdded: false, agentConnected: false)
+    }
+
+    var body: some View {
+        StepLayout(title: model.step.title, text: entry.body ?? "", model: model) {
+            ZStack {
+                BrandTokens.ground
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(AgentGuide.Step.allCases.enumerated()), id: \.offset) { i, step in
+                        HStack(spacing: 10) {
+                            Text("\(i + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(BrandTokens.onCoral)
+                                .frame(width: 22, height: 22).background(Circle().fill(BrandTokens.coral))
+                            Text(AgentGuide(AgentGuide.Input(demoAdded: true)).card(step).title)
+                                .font(.system(size: 14, weight: .medium)).foregroundStyle(BrandTokens.text)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } buttons: {
+            Button("Start annotating") { model.finish() }.buttonStyle(.plain)
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(BrandTokens.textSecondary)
+            Button(entry.action.title) {
+                model.finish()
+                AgentDemoLaunch.open()
+            }
+            .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+/// Opens the window and the demo, from a place outside the window, such as onboarding.
+@MainActor
+enum AgentDemoLaunch {
+    static func open() {
+        SessionsWindow.show(root: MainMenu.shared.sessionsRoot?() ?? SettingsStore.shared.settings.sessionsRootURL)
+        SessionsWindow.shared?.state.startDemo()
     }
 }

@@ -7,6 +7,7 @@ import SwiftUI
 @Observable
 final class WorkModel {
     let folder: URL
+    let isDemo: Bool
     private(set) var work: SessionWork?
     /// Items that are new or changed since the last read. They fade in with a coral edge.
     private(set) var fresh: Set<String> = []
@@ -19,12 +20,16 @@ final class WorkModel {
     @ObservationIgnored private var watchTask: Task<Void, Never>?
     @ObservationIgnored private let activity: AgentActivityLog
 
-    init(folder: URL, activity: AgentActivityLog = AgentActivityLog()) {
+    init(folder: URL, isDemo: Bool, activity: AgentActivityLog = AgentActivityLog()) {
         self.folder = folder
+        self.isDemo = isDemo
         self.activity = activity
         work = Self.read(folder)
         stamp = Self.modified(folder)
     }
+
+    /// The Work tab shows for the demo, and for a session that an agent worked on.
+    var isShown: Bool { isDemo || work != nil }
 
     var hasWork: Bool {
         guard let work else { return false }
@@ -105,15 +110,16 @@ final class WorkModel {
 
 /// The Work tab: the summary, the action items by screen, and the work log.
 struct WorkPanel: View {
-    let model: ReviewModel
+    let model: WorkModel
+    let review: ReviewModel
     let state: SessionsState
 
-    private var work: WorkModel { model.work }
+    private var work: WorkModel { model }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if model.entry.isDemo, !state.demo.showGuide {
+                if review.entry.isDemo == true, !state.demo.showGuide {
                     Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "wand.and.stars") }
                         .buttonStyle(QuietButton())
                 }
@@ -160,9 +166,9 @@ struct WorkPanel: View {
             Text("No work yet").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text)
             Text("When an agent reviews this session, its summary, action items and log show here as it writes.")
                 .font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            if !model.entry.isDemo {
+            if review.entry.isDemo != true {
                 Button("Copy a prompt for your agent") {
-                    copyToClipboard(AgentGuide.reviewPrompt(session: model.entry.id))
+                    copyToClipboard(AgentGuide.reviewPrompt(session: review.entry.id))
                     state.say("Copied the prompt")
                 }
                 .buttonStyle(QuietButton())
@@ -192,11 +198,11 @@ struct WorkPanel: View {
 
     private func marker(_ item: SessionWork.Item) -> SessionReview.Marker? {
         guard let id = item.moment else { return nil }
-        return model.review.markers.first { $0.moment.id == id }
+        return review.review.markers.first { $0.moment.id == id }
     }
 
     private func seek(_ item: SessionWork.Item) {
-        if let m = marker(item) { model.show(m) } else if let ms = item.videoOffsetMs { model.seek(toMs: ms) }
+        if let m = marker(item) { review.show(m) } else if let ms = item.videoOffsetMs { review.seek(toMs: ms) }
     }
 }
 

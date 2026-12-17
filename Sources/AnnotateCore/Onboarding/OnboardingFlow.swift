@@ -13,7 +13,13 @@ public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
     /// Automation for the browsers, so each moment saves the page.
     case context
     case drive
+    /// Names, summaries and the dictionary: who writes them.
+    case searchable
+    /// Banners and the sounds, with a preview.
+    case notices
     case meetTip = "meet_tip"
+    /// "Meet your agent": the demo meeting. The last step, and optional.
+    case agent
 
     /// 1 to `count`.
     public var number: Int { Self.allCases.firstIndex(of: self)! + 1 }
@@ -29,12 +35,15 @@ public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
         case .speech: return "Better transcripts"
         case .context: return "Save where you were"
         case .drive: return "Connect Google Drive"
+        case .searchable: return "Make it searchable"
+        case .notices: return "Know when it records"
         case .meetTip: return "One tip for Meet"
+        case .agent: return "Meet your agent"
         }
     }
 
     /// True for the steps that the person can skip.
-    public var isOptional: Bool { [.screenRecording, .microphone, .systemAudio, .speech, .context, .drive].contains(self) }
+    public var isOptional: Bool { [.screenRecording, .microphone, .systemAudio, .speech, .context, .drive, .searchable, .notices, .agent].contains(self) }
 }
 
 /// What the app knows when it chooses the next step.
@@ -49,15 +58,18 @@ public struct OnboardingFacts: Sendable, Equatable {
     public var systemAudioReady: Bool
     /// The speech model is on this Mac, or this Mac or the language cannot use it.
     public var speechReady: Bool
+    /// The person already said yes or no to banners in macOS.
+    public var noticesAnswered: Bool
 
     public init(screenRecordingGranted: Bool = false, microphoneGranted: Bool = false, driveConnected: Bool = false,
-                browsersReady: Bool = false, systemAudioReady: Bool = false, speechReady: Bool = false) {
+                browsersReady: Bool = false, systemAudioReady: Bool = false, speechReady: Bool = false, noticesAnswered: Bool = false) {
         self.screenRecordingGranted = screenRecordingGranted
         self.microphoneGranted = microphoneGranted
         self.driveConnected = driveConnected
         self.browsersReady = browsersReady
         self.systemAudioReady = systemAudioReady
         self.speechReady = speechReady
+        self.noticesAnswered = noticesAnswered
     }
 }
 
@@ -106,6 +118,7 @@ public struct OnboardingFlow: Sendable, Equatable {
         case .speech: return facts.speechReady
         case .context: return facts.browsersReady
         case .drive: return facts.driveConnected
+        case .notices: return facts.noticesAnswered
         default: return false
         }
     }

@@ -125,7 +125,7 @@ final class InsightsWorker {
     }
 
     private func wantsName(_ e: LibraryEntry, _ m: InsightsModel) -> Bool {
-        m != .off && (e.needsInsights || !(e.insights.map { m.accepts(maker: $0.model) } ?? true))
+        m != .off && e.isDemo != true && (e.needsInsights || !(e.insights.map { m.accepts(maker: $0.model) } ?? true))
     }
 
     /// Starts work when a session needs it. Waits while a recording runs and in Low Power Mode.

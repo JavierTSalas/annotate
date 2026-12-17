@@ -31,6 +31,22 @@ final class StorageManagerTests: XCTestCase {
                           http: HTTPClient(session: MockURLProtocol.session()), clock: { Fixture.t0 })
     }
 
+    /// The agent demo is a made-up meeting: it goes to no Drive and counts in no total.
+    func testTheDemoNeverSyncsAndNeverCounts() async throws {
+        let (manager, folder, _) = try await syncedDriveFolderSession()
+        let before = try await manager.report()
+        let demo = try DemoSession.add(root: folder.deletingLastPathComponent())
+        let after = try await manager.report()
+        XCTAssertEqual(after, before)
+        let engine = await manager.sync.engine
+        do {
+            try await engine.enqueue(folder: demo, destination: .driveFolder)
+            XCTFail("the demo went into the queue")
+        } catch let error as SyncFailure { XCTAssertEqual(error.kind, .permanent) }
+        let queue = try await engine.queue()
+        XCTAssertFalse(queue.jobs.contains { $0.folderPath == demo.path })
+    }
+
     /// An old session with a 200 KB recording, synced to a fake Drive-for-desktop folder.
     private func syncedDriveFolderSession() async throws -> (StorageManager, URL, String) {
         let root = try mkdir("sessions")

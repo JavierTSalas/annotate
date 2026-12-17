@@ -4,7 +4,7 @@ import AVKit
 import Observation
 
 enum ReviewTab: String, Hashable, CaseIterable {
-    case summary = "Summary", transcript = "Transcript", moments = "Moments"
+    case work = "Work", summary = "Summary", transcript = "Transcript", moments = "Moments"
 }
 
 /// Playback, the transcript position and the side panel of one open session.
@@ -27,6 +27,9 @@ final class ReviewModel {
     var isMuted = false { didSet { player?.isMuted = isMuted } }
     var showCaptions = false
     var tab: ReviewTab
+    /// What the agents did with this session. The Work tab shows it.
+    let work: WorkModel
+    var tabs: [ReviewTab] { work.isShown ? ReviewTab.allCases : ReviewTab.allCases.filter { $0 != .work } }
     private(set) var activeLine: Int?
     /// The moment that shows large when the session has no recording.
     var shownMoment = 0
@@ -52,7 +55,8 @@ final class ReviewModel {
         self.review = review
         self.entry = entry
         let insights = entry.insights
-        tab = insights?.summary != nil || !entry.people.isEmpty ? .summary
+        work = WorkModel(folder: entry.folder, isDemo: entry.isDemo == true)
+        tab = work.isShown ? .work : insights?.summary != nil || !entry.people.isEmpty ? .summary
             : !review.transcript.isEmpty ? .transcript : !review.markers.isEmpty ? .moments : .summary
         var item: AVPlayerItem?
         var drive: DriveStream?
