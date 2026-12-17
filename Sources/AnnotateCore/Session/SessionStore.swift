@@ -1,0 +1,284 @@
+import Foundation
+
+/// One line of `events.jsonl`.
+///
+/// The log is append-only and reaches disk during the meeting. After a
+/// crash, `SessionStore.rebuild` restores `session.json` from it.
+public struct SessionEvent: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable {
+        case sessionStarted = "session_started"
+        case recordingStarted = "recording_started"
+        case recordingStopped = "recording_stopped"
+        case moment
+        case sessionEnded = "session_ended"
+    }
+
+    public var type: Kind
+    public var at: UTCStamp
+    /// The manifest header. Present on `session_started`.
+    public var session: SessionManifest?
+    /// Present on `recording_started` and `recording_stopped`.
+    public var recording: Recording?
+    /// Present on `moment`.
+    public var moment: Moment?
+
+    public init(type: Kind, at: UTCStamp, session: SessionManifest? = nil,
+                recording: Recording? = nil, moment: Moment? = nil) {
+        self.type = type
+        self.at = at
+        self.session = session
+        self.recording = recording
+        self.moment = moment
+    }
+}
+
+public enum SessionError: Error, CustomStringConvertible, Equatable {
+    case noEvents(String)
+    case missingHeader(String)
+    case noRecording
+    case unreadable(String)
+
+    public var description: String {
+        switch self {
+        case .noEvents(let path): return "No events in \(path)"
+        case .missingHeader(let path): return "The first event in \(path) is not session_started"
+        case .noRecording: return "No recording is running"
+        case .unreadable(let what): return "Cannot read \(what)"
+        }
+    }
+}
+
+/// Writes one session folder.
+///
+/// The store is local first: every call leaves the folder readable. It is not
+/// thread-safe. Use it from one queue or actor.
+public final class SessionStore {
+    public static let manifestName = "session.json"
+    public static let eventsName = "events.jsonl"
+    public static let markdownName = "SESSION.md"
+    public static let transcriptName = "transcript.json"
+    public static let transcriptMarkdownName = "transcript.md"
+    public static let momentsDir = "moments"
+
+    public let folder: URL
+    public let anchor: ClockAnchor
+    public private(set) var manifest: SessionManifest
+    private var activeRecording: Int?
+    private let fm = FileManager.default
+
+    /// Creates the session folder inside `root`.
+    public init(root: URL, anchor: ClockAnchor, title: String? = nil, app: AppInfo = .current,
+                config: AnnotationEngine.Config = .init()) throws {
+        let id = SessionManifest.folderName(startedAt: anchor.utc, title: title)
+        self.anchor = anchor
+        self.folder = root.appendingPathComponent(id, isDirectory: true)
+        self.manifest = SessionManifest(id: id, title: title, startedAt: anchor.utc, app: app,
+                                        expiryMs: config.expiryMs, momentGapMs: config.momentGapMs)
+        try fm.createDirectory(at: pendingDir, withIntermediateDirectories: true)
+        try append(SessionEvent(type: .sessionStarted, at: anchor.utc, session: manifest))
+        try writeManifest()
+    }
+
+    private var momentsURL: URL { folder.appendingPathComponent(Self.momentsDir, isDirectory: true) }
+    private var pendingDir: URL { momentsURL.appendingPathComponent(".pending", isDirectory: true) }
+
+    /// Where the capture layer writes the frame for a `captureFrame` effect.
+    public func pendingFrameURL(token: Int) -> URL {
+        pendingDir.appendingPathComponent("\(token).png")
+    }
+
+    // MARK: Recording
+
+    /// Registers a recording that starts now. Returns the file to write.
+    @discardableResult
+    public func recordingStarted(atMonotonicMs ms: Int64, ext: String = "mp4", widthPx: Int? = nil,
+                                 heightPx: Int? = nil, codec: String? = nil,
+                                 audioTracks: [AudioTrack] = []) throws -> URL {
+        if activeRecording != nil { try recordingStopped(atMonotonicMs: ms) }
+        let started = anchor.utc(atMonotonicMs: ms)
+        let recording = Recording(file: Recording.fileName(startedAt: started, ext: ext), startedAt: started,
+                                  widthPx: widthPx, heightPx: heightPx, codec: codec, audioTracks: audioTracks)
+        manifest.recordings.append(recording)
+        activeRecording = manifest.recordings.count - 1
+        try append(SessionEvent(type: .recordingStarted, at: started, recording: recording))
+        try writeManifest()
+        return folder.appendingPathComponent(recording.file)
+    }
+
+    public func recordingStopped(atMonotonicMs ms: Int64) throws {
+        guard let index = activeRecording else { throw SessionError.noRecording }
+        let ended = anchor.utc(atMonotonicMs: ms)
+        manifest.recordings[index].endedAt = ended
+        activeRecording = nil
+        try append(SessionEvent(type: .recordingStopped, at: ended, recording: manifest.recordings[index]))
+        try writeManifest()
+    }
+
+    // MARK: Moments
+
+    /// Saves a closed burst as a moment. Moves its frame to the UTC name.
+    @discardableResult
+    public func commit(_ draft: MomentDraft) throws -> Moment {
+        var ended = anchor.utc(atMonotonicMs: draft.endedAtMs)
+        while manifest.moments.contains(where: { $0.id == ended.fileName }) {
+            ended = ended.advanced(byMilliseconds: 1)
+        }
+        let id = ended.fileName
+        var moment = Moment(id: id, startedAt: anchor.utc(atMonotonicMs: draft.startedAtMs), endedAt: ended,
+                            mode: draft.mode, strokes: draft.strokes)
+        if let index = activeRecording {
+            let recording = manifest.recordings[index]
+            moment.recording = recording.file
+            moment.videoOffsetMs = ended.milliseconds(since: recording.startedAt)
+        }
+        let pending = pendingFrameURL(token: draft.frameToken)
+        if fm.fileExists(atPath: pending.path) {
+            let name = "\(Self.momentsDir)/\(id).png"
+            try fm.moveItem(at: pending, to: folder.appendingPathComponent(name))
+            moment.screenshot = name
+        }
+        discardPendingFrames(through: draft.frameToken)
+        try AnnotateJSON.encoder().encode(moment)
+            .write(to: momentsURL.appendingPathComponent("\(id).json"), options: .atomic)
+        manifest.moments.append(moment)
+        try append(SessionEvent(type: .moment, at: ended, moment: moment))
+        try writeManifest()
+        return moment
+    }
+
+    private func discardPendingFrames(through token: Int) {
+        let files = (try? fm.contentsOfDirectory(at: pendingDir, includingPropertiesForKeys: nil)) ?? []
+        for file in files {
+            if let n = Int(file.deletingPathExtension().lastPathComponent), n <= token {
+                try? fm.removeItem(at: file)
+            }
+        }
+    }
+
+    // MARK: Finish
+
+    /// Ends the session and writes `session.json` and `SESSION.md`.
+    @discardableResult
+    public func finish(atMonotonicMs ms: Int64) throws -> SessionManifest {
+        if activeRecording != nil { try recordingStopped(atMonotonicMs: ms) }
+        let ended = anchor.utc(atMonotonicMs: ms)
+        manifest.endedAt = ended
+        try append(SessionEvent(type: .sessionEnded, at: ended))
+        try? fm.removeItem(at: pendingDir)
+        try Self.write(manifest, transcript: [], to: folder)
+        return manifest
+    }
+
+    private func writeManifest() throws {
+        try AnnotateJSON.encoder().encode(manifest)
+            .write(to: folder.appendingPathComponent(Self.manifestName), options: .atomic)
+    }
+
+    private func append(_ event: SessionEvent) throws {
+        var line = try AnnotateJSON.encoder(pretty: false).encode(event)
+        line.append(0x0A)
+        let url = folder.appendingPathComponent(Self.eventsName)
+        if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        _ = try handle.seekToEnd()
+        try handle.write(contentsOf: line)
+        try handle.synchronize()
+    }
+
+    // MARK: Reading and repair
+
+    public static func load(folder: URL) throws -> SessionManifest {
+        let data = try Data(contentsOf: folder.appendingPathComponent(manifestName))
+        return try AnnotateJSON.decoder().decode(SessionManifest.self, from: data)
+    }
+
+    public static func loadTranscript(folder: URL) throws -> [TranscriptSegment] {
+        let url = folder.appendingPathComponent(transcriptName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        return try AnnotateJSON.decoder().decode([TranscriptSegment].self, from: Data(contentsOf: url))
+    }
+
+    public static func readEvents(folder: URL) throws -> [SessionEvent] {
+        let url = folder.appendingPathComponent(eventsName)
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+            throw SessionError.unreadable(url.path)
+        }
+        let decoder = AnnotateJSON.decoder()
+        // A crash can cut the last line. Lines that do not decode are skipped.
+        return text.split(separator: "\n").compactMap {
+            try? decoder.decode(SessionEvent.self, from: Data($0.utf8))
+        }
+    }
+
+    /// Restores `session.json` and `SESSION.md` from `events.jsonl`.
+    @discardableResult
+    public static func rebuild(folder: URL) throws -> SessionManifest {
+        let events = try readEvents(folder: folder)
+        let path = folder.appendingPathComponent(eventsName).path
+        guard let first = events.first else { throw SessionError.noEvents(path) }
+        guard first.type == .sessionStarted, var manifest = first.session else {
+            throw SessionError.missingHeader(path)
+        }
+        manifest.id = folder.lastPathComponent
+        for event in events.dropFirst() {
+            switch event.type {
+            case .sessionStarted:
+                break
+            case .recordingStarted:
+                if let r = event.recording { manifest.recordings.append(r) }
+            case .recordingStopped:
+                if let r = event.recording, let i = manifest.recordings.firstIndex(where: { $0.file == r.file }) {
+                    manifest.recordings[i] = r
+                }
+            case .moment:
+                if let m = event.moment { manifest.moments.append(m) }
+            case .sessionEnded:
+                manifest.endedAt = event.at
+            }
+        }
+        // A session that crashed has no end event. Its last event is the best end time.
+        if manifest.endedAt == nil { manifest.endedAt = events.last?.at }
+        let transcript = (try? loadTranscript(folder: folder)) ?? []
+        if !transcript.isEmpty {
+            manifest.transcript = transcriptName
+            for i in manifest.moments.indices {
+                manifest.moments[i].saidAround = TranscriptMerger.saidAround(transcript, moment: manifest.moments[i])
+            }
+        }
+        try write(manifest, transcript: transcript, to: folder)
+        return manifest
+    }
+
+    /// Adds a transcript to a finished session and links it to the moments.
+    @discardableResult
+    public static func attachTranscript(_ segments: [TranscriptSegment], folder: URL) throws -> SessionManifest {
+        var manifest = try load(folder: folder)
+        let sorted = segments.sorted { $0.startedAt < $1.startedAt }
+        try AnnotateJSON.encoder().encode(sorted)
+            .write(to: folder.appendingPathComponent(transcriptName), options: .atomic)
+        try Data(SessionMarkdown.renderTranscript(sorted).utf8)
+            .write(to: folder.appendingPathComponent(transcriptMarkdownName), options: .atomic)
+        manifest.transcript = transcriptName
+        for i in manifest.moments.indices {
+            manifest.moments[i].saidAround = TranscriptMerger.saidAround(sorted, moment: manifest.moments[i])
+        }
+        try write(manifest, transcript: sorted, to: folder)
+        return manifest
+    }
+
+    private static func write(_ manifest: SessionManifest, transcript: [TranscriptSegment], to folder: URL) throws {
+        try AnnotateJSON.encoder().encode(manifest)
+            .write(to: folder.appendingPathComponent(manifestName), options: .atomic)
+        try Data(SessionMarkdown.render(manifest, transcript: transcript).utf8)
+            .write(to: folder.appendingPathComponent(markdownName), options: .atomic)
+        let decoder = AnnotateJSON.decoder(), encoder = AnnotateJSON.encoder()
+        for moment in manifest.moments {
+            let url = folder.appendingPathComponent("\(momentsDir)/\(moment.id).json")
+            if let old = try? decoder.decode(Moment.self, from: Data(contentsOf: url)), old == moment { continue }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                     withIntermediateDirectories: true)
+            try encoder.encode(moment).write(to: url, options: .atomic)
+        }
+    }
+}

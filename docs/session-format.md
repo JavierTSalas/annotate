@@ -1,0 +1,87 @@
+# Session format, version 1
+
+A session is one folder. An agent can read it without the video.
+
+```text
+Annotate/
+  2026-12-17T04-48-59Z weekly-sync/
+    SESSION.md                                 timeline as text: moments, spoken words, image links
+    session.json                               manifest
+    events.jsonl                               append-only log, written during the meeting
+    recording_2026-12-17T04-49-00.120Z.mp4     video, system audio track, microphone track
+    transcript.json                            segments: speaker, UTC start and end, offset, text
+    transcript.md                              one line for each segment
+    moments/
+      2026-12-17T04-49-06.720Z.png             the screen with ink at the last pen-up
+      2026-12-17T04-49-06.720Z.json            the same moment as in session.json
+```
+
+A complete example is in [`Examples/`](../Examples). Make another one with `annotate simulate --out DIR`.
+Check any folder with `annotate sessions verify FOLDER`.
+
+## Time
+
+- **One clock.** A session reads the wall clock once. Each later time is that anchor plus a monotonic offset. A clock change during a meeting cannot move screenshots against the video.
+- **Correlation is subtraction.** The UTC time in a screenshot name, minus the UTC time in the recording name, is the offset into the video. `video_offset_ms` holds the same number.
+- **File names** use `YYYY-MM-DDTHH-MM-SS.mmmZ`. They sort in time order. They have no colon, so they are legal on Windows and in Drive.
+- **Folder names** use `YYYY-MM-DDTHH-MM-SSZ`, then a space and the title slug when there is a title.
+- **JSON times** use RFC 3339 with milliseconds, for example `2026-12-17T04:52:13.480Z`.
+
+## Moments
+
+A moment is one burst of strokes. A pause of `moment_gap_ms` (default 2500) closes the burst.
+Annotate takes a frame at each pen-up and keeps the last frame of the burst.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | UTC time of the last pen-up, in the file-name spelling |
+| `started_at` | First pen-down of the burst |
+| `ended_at` | Last pen-up of the burst. The screenshot shows this instant. |
+| `recording` | File name of the recording that was running. Absent when none was running. |
+| `video_offset_ms` | `ended_at` minus the start of that recording |
+| `screenshot` | `moments/<id>.png` |
+| `mode` | `screen` or `whiteboard`. Playground saves nothing. |
+| `strokes` | The strokes of the burst that were on screen when it closed |
+| `said_around` | Transcript segments from 20 s before `started_at` to 5 s after `ended_at`. Present after transcription. |
+
+A stroke has `id`, `tool`, `bbox` and `points`.
+A point is `[x, y, t]`: `x` and `y` are fractions of the display from 0 to 1 with the origin at the top left, and `t` is milliseconds since the stroke began.
+`bbox` is `[min_x, min_y, max_x, max_y]`.
+
+## Recordings
+
+| Field | Meaning |
+| --- | --- |
+| `file` | `recording_<started_at>.mp4` |
+| `started_at` | UTC time of the first video frame |
+| `ended_at` | UTC time of the stop. Absent after a crash. |
+| `width_px`, `height_px`, `codec` | Video properties |
+| `audio_tracks` | `index`, `source` (`system` or `microphone`), `speaker` (`others` or `me`) |
+
+## Transcript
+
+`transcript.json` is an array of segments in time order.
+
+| Field | Meaning |
+| --- | --- |
+| `speaker` | `me` (microphone) or `others` (system audio) |
+| `started_at`, `ended_at` | UTC |
+| `offset_ms` | Milliseconds from the start of the recording |
+| `text` | The words |
+
+Microphone lines that repeat a system line at the same time are echo from the speakers. Annotate drops them.
+
+## Events
+
+`events.jsonl` has one JSON object on each line: `type`, `at`, and one of `session`, `recording` or `moment`.
+The types are `session_started`, `recording_started`, `recording_stopped`, `moment` and `session_ended`.
+Each line reaches the disk when it happens. After a crash, `annotate sessions rebuild FOLDER` restores `session.json` and `SESSION.md` from this log.
+
+## Rules that `annotate sessions verify` checks
+
+- `id` is the folder name, and the folder name begins with the start time.
+- Each recording name matches its `started_at`, and the file exists.
+- Each moment `id` matches its `ended_at`. Moments are in time order.
+- Each screenshot is `moments/<id>.png`, and the file exists.
+- `video_offset_ms` equals `ended_at` minus the recording start, and it is inside the recording.
+- Transcript segments are in time order.

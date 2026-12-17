@@ -1,0 +1,194 @@
+import Foundation
+
+/// JSON settings shared by every file that Annotate writes.
+///
+/// Keys are snake_case. Output is sorted and pretty-printed, so files diff
+/// cleanly and read well for people and for agents.
+public enum AnnotateJSON {
+    public static func encoder(pretty: Bool = true) -> JSONEncoder {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        e.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+                                    : [.sortedKeys, .withoutEscapingSlashes]
+        return e
+    }
+
+    public static func decoder() -> JSONDecoder {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return d
+    }
+}
+
+public enum Speaker: String, Codable, Sendable {
+    /// The local microphone.
+    case me
+    /// System audio: the other people in the meeting.
+    case others
+}
+
+public struct TranscriptSegment: Codable, Sendable, Equatable {
+    public var speaker: Speaker
+    public var startedAt: UTCStamp
+    public var endedAt: UTCStamp
+    /// Milliseconds from the start of the recording.
+    public var offsetMs: Int64
+    public var text: String
+
+    public init(speaker: Speaker, startedAt: UTCStamp, endedAt: UTCStamp, offsetMs: Int64, text: String) {
+        self.speaker = speaker
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.offsetMs = offsetMs
+        self.text = text
+    }
+}
+
+public struct AudioTrack: Codable, Sendable, Equatable {
+    public enum Source: String, Codable, Sendable { case system, microphone }
+    public var index: Int
+    public var source: Source
+    public var speaker: Speaker
+
+    public init(index: Int, source: Source, speaker: Speaker) {
+        self.index = index
+        self.source = source
+        self.speaker = speaker
+    }
+}
+
+public struct Recording: Codable, Sendable, Equatable {
+    /// File name inside the session folder. It contains `startedAt`.
+    public var file: String
+    /// UTC time of the first video frame.
+    public var startedAt: UTCStamp
+    public var endedAt: UTCStamp?
+    public var widthPx: Int?
+    public var heightPx: Int?
+    public var codec: String?
+    public var audioTracks: [AudioTrack]
+
+    public init(file: String, startedAt: UTCStamp, endedAt: UTCStamp? = nil, widthPx: Int? = nil,
+                heightPx: Int? = nil, codec: String? = nil, audioTracks: [AudioTrack] = []) {
+        self.file = file
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.widthPx = widthPx
+        self.heightPx = heightPx
+        self.codec = codec
+        self.audioTracks = audioTracks
+    }
+
+    public var durationMs: Int64? { endedAt.map { $0.milliseconds(since: startedAt) } }
+
+    public static func fileName(startedAt: UTCStamp, ext: String = "mp4") -> String {
+        "recording_\(startedAt.fileName).\(ext)"
+    }
+}
+
+public struct Moment: Codable, Sendable, Equatable, Identifiable {
+    /// The UTC time of the last pen-up, in the file-name spelling.
+    public var id: String
+    /// First pen-down of the burst.
+    public var startedAt: UTCStamp
+    /// Last pen-up of the burst. The screenshot shows this instant.
+    public var endedAt: UTCStamp
+    /// The recording that was running, if any.
+    public var recording: String?
+    /// `endedAt` minus the start of that recording.
+    public var videoOffsetMs: Int64?
+    /// Path of the screenshot inside the session folder.
+    public var screenshot: String?
+    public var mode: CanvasMode
+    public var strokes: [Stroke]
+    /// Words spoken around the moment. Filled after transcription.
+    public var saidAround: [TranscriptSegment]?
+
+    public init(id: String, startedAt: UTCStamp, endedAt: UTCStamp, recording: String? = nil,
+                videoOffsetMs: Int64? = nil, screenshot: String? = nil, mode: CanvasMode,
+                strokes: [Stroke], saidAround: [TranscriptSegment]? = nil) {
+        self.id = id
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.recording = recording
+        self.videoOffsetMs = videoOffsetMs
+        self.screenshot = screenshot
+        self.mode = mode
+        self.strokes = strokes
+        self.saidAround = saidAround
+    }
+}
+
+public struct AppInfo: Codable, Sendable, Equatable {
+    public var name: String
+    public var version: String
+    public var platform: String
+
+    public init(name: String = "Annotate", version: String, platform: String) {
+        self.name = name
+        self.version = version
+        self.platform = platform
+    }
+
+    public static var current: AppInfo {
+        #if os(macOS)
+        let platform = "macos"
+        #elseif os(Windows)
+        let platform = "windows"
+        #else
+        let platform = "linux"
+        #endif
+        return AppInfo(version: AnnotateVersion.current, platform: platform)
+    }
+}
+
+public enum AnnotateVersion {
+    public static let current = "0.1.0"
+    public static let schema = 1
+}
+
+/// `session.json`: the index of one session folder.
+public struct SessionManifest: Codable, Sendable, Equatable {
+    public var schemaVersion: Int
+    /// The folder name.
+    public var id: String
+    public var title: String?
+    public var startedAt: UTCStamp
+    public var endedAt: UTCStamp?
+    public var app: AppInfo
+    public var expiryMs: Int64
+    public var momentGapMs: Int64
+    public var recordings: [Recording]
+    public var moments: [Moment]
+    /// Path of `transcript.json` inside the session folder, when it exists.
+    public var transcript: String?
+
+    public init(schemaVersion: Int = AnnotateVersion.schema, id: String, title: String? = nil,
+                startedAt: UTCStamp, endedAt: UTCStamp? = nil, app: AppInfo = .current,
+                expiryMs: Int64 = 60_000, momentGapMs: Int64 = 2_500,
+                recordings: [Recording] = [], moments: [Moment] = [], transcript: String? = nil) {
+        self.schemaVersion = schemaVersion
+        self.id = id
+        self.title = title
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.app = app
+        self.expiryMs = expiryMs
+        self.momentGapMs = momentGapMs
+        self.recordings = recordings
+        self.moments = moments
+        self.transcript = transcript
+    }
+
+    /// `2026-12-17T04-48-59Z weekly-sync`
+    public static func folderName(startedAt: UTCStamp, title: String?) -> String {
+        let slug = (title ?? "").lowercased()
+            .map { $0.isLetter || $0.isNumber ? $0 : "-" }
+            .reduce(into: "") { out, ch in
+                if ch == "-", out.last == "-" || out.isEmpty { return }
+                out.append(ch)
+            }
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return slug.isEmpty ? startedAt.folderName : "\(startedAt.folderName) \(slug.prefix(48))"
+    }
+}

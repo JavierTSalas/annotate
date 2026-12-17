@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Core on Linux
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build
+      - name: Test
+        run: swift test
+      - name: CLI smoke test
+        run: |
+          swift run annotate simulate --out /tmp/sessions --start 2026-12-17T04:48:59.120Z --title "Weekly sync"
+          swift run annotate sessions verify "/tmp/sessions/2026-12-17T04-48-59Z weekly-sync"
+          swift run annotate sessions verify Examples/*/
+
+  macos:
+    name: All targets on macOS
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version && sw_vers
+      - name: Build
+        run: swift build
+      - name: Test
+        run: swift test
+      - name: CLI smoke test
+        run: |
+          swift run annotate simulate --out /tmp/sessions --start 2026-12-17T04:48:59.120Z --title "Weekly sync"
+          swift run annotate sessions verify "/tmp/sessions/2026-12-17T04-48-59Z weekly-sync"

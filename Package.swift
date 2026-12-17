@@ -1,0 +1,51 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+// AnnotateCore and the session commands of the CLI are portable: they build
+// on macOS, Linux and Windows. The capture, speech, Drive and app targets
+// need Apple frameworks, so they exist only when the host is macOS.
+
+var cliDependencies: [Target.Dependency] = [
+    "AnnotateCore",
+    .product(name: "ArgumentParser", package: "swift-argument-parser"),
+]
+
+var targets: [Target] = [
+    .target(name: "AnnotateCore"),
+    .testTarget(name: "AnnotateCoreTests", dependencies: ["AnnotateCore"]),
+]
+
+var products: [Product] = [
+    .library(name: "AnnotateCore", targets: ["AnnotateCore"]),
+    .executable(name: "annotate", targets: ["annotate"]),
+]
+
+#if os(macOS)
+targets += [
+    // Screen, system audio and microphone to a recording. Frames for moments.
+    .target(name: "AnnotateCapture", dependencies: ["AnnotateCore"]),
+    // On-device transcription of the audio tracks.
+    .target(name: "AnnotateSpeech", dependencies: ["AnnotateCore"]),
+    // Google sign-in, resumable upload, Drive-folder copy.
+    .target(name: "AnnotateDrive", dependencies: ["AnnotateCore"]),
+    // The menu bar app: overlay, floating bar, wheel, onboarding.
+    .executableTarget(
+        name: "AnnotateApp",
+        dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
+    ),
+]
+cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
+products.append(.executable(name: "AnnotateApp", targets: ["AnnotateApp"]))
+#endif
+
+targets.append(.executableTarget(name: "annotate", dependencies: cliDependencies))
+
+let package = Package(
+    name: "Annotate",
+    platforms: [.macOS("26.0")],
+    products: products,
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0"),
+    ],
+    targets: targets
+)
