@@ -20,6 +20,8 @@ final class SessionHost {
     var onSessionEnded: ((URL) -> Void)?
     /// Called after a recording starts: load the speech model ahead of the stop.
     var onRecordingStarted: (() -> Void)?
+    /// Called when capture refused to start, for example with no Screen Recording permission.
+    var onRecordingRefused: ((any Error) -> Void)?
 
     private(set) var store: SessionStore?
     /// True while `end()` runs. Capture can take seconds to stop, and no
@@ -124,6 +126,7 @@ final class SessionHost {
                 try await capture.start(store: store)
             } catch {
                 lastError = "The recording did not start: \(error)"
+                onRecordingRefused?(error)
                 // No recording: close the session now, so that no empty folder stays open.
                 await end()
                 return

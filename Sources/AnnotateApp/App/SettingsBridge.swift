@@ -28,6 +28,8 @@ extension AppModel {
         AppHooks.openSettings = { SettingsWindow.show() }
         AppHooks.showOnboardingIfNeeded = { Onboarding.showIfNeeded() }
         AppHooks.openSessions = { SessionsWindow.show(root: $0) }
+        // A recording that cannot start for a missing permission shows how to allow it.
+        session.onRecordingRefused = { _ in _ = PermissionCenter.shared.recordingWasRefused() }
         let root = session.root
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))

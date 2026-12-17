@@ -44,11 +44,16 @@ enum PermissionGuide {
     private static var panel: NSPanel?
     private static var model: PermissionGuideModel?
 
+    static var isVisible: Bool { panel?.isVisible ?? false }
+
     /// Opens System Settings at the pane and shows the guide beside it.
-    static func show(_ target: Target, onGranted: (@MainActor () -> Void)? = nil) {
-        switch target {
-        case .system(let kind): PermissionCenter.shared.openSystemSettings(kind)
-        case .browsers: BrowserAutomation.shared.openSystemSettings()
+    /// - Parameter openSettings: false when System Settings is open already.
+    static func show(_ target: Target, openSettings: Bool = true, onGranted: (@MainActor () -> Void)? = nil) {
+        if openSettings {
+            switch target {
+            case .system(let kind): PermissionCenter.shared.openSystemSettings(kind)
+            case .browsers: BrowserAutomation.shared.openSystemSettings()
+            }
         }
         close()
         let model = PermissionGuideModel(target: target, onGranted: onGranted)
@@ -162,12 +167,26 @@ final class PermissionGuideModel {
         case .browsers:
             return ["Open \(pane).", "Find Annotate in the list.", "Turn on each browser under it."]
         case .system(.systemAudio):
-            return ["Open \(pane).", "Turn on Annotate under System Audio Recording Only.",
-                    "Play any sound. Annotate continues when it hears your Mac."]
-        case .system:
-            return ["Open \(pane).", "Turn on Annotate.", "Not in the list? Drag the icon below into it."]
+            return ["Open \(pane).",
+                    "Turn on Annotate in the top list. That list is for the screen and the sound.",
+                    "Play any sound. Annotate continues when it hears your Mac.",
+                    "Still no sound in Annotate? Click + under System Audio Recording Only and add Annotate."]
+        case .system(.screenRecording):
+            return ["Open \(pane).", "Turn on Annotate in the top list.", Self.notInTheList]
+        case .system(.microphone):
+            // macOS adds Annotate to this list by itself. The list has no "+" button.
+            return ["Open \(pane).", "Turn on Annotate."]
         }
     }
+
+    /// The lists for the screen and the sound take an app that the person adds.
+    var showsAppCard: Bool {
+        target == .system(.screenRecording) || target == .system(.systemAudio)
+    }
+
+    /// The "+" button opens a file window at Applications. Both ways below work there too.
+    static let notInTheList: String =
+        "Not in the list? Drag the icon below into the list. Or click +, then use Copy Path."
 
     /// The line beside the dot while the guide waits.
     var waitingText: String {
@@ -195,7 +214,7 @@ struct PermissionGuideView: View {
                     GuideStepRow(number: item.offset + 1, text: item.element)
                 }
             }
-            if case .system = model.target { DraggableAppIcon() }
+            if model.showsAppCard { DraggableAppIcon() }
             GuideStatus(granted: model.granted, waitingText: model.waitingText)
         }
         .padding(20)
@@ -226,27 +245,11 @@ private struct GuideStepRow: View {
     }
 }
 
-/// The real app icon. Dragging it gives System Settings the Annotate.app bundle.
+/// The real app: the icon to drag, the path to copy, and the way into Applications.
 private struct DraggableAppIcon: View {
     var body: some View {
         if let url = AppLocation.appURL {
-            HStack(spacing: 14) {
-                Image(nsImage: AppLocation.icon)
-                    .resizable()
-                    .frame(width: 56, height: 56)
-                    .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-                    .help("Drag into the list in System Settings")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(url.deletingPathExtension().lastPathComponent).font(.system(size: 13, weight: .semibold))
-                    Text((url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(BrandTokens.textTertiary)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))
+            AppLocatorCard(url: url)
         } else {
             UnbundledWarning()
         }

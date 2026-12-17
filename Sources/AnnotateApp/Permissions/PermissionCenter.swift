@@ -121,6 +121,7 @@ final class PermissionCenter {
     /// The level of the Mac's sound while a check runs, 0 to 1.
     private(set) var systemAudioLevel: Double = 0
 
+    @ObservationIgnored private var registeredForScreenRecording = false
     @ObservationIgnored private var meter: SystemAudioMeter?
     @ObservationIgnored private var meterTimer: Timer?
     @ObservationIgnored private var meterRestarts = 0
@@ -196,6 +197,27 @@ final class PermissionCenter {
 
     func openSystemSettings(_ kind: PermissionKind) {
         NSWorkspace.shared.open(kind.settingsURL)
+    }
+
+    /// Puts Annotate in the Screen Recording list of System Settings, so the
+    /// person only turns it on. The first call for an app shows the macOS
+    /// prompt; later calls show nothing. Runs one time for each start of the app.
+    func registerForScreenRecording() {
+        guard !registeredForScreenRecording, AppLocation.isBundled, !CGPreflightScreenCaptureAccess() else { return }
+        registeredForScreenRecording = true
+        _ = CGRequestScreenCaptureAccess()
+        log.info("Asked macOS to list Annotate for Screen Recording")
+    }
+
+    /// A recording did not start. When Screen Recording is missing, shows how to allow it.
+    /// - Returns: true when the guide shows.
+    @discardableResult
+    func recordingWasRefused() -> Bool {
+        refresh()
+        guard screenRecording != .granted else { return false }
+        registerForScreenRecording()
+        PermissionGuide.show(.system(.screenRecording))
+        return true
     }
 
     // MARK: System audio
@@ -324,9 +346,10 @@ final class PermissionCenter {
     // MARK: Restart
 
     /// Starts a new copy of Annotate after this one quits, then quits.
-    func relaunch() {
+    /// - Parameter app: the bundle to start. Nil starts this one again.
+    func relaunch(from app: URL? = nil) {
         let pid = ProcessInfo.processInfo.processIdentifier
-        let bundle = Bundle.main.bundleURL
+        let bundle = app ?? Bundle.main.bundleURL
         let target: String
         if bundle.pathExtension == "app" {
             target = "/usr/bin/open \(Self.quoted(bundle.path))"

@@ -489,7 +489,8 @@ struct ScreenRecordingStep: View {
 
     var body: some View {
         StepLayout(title: "Allow Screen Recording",
-                   text: "macOS asks once. Annotate finds the grant and restarts itself.", model: model) {
+                   text: "macOS asks once. Turn on Annotate in the top list. Annotate finds the grant and restarts itself.",
+                   model: model) {
             ZStack {
                 BrandTokens.ground
                 VStack(spacing: 16) {

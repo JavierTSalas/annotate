@@ -26,6 +26,14 @@ macOS does not tell an app if **System Audio Recording** is on. Without it, the 
 
 The CLI opens the same pane: `annotate permissions open system-audio`.
 
+**Annotate is not in a list?** The small Annotate panel beside System Settings helps:
+
+- Drag the Annotate icon from the panel into the list.
+- Or click **+** under the list. A file window opens at Applications. Click **Copy Path** in the panel. In the file window press ⇧⌘G, then ⌘V, then Return.
+- Or click **Install in Applications**. Annotate copies itself into Applications and starts again from there. Then **+** shows it.
+
+Use the top list, **Screen & System Audio Recording**. It is for the screen and the sound. Use **System Audio Recording Only** only when Annotate still hears no sound.
+
 ### Meetings
 
 - **When a call starts**: do nothing, offer to record, or record automatically.

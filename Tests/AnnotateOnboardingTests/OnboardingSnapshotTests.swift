@@ -91,6 +91,67 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertNil(OnboardingFlow.resume(settings: model.store.settings, facts: .init()))
     }
 
+    // MARK: Permission guide
+
+    func testAppInstallerRules() throws {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        XCTAssertTrue(AppInstaller.isInApplications(URL(fileURLWithPath: "/Applications/Annotate.app"), home: home))
+        XCTAssertTrue(AppInstaller.isInApplications(URL(fileURLWithPath: "/Users/someone/Applications/Annotate.app"), home: home))
+        XCTAssertFalse(AppInstaller.isInApplications(URL(fileURLWithPath: "/Users/someone/Projects/annotate/dist/Annotate.app"),
+                                                     home: home))
+        XCTAssertFalse(AppInstaller.isInApplications(URL(fileURLWithPath: "/Applications-old/Annotate.app"), home: home))
+        // The test runner is not an app bundle, so no install is offered here.
+        XCTAssertFalse(AppInstaller.canOffer)
+
+        // The copy is whole. A second copy replaces the first one.
+        let dir = settingsFile.deletingLastPathComponent()
+        let source = dir.appendingPathComponent("dist/Annotate.app")
+        let target = dir.appendingPathComponent("Applications/Annotate.app")
+        try FileManager.default.createDirectory(at: source.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let marker = source.appendingPathComponent("Contents/version.txt")
+        try Data("1".utf8).write(to: marker)
+        try AppInstaller.copy(source, to: target)
+        XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("Contents/version.txt"), encoding: .utf8), "1")
+        try Data("2".utf8).write(to: marker)
+        try AppInstaller.copy(source, to: target)
+        XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("Contents/version.txt"), encoding: .utf8), "2")
+    }
+
+    func testCopyPathPutsTheFullPathOnThePasteboard() {
+        let board = NSPasteboard(name: NSPasteboard.Name("annotate.test.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let path = "/Users/someone/Projects/annotate/.claude/worktrees/capture/dist/Annotate.app"
+        AppLocatorCopy.copy(path, to: board)
+        XCTAssertEqual(board.string(forType: .string), path)
+    }
+
+    func testGuideStepsNameTheList() {
+        let screen = PermissionGuideModel(target: .system(.screenRecording), onGranted: nil)
+        XCTAssertEqual(screen.steps.count, 3)
+        XCTAssertTrue(screen.steps[1].contains("top list"))
+        XCTAssertTrue(screen.steps[2].contains("Copy Path"))
+        let audio = PermissionGuideModel(target: .system(.systemAudio), onGranted: nil)
+        XCTAssertEqual(audio.steps.count, 4)
+        XCTAssertTrue(audio.steps[1].contains("top list"))
+        XCTAssertEqual(audio.waitingText, "Listening for a sound…")
+    }
+
+    /// Renders the card of the guide panel with a long path. The path wraps; it is not cut.
+    func testAppLocatorCardRenders() throws {
+        let app = URL(fileURLWithPath: "/Users/someone/Projects/annotate/.claude/worktrees/capture/dist/Annotate.app")
+        let card = AppLocatorCard(url: app, offersInstall: true)
+            .padding(20)
+            .frame(width: 340)
+            .foregroundStyle(BrandTokens.text)
+            .background(BrandTokens.surface)
+        try keep(render(card, size: nil), name: "guide-app-card.png")
+        let guide = PermissionGuideView(model: PermissionGuideModel(target: .system(.screenRecording), onGranted: nil))
+        try keep(render(guide, size: nil), name: "guide-screen-recording.png")
+        let audio = PermissionGuideView(model: PermissionGuideModel(target: .system(.systemAudio), onGranted: nil))
+        try keep(render(audio, size: nil), name: "guide-system-audio.png")
+    }
+
     // MARK: System audio step
 
     func testSystemAudioStateRules() {

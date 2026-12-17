@@ -18,6 +18,7 @@ final class OnboardingModel {
     @ObservationIgnored private var shownAt = Date()
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var finishing = false
+    @ObservationIgnored private var settingsObserver: (any NSObjectProtocol)?
 
     let store = SettingsStore.shared
     let permissions = PermissionCenter.shared
@@ -35,6 +36,8 @@ final class OnboardingModel {
         Onboarding.log.info("Onboarding shown at step \(self.step.rawValue, privacy: .public)")
         persist()
         updateWatching()
+        observeSystemSettings()
+        if step == .screenRecording { permissions.registerForScreenRecording() }
     }
 
     // MARK: Navigation
@@ -66,6 +69,7 @@ final class OnboardingModel {
     /// The window closed. The saved step makes onboarding resume at the next start.
     func windowClosed() {
         if watching { permissions.endWatching(); watching = false }
+        stopObservingSystemSettings()
         permissions.stopSystemAudioCheck()
         LiveApp.setPen(false)
         // A closed window means "not now". Do not show it again at each start.
@@ -81,6 +85,8 @@ final class OnboardingModel {
     private func stepChanged(from old: OnboardingStep) {
         persist()
         updateWatching()
+        // Annotate is in the list of System Settings before the person looks.
+        if step == .screenRecording { permissions.registerForScreenRecording() }
         if step == .context { browsers.refresh() }
         if step == .drive { refreshDrive() }
         if old == .systemAudio {
@@ -166,6 +172,40 @@ final class OnboardingModel {
             try? await Task.sleep(for: .milliseconds(1_200))
             if self.step == .systemAudio { self.flow.update(self.permissions.facts) }
         }
+    }
+
+    /// The app restarts, for example to run from Applications. Keeps the step for the next start.
+    func prepareForRestart() {
+        restarting = true
+        persist()
+    }
+
+    /// System Settings came to the front while a permission step shows. Put the guide beside it.
+    private func systemSettingsOpened() {
+        guard !PermissionGuide.isVisible else { return }
+        switch step {
+        case .screenRecording where permissions.screenRecording != .granted:
+            PermissionGuide.show(.system(.screenRecording), openSettings: false)
+        case .systemAudio where permissions.systemAudio != .heard:
+            PermissionGuide.show(.system(.systemAudio), openSettings: false)
+        default: break
+        }
+    }
+
+    private func observeSystemSettings() {
+        guard settingsObserver == nil else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        settingsObserver = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                              queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == "com.apple.systempreferences", let self else { return }
+            MainActor.assumeIsolated { self.systemSettingsOpened() }
+        }
+    }
+
+    private func stopObservingSystemSettings() {
+        if let settingsObserver { NSWorkspace.shared.notificationCenter.removeObserver(settingsObserver) }
+        settingsObserver = nil
     }
 
     private func restartForScreenRecording() {
