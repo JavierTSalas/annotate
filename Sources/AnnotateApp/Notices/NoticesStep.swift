@@ -87,7 +87,7 @@ private struct StartSoundRow: View {
             CuePreviewButton(cue: .start).buttonStyle(QuietButtonStyle())
         }
         .padding(.horizontal, 12).padding(.vertical, 5)
-        .frame(maxWidth: 340)
+        .frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))
     }
 }
