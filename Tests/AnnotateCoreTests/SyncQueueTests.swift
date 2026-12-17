@@ -188,8 +188,13 @@ final class SyncPlanTests: XCTestCase {
         let pending = folder.appendingPathComponent("moments/.pending", isDirectory: true)
         try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
         try Data([1]).write(to: pending.appendingPathComponent("7.png"))
+        // Raw per-source audio stays on the Mac.
+        let raw = folder.appendingPathComponent("raw", isDirectory: true)
+        try FileManager.default.createDirectory(at: raw, withIntermediateDirectories: true)
+        try Data([1]).write(to: raw.appendingPathComponent("system.caf"))
 
         let items = try SyncPlan.items(in: folder)
+        XCTAssertFalse(items.contains { $0.path.hasPrefix("raw/") })
         let paths = items.map(\.path)
         XCTAssertEqual(paths.first, "SESSION.md")
         XCTAssertEqual(paths.last, "recording_2026-12-17T04-49-00.120Z.mp4")
