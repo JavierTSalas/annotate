@@ -35,6 +35,8 @@ Annotate asks for two scopes:
 | `drive.file` | Create the `Annotate` folder and upload sessions into it. Annotate can change only files that it created. | Non-sensitive |
 | `drive.readonly` | Read sessions that a teammate shared. Annotate never changes them. | Restricted |
 
+Each sign-in asks only for what it needs (incremental authorization). `annotate sync login` asks for `drive.file` only, so the person who records never grants read access to their whole Drive. The first `annotate sync pull` adds `drive.readonly`.
+
 An unverified client with a restricted scope works for up to 100 users and shows the warning above. That fits a person and a few teammates. Workspace or enterprise use later needs Google verification of the client, or an Internal client in that organization.
 
 Annotate creates `My Drive/Annotate` once and keeps its id in `drive.json`. Every later sync reuses that folder, so you share it one time. If you delete it, the next sync makes a new one.
