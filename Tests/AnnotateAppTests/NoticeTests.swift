@@ -1,4 +1,5 @@
 import AnnotateCore
+import SwiftUI
 import XCTest
 @testable import AnnotateApp
 
@@ -86,6 +87,22 @@ final class NoticeAppTests: XCTestCase {
         // Preview plays when the person asks, even with sounds off. Silent in a test.
         XCTAssertEqual(cues.preview(.stop), CueTiming.durationMs(.stop))
         XCTAssertEqual(cues.log, [.stop])
+    }
+
+    /// The arrow keys and VoiceOver move the volume in steps of 5, inside 0 to 100.
+    func testTheVolumeStepsWithTheKeyboard() {
+        XCTAssertEqual(VolumeStep.apply(.rightArrow, to: 50), 55)
+        XCTAssertEqual(VolumeStep.apply(.upArrow, to: 50), 55)
+        XCTAssertEqual(VolumeStep.apply(.leftArrow, to: 50), 45)
+        XCTAssertEqual(VolumeStep.apply(.downArrow, to: 0), 0)
+        XCTAssertEqual(VolumeStep.apply(.rightArrow, to: 100), 100)
+        XCTAssertEqual(VolumeStep.apply(.home, to: 70), 0)
+        XCTAssertEqual(VolumeStep.apply(.end, to: 70), 100)
+        XCTAssertNil(VolumeStep.apply(.space, to: 70))
+        // A value off the grid, for example from `annotate settings set sound_volume 52`, snaps to it.
+        XCTAssertEqual(VolumeStep.nudge(52, by: 1), 55)
+        XCTAssertEqual(VolumeStep.nudge(52, by: -1), 50)
+        XCTAssertEqual(VolumeStep.nudge(50, by: -1), 45)
     }
 
     func testThePlayerIsSilentInATest() {
