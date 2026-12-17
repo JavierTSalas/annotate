@@ -104,6 +104,11 @@ else
     echo "fast tier: $(echo $TARGETS | tr '\n' ' ')+ safety tests"
 fi
 
+# With serial timing tests, a class that holds one runs test by test, so the timing test runs only alone.
+if [ "${ANNOTATE_TEST_SERIAL_TIMING:-0}" = 1 ]; then
+    SPLIT="$SPLIT $(grep -E "$TIMING" "$SELECTED" | sed -E 's|^[^.]+\.([^/]+)/.*|\1|' | sort -u | tr '\n' ' ')"
+fi
+
 # One job per class, or per test for the split classes. Slow ones first.
 JOBLIST="$WORK/jobs.txt"
 awk -F'[./]' -v splitlist=" $SPLIT " -v first=" $FIRST " '{
