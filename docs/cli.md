@@ -233,6 +233,36 @@ $ annotate demo status
 4 of 5. Give your agent the prompt: annotate demo prompt
 ```
 
+## cues
+
+The 6 audio cues of the app: `start`, `stop`, `moment`, `new_words`, `error` and `done`. The Core library makes them from numbers, so each machine gets the same files. These commands write files and print figures. They do not play a sound.
+
+```text
+annotate cues export --out <folder>   # write the 6 WAV files: 48 kHz, 16-bit, stereo
+annotate cues [check] [--json]        # the figures of each cue. Exit code 1 when a cue is outside its limits.
+```
+
+```console
+$ annotate cues export --out ~/Desktop/cues
+annotate-start.wav        340 ms  -12.0 dBFS
+annotate-stop.wav         430 ms  -12.0 dBFS
+annotate-moment.wav       120 ms  -18.0 dBFS
+annotate-new-words.wav    270 ms  -12.0 dBFS
+annotate-error.wav        380 ms  -12.0 dBFS
+annotate-done.wav         600 ms  -12.0 dBFS
+$ annotate cues check
+cue        length    peak dBFS  loudness dBFS  DC offset  centroid Hz  zero ends  clipped
+start      340 ms      -12.0          -20.7       none          816        yes       no
+stop       430 ms      -12.0          -19.1       none          720        yes       no
+moment     120 ms      -18.0          -30.5       none         1203        yes       no
+new_words  270 ms      -12.0          -20.2       none         1812        yes       no
+error      380 ms      -12.0          -19.6       none          324        yes       no
+done       600 ms      -12.0          -20.4       none          821        yes       no
+All 6 cues are inside their limits.
+```
+
+The loudness is the RMS level of the loudest 100 ms. The centroid is the center of the power spectrum: a dark cue has a low figure.
+
 ## Planned commands
 
 These commands are designed and not built. The names can change.
