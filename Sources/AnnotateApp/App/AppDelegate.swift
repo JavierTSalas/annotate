@@ -17,6 +17,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppIconArt.applyIfUnbundled()
         for handler in AppHooks.launchHandlers { handler(model) }
         AppHooks.showOnboardingIfNeeded?()
+        // A person who starts Annotate sees its window at once. Before, a start showed
+        // nothing: the window came with a second click on the Dock icon.
+        let start = StartWindow(isDefaultLaunch: notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true,
+                                hidden: NSApp.isHidden, loginItem: Self.startedAsLoginItem(),
+                                onboardingOpen: SessionsWindow.shared?.state.onboarding != nil)
+        if start.shows() { MainMenu.shared.openSessions() }
+    }
+
+    /// True when macOS started Annotate at login, from the list in System Settings.
+    private static func startedAsLoginItem() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == AEEventID(kAEOpenApplication) else { return false }
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == AEEventID(keyAELaunchedAsLogInItem)
     }
 
     /// The menu bar of the app and the Dock menu.
@@ -35,10 +47,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.install()
     }
 
-    /// A click on the Dock icon with no window open shows the sessions.
+    /// A click on the Dock icon shows the sessions on the desktop where the person is: a closed
+    /// window opens, a minimized one comes back, one on another desktop comes to this one.
+    ///
+    /// `flag` cannot decide this. It is also true when the window is on another desktop, and
+    /// when only the pen bar or the ink layer shows: then the click did nothing.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { MainMenu.shared.openSessions() }
-        return true
+        MainMenu.shared.openSessions()
+        return false
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { MainMenu.shared.dockMenu() }
@@ -81,5 +97,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("Annotate: the quit did not finish in time. The app ends now.")
             exit(0)
         }
+    }
+}
+
+/// Whether a start of the app shows the sessions window.
+struct StartWindow: Equatable {
+    /// False when macOS started the app for another reason, such as to open a file.
+    var isDefaultLaunch = true
+    /// Started hidden: the person asked for no window.
+    var hidden = false
+    /// Started by macOS at login. Annotate then waits in the menu bar and the Dock.
+    var loginItem = false
+    /// Onboarding is a page of the window, and it has shown the window already.
+    var onboardingOpen = false
+
+    /// `ANNOTATE_NO_START_WINDOW=1` is for the launch test of a build: it shows nothing on the screen of the person.
+    func shows(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        if let off = environment["ANNOTATE_NO_START_WINDOW"], !off.isEmpty, off != "0" { return false }
+        return isDefaultLaunch && !hidden && !loginItem && !onboardingOpen
     }
 }

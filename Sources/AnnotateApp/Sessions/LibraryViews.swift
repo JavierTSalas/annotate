@@ -130,6 +130,20 @@ struct CalendarNotice: View {
                     Button("Connect Google Calendar") { model.connect() }.buttonStyle(CoralButton())
                 }
             }
+        case .locked:
+            // Connected already: one OK, not a new sign-in.
+            Card {
+                HStack(spacing: 14) {
+                    Image(systemName: "lock").font(.system(size: 20)).foregroundStyle(Palette.coralText).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(GoogleSignInState.needsOKText).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text)
+                        Text("Your calendar is connected. After your OK, new meetings show here again.")
+                            .font(.system(size: 13)).foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer()
+                    Button("Allow") { model.allow() }.buttonStyle(CoralButton()).disabled(model.asking)
+                }
+            }
         case .failed(let why):
             Label(why, systemImage: "wifi.slash").font(.system(size: 13)).foregroundStyle(Palette.textSecondary).padding(.horizontal, 12)
         default: EmptyView()

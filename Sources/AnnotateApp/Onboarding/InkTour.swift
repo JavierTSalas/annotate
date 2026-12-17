@@ -143,7 +143,7 @@ struct InkTourView: View {
                 // session. The sidebar and the meetings switch stay clear: the notes point at them.
                 TourPaper(sidebar: state.tourSidebarIn ? SessionsMetrics.sidebarWidth : 0,
                           hole: state.guideTargets[.meetings]?.offsetBy(dx: -origin.x, dy: -origin.y))
-                    .fill(Palette.ground.opacity(0.9), style: FillStyle(eoFill: true))
+                    .fill(Palette.ground.opacity(0.97), style: FillStyle(eoFill: true))
                     .allowsHitTesting(false)
                 Color.clear.contentShape(Rectangle()).onTapGesture { state.endInkTour() }
                 ForEach(Array(Self.notes.enumerated()), id: \.offset) { i, note in

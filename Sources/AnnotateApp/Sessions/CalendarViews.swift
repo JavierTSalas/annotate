@@ -88,6 +88,21 @@ struct CalendarWeekView: View {
             }
             .buttonStyle(PressStyle())
             .help("Show every meeting of your calendar, not only the recorded ones")
+        case .locked:
+            HStack(spacing: 8) {
+                Label(GoogleSignInState.needsOKText, systemImage: "lock")
+                    .font(.system(size: 12)).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                Button { model.allow() } label: {
+                    Text("Allow")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12).frame(height: 26)
+                        .foregroundStyle(BrandTokens.onCoral)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(BrandTokens.coral))
+                }
+                .buttonStyle(PressStyle())
+                .disabled(model.asking)
+                .help("Annotate explains why, then macOS asks for your login password once")
+            }
         case .noClient:
             Text("Set up Google sign-in in Settings > Sync to see all meetings.")
                 .font(.system(size: 12)).foregroundStyle(Palette.textSecondary)

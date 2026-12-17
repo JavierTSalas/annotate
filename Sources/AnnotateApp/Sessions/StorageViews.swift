@@ -8,11 +8,16 @@ struct StorageView: View {
     let model: StorageModel
     let onOpenSession: (String) -> Void
     @State private var filter: Filter = .all
-    @State private var narrow = false
 
     enum Filter: String, CaseIterable { case all = "All", reclaimable = "Can free", inDrive = "In Drive only", unsynced = "Not synced" }
 
     var body: some View {
+        NarrowPage { narrow in page(narrow) }
+            .background(Palette.ground, ignoresSafeAreaEdges: [])
+            .whileShown { await model.load() }
+    }
+
+    private func page(_ narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderRow(line: false) {
                 WindowButtonsSpace()
@@ -21,8 +26,9 @@ struct StorageView: View {
             }
             VStack(alignment: .leading, spacing: 16) {
                 PageTitle("Storage", detail: "What your sessions take on this Mac, and what is in Google Drive.")
-                summary
-                policy
+                summary(narrow)
+                policy(narrow)
+                if model.signIn == .needsOK { needsOK }
                 if let notice = model.notice {
                     Label(notice, systemImage: "info.circle").font(.system(size: 12))
                         .foregroundStyle(Palette.textSecondary)
@@ -36,16 +42,13 @@ struct StorageView: View {
             .padding(.top, 8).padding(.bottom, 16)
             .pageColumn()
             Rectangle().fill(Palette.hairline).frame(height: 1)
-            list
+            list(narrow)
         }
-        .watchNarrow($narrow)
-        .background(Palette.ground, ignoresSafeAreaEdges: [])
-        .whileShown { await model.load() }
     }
 
     // MARK: Summary
 
-    private var summary: some View {
+    private func summary(_ narrow: Bool) -> some View {
         let r = model.report
         let local = r?.totalLocalBytes ?? 0, drive = r?.totalOffloadedBytes ?? 0, free = r?.reclaimableBytes ?? 0
         return VStack(alignment: .leading, spacing: 10) {
@@ -85,6 +88,23 @@ struct StorageView: View {
         }
     }
 
+    /// The sign-in is there, but macOS asks the person before Annotate can read it.
+    private var needsOK: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "lock.icloud").font(.system(size: 15)).foregroundStyle(Palette.coralText).accessibilityHidden(true)
+            Text("\(GoogleSignInState.needsOKText). Your sessions sync after that.")
+                .font(.system(size: 13)).foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Allow") { model.allow() }.buttonStyle(CoralButton())
+                .disabled(model.busy["sync"] != nil)
+                .help("Annotate explains why, then macOS asks for your login password once")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline))
+    }
+
     private func stat(_ label: String, _ value: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
@@ -97,7 +117,7 @@ struct StorageView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var policy: some View {
+    private func policy(_ narrow: Bool) -> some View {
         let line = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 18))
         return line {
             HStack(spacing: 10) {
@@ -126,7 +146,7 @@ struct StorageView: View {
         }
     }
 
-    private var list: some View {
+    private func list(_ narrow: Bool) -> some View {
         ScrollView {
             LazyVStack(spacing: 2) {
                 if rows.isEmpty, model.status == .ready {
@@ -136,6 +156,7 @@ struct StorageView: View {
                 ForEach(rows, id: \.sessionId) { s in
                     StorageRow(storage: s, keepDays: model.keepDays, narrow: narrow, progress: model.busy[s.sessionId],
                                onOpen: { onOpenSession(s.sessionId) },
+                               onAllow: { model.allow() },
                                onFree: { model.freeUp(s, force: !s.isOld) },
                                onDownload: { model.download(s) },
                                onCancel: { model.cancelDownload(s.sessionId) })
@@ -155,6 +176,7 @@ struct StorageRow: View {
     var narrow = false
     let progress: Double?
     let onOpen: () -> Void
+    var onAllow: () -> Void = {}
     let onFree: () -> Void
     let onDownload: () -> Void
     let onCancel: () -> Void
@@ -223,7 +245,7 @@ struct StorageRow: View {
             case .done?: return ("Synced", "checkmark.icloud", SessionsStyle.others)
             case .running?: return ("Syncing", "arrow.triangle.2.circlepath.icloud", Palette.textSecondary)
             case .queued?, .retrying?, .waitingForNetwork?, .waitingForSignIn?: return ("Waiting", "icloud.slash", Palette.textSecondary)
-            case .waitingForKeychain?: return ("Needs Keychain access", "key.icloud", Palette.coralText)
+            case .waitingForKeychain?: return ("Needs your OK", "lock.icloud", Palette.coralText)
             case .failed?: return ("Sync failed", "exclamationmark.icloud", Palette.coralText)
             // No job in the list of the sync, but files that are in Drive: they were synced before.
             case nil where s.offloadedBytes > 0: return ("In Drive", "checkmark.icloud", SessionsStyle.others)
@@ -244,6 +266,9 @@ struct StorageRow: View {
                     ProgressView().controlSize(.small)
                 }
             }
+        } else if s.syncState == .waitingForKeychain {
+            Button("Allow", action: onAllow).buttonStyle(QuietButton())
+                .help("Let Annotate read its Google sign-in, so that this session can sync")
         } else if s.offloadedBytes > 0 {
             Button("Download", action: onDownload).buttonStyle(QuietButton())
                 .help("Bring \(StorageModel.bytes(s.offloadedBytes)) back from Drive")

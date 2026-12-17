@@ -86,6 +86,7 @@ final class OnboardingSnapshotTests: XCTestCase {
             host.display()
             var ms = Date().timeIntervalSince(start) * 1000
             XCTAssertLessThan(ms, 200, "showing onboarding took \(Int(ms)) ms")
+            print(String(format: "Interaction onboarding show, %@ window: %.1f ms", name, ms))
             XCTAssertTrue(main.state.onboarding === model)
             XCTAssertNil(main.state.guide)
             XCTAssertFalse(main.handle(Self.key(53, "\u{1B}")), "Esc belongs to onboarding")
@@ -100,6 +101,7 @@ final class OnboardingSnapshotTests: XCTestCase {
             host.display()
             ms = Date().timeIntervalSince(start) * 1000
             XCTAssertLessThan(ms, 200, "the way to the library took \(Int(ms)) ms")
+            print(String(format: "Interaction onboarding hide, %@ window: %.1f ms", name, ms))
             XCTAssertNil(main.state.onboarding)
             XCTAssertEqual(main.state.page, .library)
             XCTAssertTrue(main.state.inkTour)

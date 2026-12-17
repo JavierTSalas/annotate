@@ -53,6 +53,71 @@ final class SessionsWindowTests: XCTestCase {
         return state
     }
 
+    /// The window was on another desktop: a click on the Dock icon showed nothing, or macOS
+    /// took the person to that desktop.
+    func testTheWindowComesToTheDesktopOfThePerson() {
+        let behavior = SessionsWindow.makeWindow().collectionBehavior
+        XCTAssertTrue(behavior.contains(.moveToActiveSpace), "the window comes to the person, macOS does not switch the desktop")
+        XCTAssertTrue(behavior.contains(.fullScreenPrimary), "full screen still works")
+        XCTAssertFalse(behavior.contains(.canJoinAllSpaces), "it is on one desktop, not on all")
+        // In view already: nothing moves. On another desktop: it leaves it. Full screen is a desktop of its own.
+        XCTAssertFalse(SessionsWindow.leavesItsDesktop(visible: true, onActiveSpace: true, fullScreen: false))
+        XCTAssertTrue(SessionsWindow.leavesItsDesktop(visible: true, onActiveSpace: false, fullScreen: false))
+        XCTAssertFalse(SessionsWindow.leavesItsDesktop(visible: true, onActiveSpace: false, fullScreen: true))
+        XCTAssertFalse(SessionsWindow.leavesItsDesktop(visible: false, onActiveSpace: false, fullScreen: false), "a closed window just opens")
+    }
+
+    /// macOS says "has visible windows" for a window on another desktop, and for the pen bar
+    /// alone. The click on the Dock icon did nothing then.
+    func testAClickOnTheDockIconAlwaysAsksForTheSessions() {
+        let menu = MainMenu.shared
+        let oldRoot = menu.sessionsRoot, oldOpen = AppHooks.openSessions
+        defer { menu.sessionsRoot = oldRoot; AppHooks.openSessions = oldOpen }
+        var asked: [URL] = []
+        let root = self.root!
+        menu.sessionsRoot = { root }
+        AppHooks.openSessions = { asked.append($0) }
+        let delegate = AppDelegate()
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: true), "Annotate did it: AppKit does nothing more")
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false))
+        XCTAssertEqual(asked, [root, root])
+    }
+
+    /// A start of Annotate showed no window: it came with a second click on the Dock icon.
+    func testAStartShowsTheWindowUnlessThePersonAskedForNone() {
+        XCTAssertTrue(StartWindow().shows(environment: [:]), "a normal start shows the sessions")
+        XCTAssertFalse(StartWindow(hidden: true).shows(environment: [:]), "started hidden")
+        XCTAssertFalse(StartWindow(loginItem: true).shows(environment: [:]), "started by macOS at login")
+        XCTAssertFalse(StartWindow(isDefaultLaunch: false).shows(environment: [:]), "started to do something else")
+        XCTAssertFalse(StartWindow(onboardingOpen: true).shows(environment: [:]), "onboarding is the window then")
+        XCTAssertFalse(StartWindow().shows(environment: ["ANNOTATE_NO_START_WINDOW": "1"]), "the launch test of a build shows nothing")
+        XCTAssertTrue(StartWindow().shows(environment: ["ANNOTATE_NO_START_WINDOW": "0"]))
+    }
+
+    /// What a start costs: the window with its first frame, then with the list. The first window
+    /// of a process pays for SwiftUI and the fonts once; run this test alone for that number.
+    func testTheWindowOfAStartDrawsWithinBudget() async throws {
+        func open(_ name: String) async -> (frame: Double, list: Double) {
+            let start = Date()
+            let window = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+            let host = window.window?.contentView
+            host?.layoutSubtreeIfNeeded()
+            host?.display()
+            let frame = Date().timeIntervalSince(start) * 1000
+            await window.library.refresh()
+            host?.layoutSubtreeIfNeeded()
+            host?.display()
+            let list = Date().timeIntervalSince(start) * 1000
+            print(String(format: "Interaction window at start, %@: first frame %.1f ms, with the list %.1f ms", name, frame, list))
+            window.close()
+            return (frame, list)
+        }
+        _ = await open("first in this process")
+        let warm = await open("warm")
+        XCTAssertLessThan(warm.frame, Self.interactionBudgetMs, "the first frame of the window")
+        XCTAssertLessThan(warm.list, Self.interactionBudgetMs, "the window with its list")
+    }
+
     func testTheWindowOpensWithinBudget() async throws {
         // The app builds the window once, after launch (SessionsWindow.prewarm), and
         // reuses it. An open then reads the folder and draws the list.
@@ -622,6 +687,133 @@ final class SessionsWindowTests: XCTestCase {
         try snap(state, "meetings-not-connected")
     }
 
+    func testALockedSignInAsksForAnOKNotForANewConnection() async throws {
+        let lock = SignInLock(answer: false)
+        let state = makeState(calendar: FakeCalendarAccess(lock: lock))
+        await state.library.refresh()
+        state.calendar.fetch = { _ in (Data(#"{"items":[]}"#.utf8), 200) }
+        await state.calendar.load()
+        XCTAssertEqual(state.calendar.status, .locked, "a sign-in that waits for an OK is not 'not connected'")
+        state.calendar.loadAgenda(force: true)
+        await state.calendar.agendaLoaded()
+        XCTAssertEqual(state.calendar.agendaStatus, .locked)
+        var asked = await lock.asked
+        XCTAssertEqual(asked, 0, "only a click asks")
+        state.library.meetingsOnly = true
+        try snap(state, "meetings-needs-ok")
+        state.show(.calendar)
+        try snap(state, "calendar-needs-ok")
+
+        // "Not Now": the page still shows the Allow button.
+        state.calendar.allow()
+        for _ in 0..<100 where state.calendar.asking { try await Task.sleep(for: .milliseconds(10)) }
+        asked = await lock.asked
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(state.calendar.status, .locked)
+
+        // Yes: the meetings load, with no new sign-in at Google.
+        await lock.set(answer: true)
+        state.calendar.allow()
+        for _ in 0..<100 where state.calendar.status != .ready { try await Task.sleep(for: .milliseconds(10)) }
+        await state.calendar.agendaLoaded()
+        XCTAssertEqual(state.calendar.status, .ready)
+        XCTAssertEqual(state.calendar.agendaStatus, .ready)
+        let connects = await lock.connects
+        XCTAssertEqual(connects, 0, "Allow is not a new connection")
+    }
+
+    func testStorageAsksForTheOKBeforeItSyncs() async throws {
+        let lock = SignInLock(answer: false)
+        let fake = FakeStorage(lock: lock)
+        let state = makeState(storage: fake)
+        await state.library.refresh()
+        await state.storage.load()
+        XCTAssertEqual(state.storage.signIn, .needsOK)
+        var calls = await fake.calls.value
+        XCTAssertEqual(calls, [], "opening the page asks nothing")
+        state.show(.storage)
+        try snap(state, "storage-needs-ok")
+        func settled() async throws {
+            try await Task.sleep(for: .milliseconds(10))
+            for _ in 0..<200 where state.storage.busy["sync"] != nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        // "Sync now" asks first. "Not Now": nothing runs, and the page says why.
+        state.storage.syncAll()
+        try await settled()
+        calls = await fake.calls.value
+        XCTAssertEqual(calls, ["allow"])
+        XCTAssertEqual(state.storage.notice, "Nothing was synced. Annotate needs your OK to read its Google sign-in.")
+        XCTAssertEqual(state.storage.signIn, .needsOK)
+
+        // Yes: the same question, then the sync, and the count is what reached Drive.
+        await lock.set(answer: true)
+        state.storage.syncAll()
+        try await settled()
+        calls = await fake.calls.value
+        XCTAssertEqual(calls, ["allow", "allow", "sync 1"])
+        XCTAssertEqual(state.storage.notice, "Synced 2 sessions.")
+        XCTAssertEqual(state.storage.signIn, .ok)
+
+        // With the OK given, "Sync now" asks nothing.
+        state.storage.syncAll()
+        try await settled()
+        calls = await fake.calls.value
+        XCTAssertEqual(calls, ["allow", "allow", "sync 1", "sync 1"])
+    }
+
+    /// The pages took their narrow form from their own width, one update later. A wide page is
+    /// never narrower than its content (764 pt for Storage with these numbers), and the narrow form
+    /// began under 760: in the smallest window the page stayed wide and ran out of the window.
+    func testStorageAndTheDictionaryFitTheSmallestWindowInTheFirstFrame() async throws {
+        let state = makeState(storage: FakeStorage(lock: SignInLock(), longNumbers: true))
+        await state.library.refresh()
+        await state.storage.load()
+        XCTAssertEqual(state.storage.signIn, .needsOK)
+        for (name, page) in [("storage", SessionsState.Page.storage), ("dictionary", .dictionary)] {
+            state.show(page)
+            for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+                // A new window at the smallest size: no wait, no second layout.
+                let host = Self.host(SessionsRootView(state: state), size: CGSize(width: 820, height: 560), appearance: appearance)
+                let png = try Self.png(host)
+                try keep(png, "\(name)-smallest-\(look).png")
+                XCTAssertLessThanOrEqual(try Self.cutAtTheRight(png), 6, "\(name), \(look): the page runs out of the window at the right")
+            }
+            // A drag from a wide window: the frame after each step fits too.
+            let host = Self.host(SessionsRootView(state: state))
+            let window = try XCTUnwrap(host.window)
+            for width in stride(from: CGFloat(1100), through: 820, by: -20) {
+                window.setContentSize(NSSize(width: width, height: 560))
+                host.layoutSubtreeIfNeeded()
+                host.display()
+                XCTAssertLessThanOrEqual(try Self.cutAtTheRight(try Self.png(host)), 6, "\(name) at \(width): the page runs out of the window at the right")
+            }
+        }
+    }
+
+    func testTheAllowButtonOfStorageSyncsWhatWaited() async throws {
+        let lock = SignInLock()
+        let fake = FakeStorage(lock: lock)
+        let state = makeState(storage: fake)
+        await state.storage.load()
+        state.storage.allow()
+        try await Task.sleep(for: .milliseconds(10))
+        for _ in 0..<200 where state.storage.busy["sync"] != nil { try await Task.sleep(for: .milliseconds(10)) }
+        let calls = await fake.calls.value
+        XCTAssertEqual(calls, ["allow", "sync 0"])
+        XCTAssertEqual(state.storage.notice, "Synced 1 session.")
+        XCTAssertEqual(state.storage.signIn, .ok)
+        XCTAssertEqual(state.storage.report?.sessions.first { $0.sessionId == "d" }?.syncState, .done)
+    }
+
+    func testTheSyncLineCountsOnlyWhatReachedDrive() {
+        XCTAssertEqual(SyncRun().message, "Everything is synced.")
+        XCTAssertEqual(SyncRun(synced: 1).message, "Synced 1 session.")
+        XCTAssertEqual(SyncRun(needOK: 2).message, "2 sessions wait for your OK to read the Google sign-in.")
+        XCTAssertEqual(SyncRun(synced: 3, needOK: 1).message, "Synced 3 sessions. 1 session waits for your OK to read the Google sign-in.")
+        XCTAssertEqual(SyncRun(synced: 1, waiting: 2, failed: 1).message,
+                       "Synced 1 session. 2 sessions wait for the network or for Google. 1 session did not sync. Try again.")
+    }
+
     func testStoragePage() async throws {
         let fake = FakeStorage()
         let state = makeState(storage: fake)
@@ -1168,6 +1360,19 @@ final class SessionsWindowTests: XCTestCase {
         return Double(other) / Double(max(total, 1))
     }
 
+    /// Rows of pixels where something is drawn 4 pt from the right edge of the window. A page that
+    /// fits keeps its margin there: only a hairline goes to the edge.
+    static func cutAtTheRight(_ png: Data) throws -> Int {
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: png))
+        let x = rep.pixelsWide - 8
+        let ground = try XCTUnwrap(rep.colorAt(x: x, y: 8))
+        return (0..<rep.pixelsHigh).filter { y in
+            guard let c = rep.colorAt(x: x, y: y) else { return false }
+            return abs(c.redComponent - ground.redComponent) + abs(c.greenComponent - ground.greenComponent)
+                + abs(c.blueComponent - ground.blueComponent) > 0.06
+        }.count
+    }
+
     /// The part of a picture with no pixel: a view that did not draw.
     static func holes(_ png: Data) throws -> Double {
         let rep = try XCTUnwrap(NSBitmapImageRep(data: png))
@@ -1192,11 +1397,33 @@ final class SessionsWindowTests: XCTestCase {
 
 struct FakeCalendarAccess: CalendarAccess {
     var connected = true
+    /// A sign-in that macOS guards: `token` fails until the person said yes.
+    var lock: SignInLock?
     func token() async throws -> String {
         guard connected else { throw CalendarModel.Problem.notConnected }
+        if let lock, await lock.locked { throw CalendarModel.Problem.locked }
         return "token"
     }
-    func connect() async throws {}
+    func connect() async throws { await lock?.connected() }
+    func allow() async -> Bool { await lock?.ask() ?? false }
+}
+
+/// The Google sign-in when it needs the person's OK. No dialog: `answer` is what the person chooses.
+actor SignInLock {
+    private(set) var locked = true
+    private(set) var asked = 0
+    private(set) var connects = 0
+    private var answer: Bool
+
+    init(answer: Bool = true) { self.answer = answer }
+
+    func set(answer: Bool) { self.answer = answer }
+    func connected() { connects += 1 }
+    func ask() -> Bool {
+        asked += 1
+        if answer { locked = false }
+        return answer
+    }
 }
 
 actor CallLog {
@@ -1207,16 +1434,29 @@ actor CallLog {
 /// A Storage backend with a fixed report.
 struct FakeStorage: StorageBackend {
     let calls = CallLog()
+    /// With a lock, one more session waits for the person's OK, and the page shows Allow.
+    var lock: SignInLock?
+    /// Sizes with one more digit, as a real disk has them: the wide form of the page needs more room.
+    var longNumbers = false
     /// Plays an offloaded recording when set.
     var cache: RangeCache?
 
     func stream(session: URL, path: String) -> RangeCache? { cache }
 
     func report() async throws -> StorageReport {
+        var waits = ""
+        if let lock {
+            let state = await lock.locked ? "waiting_for_keychain" : "done"
+            waits = """
+            {"session_id":"d","folder":"/tmp/d","title":"Design review","started_at":"2026-12-16T18:00:00.000Z","age_days":1,
+             "is_old":false,"local_bytes":640000000,"offloaded_bytes":0,"reclaimable_bytes":0,"sync_state":"\(state)",
+             "files":[{"path":"recording.mp4","size":640000000,"kind":"recording","location":"local","reclaimable":false}]},
+            """
+        }
         let json = """
         {"policy":{"keep_days":30,"min_file_bytes":20971520,"auto_offload":true},
          "total_local_bytes":2400000000,"total_offloaded_bytes":800000000,"reclaimable_bytes":1200000000,
-         "sessions":[
+         "sessions":[\(waits)
           {"session_id":"a","folder":"/tmp/a","title":"Q4 forecast review","started_at":"2026-12-17T04:00:00.000Z","age_days":0,
            "is_old":false,"local_bytes":1100000000,"offloaded_bytes":0,"reclaimable_bytes":0,"sync_state":"done",
            "files":[{"path":"recording.mp4","size":1050000000,"kind":"recording","location":"local","reclaimable":false},
@@ -1230,7 +1470,11 @@ struct FakeStorage: StorageBackend {
            "files":[{"path":"recording.mp4","size":800000000,"kind":"recording","location":"offloaded","reclaimable":false}]}
          ]}
         """
-        return try AnnotateJSON.decoder().decode(StorageReport.self, from: Data(json.utf8))
+        let text = !longNumbers ? json : json
+            .replacingOccurrences(of: #""total_local_bytes":2400000000"#, with: #""total_local_bytes":2460000000"#)
+            .replacingOccurrences(of: #""total_offloaded_bytes":800000000"#, with: #""total_offloaded_bytes":812300000"#)
+            .replacingOccurrences(of: #""reclaimable_bytes":1200000000,\n         "sessions""#, with: #""reclaimable_bytes":1230000000,\n         "sessions""#)
+        return try AnnotateJSON.decoder().decode(StorageReport.self, from: Data(text.utf8))
     }
 
     func offload(session: URL, force: Bool) async throws -> OffloadResult {
@@ -1254,5 +1498,15 @@ struct FakeStorage: StorageBackend {
 
     func streamLink(session: URL, path: String) -> URL? { URL(string: "https://drive.google.com/file/d/x/view") }
     func setPolicy(_ policy: StoragePolicy) async {}
-    func syncAll(folders: [URL]) async throws -> Int? { folders.count }
+    func syncAll(folders: [URL]) async throws -> SyncRun? {
+        await calls.add("sync \(folders.count)")
+        guard let lock else { return SyncRun(synced: folders.count) }
+        // The session that waited goes too, when Annotate can read the sign-in.
+        return await lock.locked ? SyncRun(needOK: folders.count + 1) : SyncRun(synced: folders.count + 1)
+    }
+    func signIn() async -> GoogleSignInState { await lock?.locked == true ? .needsOK : .ok }
+    func allow() async -> Bool {
+        await calls.add("allow")
+        return await lock?.ask() ?? false
+    }
 }
