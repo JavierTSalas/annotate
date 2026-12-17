@@ -18,6 +18,7 @@ struct SettingsPaneView: View {
             case .recording: RecordingPane(store: store)
             case .meetings: MeetingsPane(store: store)
             case .sync: SessionsPane(store: store, state: state)
+            case .agents: AgentsPane(model: state?.agentsModel ?? AgentsModel.standalone, demo: state?.demo)
             case .permissions: PermissionsPane()
             }
         }

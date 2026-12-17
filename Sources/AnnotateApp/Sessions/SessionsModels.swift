@@ -123,6 +123,9 @@ final class LibraryModel {
         hits.first { $0.entry.id == id }?.entry ?? library.entries.first { $0.id == id }
     }
 
+    /// The open action items of every session: the count of "Open items" in the sidebar.
+    var openItemTotal: Int { allEntries.reduce(0) { $0 + $1.openItems } }
+
     /// Every session, for the counts and the people and topics of the sidebar.
     var allEntries: [LibraryEntry] { library.entries }
 

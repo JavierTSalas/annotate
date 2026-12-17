@@ -9,7 +9,7 @@ import SwiftUI
 @Observable
 final class GlobalSearch {
     enum Action: String, CaseIterable {
-        case record, meetings, calendar, storage, connectAgent, guide, light, dark, automatic
+        case record, meetings, calendar, storage, connectAgent, agentDemo, guide, light, dark, automatic
 
         @MainActor var title: String {
             switch self {
@@ -18,6 +18,7 @@ final class GlobalSearch {
             case .calendar: return "Open the calendar"
             case .storage: return "Free up space on this Mac"
             case .connectAgent: return "Connect an AI agent"
+            case .agentDemo: return "Add the agent demo"
             case .guide: return "Show the guide"
             case .light: return "Light appearance"
             case .dark: return "Dark appearance"
@@ -32,6 +33,7 @@ final class GlobalSearch {
             case .calendar: return "calendar"
             case .storage: return "externaldrive"
             case .connectAgent: return "sparkles"
+            case .agentDemo: return "wand.and.stars"
             case .guide: return "questionmark.circle"
             case .light: return "sun.max"
             case .dark: return "moon"
@@ -46,6 +48,7 @@ final class GlobalSearch {
             case .calendar: return "calendar week schedule"
             case .storage: return "storage drive space offload"
             case .connectAgent: return "agent claude mcp connect ai"
+            case .agentDemo: return "agent demo try snack budget guide tutorial"
             case .guide: return "guide help tour learn how"
             case .light, .dark, .automatic: return "appearance theme light dark automatic mode"
             }
@@ -256,6 +259,8 @@ enum SettingsIndex {
         .init(title: "Sessions folder", pane: .sync, words: "location path files"),
         .init(title: "Google Drive", pane: .sync, words: "sync backup upload account sign in"),
         .init(title: "Keep sessions on this Mac", pane: .sync, words: "storage offload days space"),
+        .init(title: "Connect an agent", pane: .agents, words: "claude code codex cursor vs code mcp ai connect"),
+        .init(title: "Agent demo", pane: .agents, words: "try snack budget guide tutorial"),
         .init(title: "Screen Recording", pane: .permissions, words: "allow access privacy"),
         .init(title: "Microphone permission", pane: .permissions, words: "allow access"),
         .init(title: "Browser access", pane: .permissions, words: "automation web page url allow"),

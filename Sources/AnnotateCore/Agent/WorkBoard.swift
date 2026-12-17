@@ -64,10 +64,10 @@ public enum WorkBoard {
         // The person's own change is no agent at work.
         let name = writer?.client ?? lastBy
         if name == me { return nil }
-        if let writer, now.timeIntervalSince(writer.at.date) < freshSeconds { return AgentNames.label(writer.client) }
+        if let writer, now.timeIntervalSince(writer.at.date) < freshSeconds { return AgentLiveLine.label(client: writer.client) }
         if fresh(folder.appendingPathComponent(".work.lock")) || fresh(WorkStore.url(folder)) {
             if lastBy == me { return nil }
-            return AgentNames.label(name)
+            return AgentLiveLine.label(client: name)
         }
         return nil
     }
@@ -76,7 +76,7 @@ public enum WorkBoard {
     public static func finishedLine(_ work: SessionWork, agent: String?) -> String {
         let n = work.items.count
         let open = work.items.filter { $0.status == .open && !$0.notes.isEmpty }.count
-        var line = "\(AgentNames.label(agent)) finished: \(n) item\(n == 1 ? "" : "s")"
+        var line = "\(AgentLiveLine.label(client: agent)) finished: \(n) item\(n == 1 ? "" : "s")"
         if open > 0 { line += ", \(open) open question\(open == 1 ? "" : "s")" }
         return line
     }

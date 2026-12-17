@@ -147,6 +147,9 @@ public struct LibraryEntry: Codable, Sendable, Equatable, Identifiable {
     public var recordingElsewhere: Bool?
     /// The person marked it: no AI service gets its text. See `SessionPrivacy`.
     public var keptFromAI: Bool?
+    /// True for the agent demo, "The Great Snack Budget Review". A "Demo" chip marks it.
+    public var demo: Bool?
+    public var isDemo: Bool { demo == true }
     /// A quick test or a mistake, not something to keep: empty, or shorter than
     /// `minMs` with no meeting, no name that a person gave, and no action item.
     public func isShort(_ minMs: Int64) -> Bool {
@@ -635,6 +638,7 @@ public final class SessionLibrary: @unchecked Sendable {
         entry.screens = places.isEmpty ? nil : places
         entry.actionItems = work?.items.count ?? 0
         entry.openItems = work?.items.filter { $0.status == .open || $0.status == .inProgress }.count ?? 0
+        if manifest.demo == true { entry.demo = true }
 
         var lines = transcript.map { SearchDocument.Line(kind: .transcript, offsetMs: $0.offsetMs, text: $0.text) }
         lines += manifest.moments.map {

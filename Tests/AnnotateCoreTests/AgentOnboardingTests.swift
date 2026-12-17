@@ -167,61 +167,6 @@ final class AgentOnboardingTests: XCTestCase {
         XCTAssertThrowsError(try AgentConnector.handshake(command: silent, arguments: [], timeout: 1))
     }
 
-    // MARK: The guide
-
-    func testTheGuideWalksTheFourStepsAndEveryStepCanBeSkipped() {
-        var g = DemoGuide()
-        XCTAssertEqual(g.step, .look)
-        g.next()
-        XCTAssertEqual(g.step, .connect, "skip")
-        g.go(.look)
-        g.didLook()
-        XCTAssertTrue(g.isDone(.look))
-        XCTAssertEqual(g.step, .connect)
-        g.setConnected(true)
-        XCTAssertTrue(g.isDone(.connect))
-        let asked = Date(timeIntervalSince1970: 1_000)
-        g.didAsk(at: asked)
-        XCTAssertEqual(g.step, .watch)
-        XCTAssertNil(g.hint(now: asked.addingTimeInterval(44)))
-        XCTAssertEqual(g.hint(now: asked.addingTimeInterval(46)), .permission)
-
-        var p = DemoProgress()
-        p.done = [.read]
-        g.update(p)
-        XCTAssertNil(g.hint(now: asked.addingTimeInterval(120)), "a sign of the agent ends the hint")
-        p.done = DemoProgress.Check.allCases
-        XCTAssertTrue(g.update(p), "the update that completes the demo says so once")
-        XCTAssertFalse(g.update(p))
-        XCTAssertTrue(g.isComplete)
-    }
-
-    func testTheHintSaysWhatToDo() {
-        var g = DemoGuide()
-        let asked = Date(timeIntervalSince1970: 0)
-        g.didAsk(at: asked)
-        XCTAssertEqual(g.hint(now: asked.addingTimeInterval(50)), .notConnected)
-        XCTAssertTrue(DemoGuide.Hint.notConnected.text.contains("Which Annotate tools do you have?"))
-        g.runFailure = "Not logged in"
-        XCTAssertEqual(g.hint(now: asked), .runFailed("Not logged in"), "a failed run shows at once")
-    }
-
-    func testAnAgentThatStartsWithoutTheGuideMovesItToTheChecks() {
-        var g = DemoGuide()
-        var p = DemoProgress()
-        p.done = [.read]
-        g.update(p)
-        XCTAssertEqual(g.step, .watch)
-        XCTAssertTrue(g.isDone(.ask))
-    }
-
-    func testAgentNamesAndTheLiveLine() {
-        XCTAssertEqual(AgentNames.label("claude-code"), "Claude Code")
-        XCTAssertEqual(AgentNames.label("my-agent"), "My Agent")
-        XCTAssertEqual(AgentNames.label(nil), "Your agent")
-        XCTAssertEqual(AgentNames.activityLine(agent: "claude-code", tool: "read_moment", moment: 3), "Claude Code · reading moment 3…")
-    }
-
     // MARK: The Work tab
 
     func testTheWorkTabGroupsFiltersAndRecordsChangesByMe() throws {

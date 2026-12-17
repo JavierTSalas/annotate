@@ -5,7 +5,7 @@ import Foundation
 /// applied on top of the search hits. Pure, so the tests can drive it.
 struct LibraryOrganizer: Equatable {
     enum Scope: Hashable {
-        case all, pinned, today, week, moments, notSynced
+        case all, pinned, openItems, today, week, moments, notSynced
         case person(String)
         case topic(String)
 
@@ -13,6 +13,7 @@ struct LibraryOrganizer: Equatable {
             switch self {
             case .all: return "All sessions"
             case .pinned: return "Pinned"
+            case .openItems: return "Open items"
             case .today: return "Today"
             case .week: return "Last 7 days"
             case .moments: return "With moments"
@@ -26,6 +27,7 @@ struct LibraryOrganizer: Equatable {
             switch self {
             case .all: return "tray.full"
             case .pinned: return "pin"
+            case .openItems: return "checklist"
             case .today: return "sun.max"
             case .week: return "calendar"
             case .moments: return "scribble.variable"
@@ -35,7 +37,7 @@ struct LibraryOrganizer: Equatable {
             }
         }
 
-        static let smart: [Scope] = [.all, .pinned, .today, .week, .moments, .notSynced]
+        static let smart: [Scope] = [.all, .pinned, .openItems, .today, .week, .moments, .notSynced]
     }
 
     enum Sort: String, CaseIterable, Hashable {
@@ -74,6 +76,7 @@ struct LibraryOrganizer: Equatable {
         switch scope {
         case .all: return true
         case .pinned: return pinned.contains(e.id)
+        case .openItems: return e.openItems > 0
         case .today: return calendar.isDate(e.startedAt.date, inSameDayAs: now)
         case .week: return now.timeIntervalSince(e.startedAt.date) < 7 * 86_400
         case .moments: return e.moments > 0

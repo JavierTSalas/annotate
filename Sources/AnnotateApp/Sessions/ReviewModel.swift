@@ -160,7 +160,11 @@ final class ReviewModel {
     }
 
     /// Shows a moment: in the recording, or its picture when there is none.
+    /// Called when the person opens a moment. The agent guide counts it as step 1.
+    @ObservationIgnored var onShowMoment: (() -> Void)?
+
     func show(_ marker: SessionReview.Marker) {
+        onShowMoment?()
         if let i = review.markers.firstIndex(where: { $0.id == marker.id }) { shownMoment = i }
         seek(toMs: marker.positionMs)
     }

@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum SettingsWindow {
     enum Pane: String, CaseIterable, Hashable, Sendable {
-        case general, recording, meetings, sync, permissions
+        case general, recording, meetings, sync, agents, permissions
 
         var title: String {
             switch self {
@@ -14,6 +14,7 @@ enum SettingsWindow {
             case .recording: return "Recording"
             case .meetings: return "Meetings"
             case .sync: return "Sessions & Drive"
+            case .agents: return "Agents"
             case .permissions: return "Permissions"
             }
         }
@@ -25,6 +26,7 @@ enum SettingsWindow {
             case .recording: return "What a recording keeps, and how it turns into words."
             case .meetings: return "What happens when a call starts and when it ends."
             case .sync: return "Names, where sessions live, and the copy in Google Drive."
+            case .agents: return "The AI agents that can read your sessions and write their work."
             case .permissions: return "What macOS lets Annotate see and hear."
             }
         }
@@ -35,6 +37,7 @@ enum SettingsWindow {
             case .recording: return "record.circle"
             case .meetings: return "video"
             case .sync: return "cloud"
+            case .agents: return "sparkles"
             case .permissions: return "hand.raised"
             }
         }

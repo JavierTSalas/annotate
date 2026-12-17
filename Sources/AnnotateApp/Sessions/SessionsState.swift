@@ -23,6 +23,12 @@ final class SessionsState {
     let settings: SettingsStore
     let search: GlobalSearch
     let agents: AgentConnection
+    /// The agents on this Mac and their connection: Settings › Agents and the guide.
+    let agentsModel: AgentsModel
+    /// The agent demo and its guide.
+    let demo: AgentDemoModel
+    /// "Remove the demo" asks once.
+    var confirmRemoveDemo = false
     var page: Page = .library { didSet { pages.show(page, besideRail: !showSidebar) } }
     let pages = PageStack()
     /// False folds the sidebar to a rail of icons.
@@ -61,16 +67,21 @@ final class SessionsState {
                                settings: settings, root: library.library.root)
         search = GlobalSearch(library: library)
         agents = AgentConnection()
+        agentsModel = AgentsModel()
+        demo = AgentDemoModel(root: library.library.root)
         library.hideShorterThanMs = Int64(settings.settings.hideShorterThanSeconds) * 1000
         storage.onChange = { [weak self] in self?.filesMoved() }
         library.onRefresh = { [weak self] in self?.refreshed() }
         search.run = { [weak self] in self?.perform($0) }
+        demo.open = { [weak self] id in await self?.open(id: id) }
+        demo.refreshLibrary = { [weak self] in await self?.library.refresh() }
     }
 
     var isSessionOpen: Bool { review != nil }
 
     /// New names or sync state reach the open review, and the background work starts.
     private func refreshed() {
+        demo.sync(entries: library.library.entries)
         insights.kick()
         calendar.rejoin()
         PosterStore.shared.warm(library.visible.map(\.entry))
@@ -135,6 +146,10 @@ final class SessionsState {
         loadingId = nil
         review?.close()
         review = loaded.map { ReviewModel(review: $0, entry: entry, stream: storage.stream(entry.folder, $0)) }
+        if entry.isDemo {
+            review?.onShowMoment = { [weak self] in self?.demo.didLook() }
+            demo.startWatching()
+        }
     }
 
     /// Back to the list. The row of the session stays selected.
@@ -189,6 +204,43 @@ final class SessionsState {
         Task { await library.refresh() }
     }
 
+    // MARK: The agent demo
+
+    /// "Try the agent demo", from any entry: adds the demo when it is not there, and opens it.
+    func startDemo() {
+        if review != nil, review?.entry.isDemo != true { closeSession() }
+        if page != .library { page = .library }
+        demo.start()
+    }
+
+    /// Does the work of a button of the agent guide.
+    func performGuide(_ action: AgentGuide.Action, step: AgentGuide.Step) {
+        switch action.id {
+        case .addDemo, .openDemo: startDemo()
+        case .connect:
+            if let client = AgentClient.allCases.first(where: { $0.label == action.agent }) { agentsModel.askConnect(client) }
+            else { show(.settings(.agents)) }
+        case .copyConfig: copyToClipboard(agentsModel.snippet(nil))
+        case .copyPrompt: demo.copyPrompt()
+        case .runForMe:
+            let agent = LocalAgent.allCases.first { $0.label == action.agent } ?? agentsModel.runnable.first
+            if let agent { demo.run(agent, connector: agentsModel.connector) }
+        case .stopRun: demo.stopRun()
+        case .skip: demo.skip(step)
+        case .recordMeeting: perform(.record)
+        case .removeDemo: confirmRemoveDemo = true
+        case .resetDemo: demo.reset()
+        }
+    }
+
+    /// After the one confirmation: the demo goes to the Trash and the list.
+    func removeDemo() {
+        confirmRemoveDemo = false
+        if review?.entry.isDemo == true { closeSession() }
+        demo.remove()
+        say("Moved the demo to the Trash")
+    }
+
     func endGuide() {
         guide = nil
         UserDefaults.standard.set(true, forKey: Guide.seenKey)
@@ -241,6 +293,7 @@ final class SessionsState {
         case .dark: settings.update { $0.appearance = .dark }
         case .automatic: settings.update { $0.appearance = .system }
         case .connectAgent: sheet = .agents
+        case .agentDemo: startDemo()
         case .guide: guide = Guide()
         }
     }
