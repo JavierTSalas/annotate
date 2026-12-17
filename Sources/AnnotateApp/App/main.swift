@@ -13,5 +13,7 @@ app.setActivationPolicy(.regular)
 MeetingCoordinator.install()
 // E Integration: after a session ends, make the transcript, then sync.
 PostSession.install()
+// O Notices: banners, toasts, the moment tick and the words watch.
+NoticeCenter.install()
 
 app.run()

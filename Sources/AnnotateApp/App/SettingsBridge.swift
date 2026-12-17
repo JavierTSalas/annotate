@@ -30,7 +30,10 @@ extension AppModel {
         AppHooks.showOnboardingIfNeeded = { Onboarding.showIfNeeded() }
         AppHooks.openSessions = { SessionsWindow.show(root: $0) }
         // A recording that cannot start for a missing permission shows how to allow it.
-        session.onRecordingRefused = { _ in _ = PermissionCenter.shared.recordingWasRefused() }
+        session.onRecordingRefused = { _ in
+            CuePlayer.shared.play(.error)
+            _ = PermissionCenter.shared.recordingWasRefused()
+        }
         SessionsWindow.isBusy = { [weak self] in self.map { $0.controller.penOn || $0.session.isRecording } ?? false }
         let root = session.root
         Task { @MainActor in

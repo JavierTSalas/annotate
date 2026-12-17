@@ -233,6 +233,16 @@ a term from agent work, or a term the person accepts or types, is `active` at on
 - Sync done or failed (failure only by default). Meeting detected keeps its existing offer.
 - Settings > Notifications: a switch for each kind; all respect Focus. Permission is asked in onboarding
   with a preview of the real banner, never at a random moment. Never more than one banner per event.
+- As built (`Sources/AnnotateApp/Notices`): `NoticeCenter` posts the notices of `Notices` with
+  `UNUserNotificationCenter` (silent, `.active`, one category for each set of buttons), or shows them as a toast at the
+  top right of the window when it is in front (`NoticeToasts`, same words and buttons). The "Recording" banner leaves
+  Notification Center after 3 s, so that it is not in the video for long. "Saved" comes only for a session with a
+  recording. A new kind, `new_words` ("New words · Rummage, kubectl"), is for words that an agent or the CLI adds outside
+  a transcript: `DictionaryWatch` stats `dictionary.json` every 4 s and announces once the file is still; a word that
+  "Transcript ready" counted is not announced again. The settings keys `notify_*` and `sound_*` give `NoticeSettings`
+  (`AnnotateSettings.notices`), so the CLI and the page change the same values. In a test, a hand pass
+  (`ANNOTATE_SILENT`, synthetic capture, a test settings file or sessions folder) or a bare program, no banner is posted
+  and macOS is not asked. The page is Settings > Sounds & banners; the onboarding step is "Know when it records".
 
 ## 5. Audio cues
 
@@ -256,6 +266,12 @@ Short, quiet, musical, made for this product; no stock chimes, no speech, no syn
   the tap stops. A test asserts that order.
 - Settings > Sounds: on/off, volume (default 50 % of system), a Preview button for each cue.
   Do not play cues during automated tests or the hand pass; the person previews them in Settings.
+- As built (`Sources/AnnotateApp/Cues/CuePlayer.swift`): one `AVAudioPlayer` for each cue, from `CueSynth.wav` in memory,
+  start and stop loaded at launch. `playStart()` returns when the cue is over plus 60 ms for the speakers
+  (`CueTiming.waitBeforeCaptureMs`), and `SessionHost` starts the capture after it; `playStop()` runs after the capture
+  stopped. `NoticeAppTests.testACueIsNeverInTheRecording` asserts that order. The player is silent under XCTest, with
+  `ANNOTATE_SILENT=1`, with synthetic capture, and with a test settings file or sessions folder: it writes down the cue
+  and keeps its timing. A refused Record plays the error cue; the moment tick plays only with `sound_on_moment`.
 
 ## 6. Smart search on, and its onboarding
 
