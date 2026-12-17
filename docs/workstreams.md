@@ -6,16 +6,19 @@ Read the design doc and this file before you write code.
 
 ## Rules for every workstream
 
-1. **Base branch.** The base is `claude/project-thread-6q9s1f` until `master` exists. Branch from the base. Open a pull request into it. Push often. Keep pull requests small.
-2. **Stay in your directories.** Edit shared files (`Package.swift`, `Sources/annotate/main.swift`, `README.md`, `Sources/AnnotateCore`) as little as possible. A change to AnnotateCore must be additive and must have tests.
-3. **Do not re-implement the rules.** Expiry, moment grouping, undo, UTC names and the session folder are in AnnotateCore. If a rule is wrong, change AnnotateCore and its tests.
-4. **Spikes first.** Each workstream starts with its spikes. Write the result in `docs/spikes/<number>-<name>.md`: question, method, result, decision. If a spike fails, stop and report two options and a recommendation.
-5. **Every function has a CLI command and a test.** `swift test` must pass on Linux (AnnotateCore) and on macOS (all targets).
-6. **A real Mac.** Hosted CI cannot grant Screen Recording or Microphone permission. Put the capture hardware behind a protocol and test with a synthetic source in CI. For steps that need a real Mac, ask the person for a remote session in `/Users/jsalas/Projects`.
-7. **Target.** macOS 26 or later. Swift 6 language mode. No warnings.
-8. **Licenses.** MIT, Apache 2.0 and BSD are acceptable. No GPL and no AGPL. List each dependency in `docs/third-party.md`.
-9. **One clock.** Use `MonotonicClock.nowMs()` for every timestamp. Convert to UTC only through the `ClockAnchor` of the session.
-10. **Budget.** Every interaction completes in less than 300 ms. The targets are in the design doc, section "Performance budget".
+Annotate is a macOS app. Windows is out of scope.
+
+1. **Base branch.** The base is `claude/project-thread-6q9s1f` until `master` exists. Branch from the base. Open a pull request into it. Push often. Keep pull requests small: several small ones merge faster than one large one.
+2. **Merging.** The person approved this rule: the foundation thread merges a pull request when it is marked ready for review, CI passes and it has no conflict. It uses a merge commit, not a squash, so your branch stays valid. A sweep runs about every 10 minutes. For a faster merge, send a message to the foundation thread. A draft is not merged. After a merge, merge the base into your branch before you continue.
+3. **Stay in your directories.** Edit shared files (`Package.swift`, `Sources/annotate/main.swift`, `README.md`, `Sources/AnnotateCore`) as little as possible. A change to AnnotateCore must be additive and must have tests.
+4. **Do not re-implement the rules.** Expiry, moment grouping, undo, UTC names and the session folder are in AnnotateCore. If a rule is wrong, change AnnotateCore and its tests.
+5. **Spikes first.** Each workstream starts with its spikes. Write the result in `docs/spikes/<number>-<name>.md`: question, method, result, decision. If a spike fails, stop and report two options and a recommendation.
+6. **Every function has a CLI command and a test.** `swift test` must pass on Linux (AnnotateCore) and on macOS (all targets).
+7. **A real Mac.** Hosted CI cannot grant Screen Recording or Microphone permission. Put the capture hardware behind a protocol and test with a synthetic source in CI. For steps that need a real Mac, ask the person for a remote session in `/Users/jsalas/Projects`.
+8. **Target.** macOS 26 or later. Swift 6 language mode. No warnings.
+9. **Licenses.** MIT, Apache 2.0 and BSD are acceptable. No GPL and no AGPL. List each dependency in `docs/third-party.md`.
+10. **One clock.** Use `MonotonicClock.nowMs()` for every timestamp. Convert to UTC only through the `ClockAnchor` of the session.
+11. **Budget.** Every interaction completes in less than 300 ms. The targets are in the design doc, section "Performance budget".
 
 ## Seams
 
@@ -173,7 +176,7 @@ Core rules, session format, CLI root, CI. Merges the workstreams. Later: wiring 
 
 ## I. Docs and README
 
-**Owns:** `README.md`, `docs/guide/`, `docs/cli.md`, `docs/privacy.md`, `docs/agents.md` (shared with K).
+**Owns:** `README.md`, `docs/guide/`, `docs/cli.md`, `docs/privacy.md`, `docs/agents.md` (shared with J).
 
 **Scope:**
 
@@ -187,21 +190,7 @@ Core rules, session format, CLI root, CI. Merges the workstreams. Later: wiring 
 
 **Done when:** a new user can install, record a session and find a moment with only the README and the guide.
 
-## J. Windows plan
-
-**Owns:** `docs/windows.md`, `.github/workflows/windows.yml`.
-
-**Scope:**
-
-- Prove that AnnotateCore and the session commands of the CLI build and pass tests on Windows. Add a Windows CI job in its own workflow file.
-- Write the port plan: overlay window, pen input, global hotkey with hold, screen capture (Windows.Graphics.Capture), system audio (WASAPI loopback), encoder (Media Foundation), transcript (Whisper), Drive, packaging.
-- For each part: the Windows API, the open-source options with licenses, the risk, and an effort estimate.
-- Compare two shells: Swift with WinRT bindings, and C# with WinUI 3 that reads the same session format. Give a recommendation.
-- No Windows app code in this workstream.
-
-**Done when:** the Windows CI job is green and `docs/windows.md` gives a plan that a new thread can execute.
-
-## K. Agent tools
+## J. Agent tools
 
 **Owns:** `Sources/AnnotateCore/Agent/`, `Sources/annotate/AgentCommands.swift`, `docs/agents.md`.
 

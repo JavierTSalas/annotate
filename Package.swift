@@ -2,7 +2,7 @@
 import PackageDescription
 
 // AnnotateCore and the session commands of the CLI are portable: they build
-// on macOS, Linux and Windows. The capture, speech, Drive and app targets
+// on macOS and Linux. The capture, speech, Drive and app targets
 // need Apple frameworks, so they exist only when the host is macOS.
 
 var cliDependencies: [Target.Dependency] = [
