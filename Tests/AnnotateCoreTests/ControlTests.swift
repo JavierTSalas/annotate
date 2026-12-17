@@ -36,6 +36,8 @@ final class ControlTests: XCTestCase {
     func testExcludedWindowsAreBarAndWheel() {
         let w = ControlStatus.Windows(overlays: [10, 11], bar: 12, wheel: 13)
         XCTAssertEqual(w.excludedFromCapture, [12, 13])
+        let withCoach = ControlStatus.Windows(overlays: [10], bar: 12, wheel: 13, coach: 14)
+        XCTAssertEqual(withCoach.excludedFromCapture, [12, 13, 14])
     }
 
     func testSocketPathOverride() {

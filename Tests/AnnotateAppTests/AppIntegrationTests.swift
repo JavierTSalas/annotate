@@ -52,7 +52,7 @@ final class AppIntegrationTests: XCTestCase {
         let s = m.status()
         XCTAssertFalse(s.displays.isEmpty)
         XCTAssertEqual(s.windows.overlays.count, s.displays.count)
-        XCTAssertEqual(s.windows.excludedFromCapture.count, 2)
+        XCTAssertEqual(s.windows.excludedFromCapture.count, 3)
         XCTAssertFalse(s.windows.excludedFromCapture.contains { s.windows.overlays.contains($0) })
     }
 

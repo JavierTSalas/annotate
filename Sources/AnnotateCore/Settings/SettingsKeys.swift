@@ -16,6 +16,8 @@ extension AnnotateSettings {
         case framesPerSecond = "frames_per_second"
         case sessionsRoot = "sessions_root"
         case syncMode = "sync_mode"
+        case meetingRecording = "meeting_recording"
+        case meetingCalendarLookup = "meeting_calendar_lookup"
         case transcriptLocale = "transcript_locale"
         case transcribeAfterRecording = "transcribe_after_recording"
         case onboardingCompleted = "onboarding_completed"
@@ -37,6 +39,8 @@ extension AnnotateSettings {
             case .framesPerSecond: return "Video frame rate: 15, 24, 30 or 60."
             case .sessionsRoot: return "Sessions folder. 'default' means ~/Movies/Annotate."
             case .syncMode: return "off, google_sign_in or drive_folder."
+            case .meetingRecording: return "When a call starts: off, offer or auto."
+            case .meetingCalendarLookup: return "Read the calendar for the meeting title and invitees: true or false."
             case .transcriptLocale: return "Transcript language, for example en-US. 'system' means the system language."
             case .transcribeAfterRecording: return "Transcribe when a recording stops: true or false."
             case .onboardingCompleted: return "false shows onboarding at the next start."
@@ -71,6 +75,8 @@ extension AnnotateSettings {
         case .framesPerSecond: return String(framesPerSecond)
         case .sessionsRoot: return sessionsRoot ?? "default"
         case .syncMode: return syncMode.rawValue
+        case .meetingRecording: return meetingRecording.rawValue
+        case .meetingCalendarLookup: return String(meetingCalendarLookup)
         case .transcriptLocale: return transcriptLocale ?? "system"
         case .transcribeAfterRecording: return String(transcribeAfterRecording)
         case .onboardingCompleted: return String(onboardingCompleted)
@@ -129,6 +135,10 @@ extension AnnotateSettings {
                 throw fail("use one of \(SyncMode.allCases.map(\.rawValue).joined(separator: ", "))")
             }
             syncMode = mode
+        case .meetingRecording:
+            guard let p = MeetingRecordingPolicy(rawValue: raw.lowercased()) else { throw fail("use off, offer or auto") }
+            meetingRecording = p
+        case .meetingCalendarLookup: meetingCalendarLookup = try bool()
         case .transcriptLocale:
             if raw.isEmpty || raw.lowercased() == "system" { transcriptLocale = nil; break }
             guard Self.isLocaleIdentifier(raw) else { throw fail("use a language tag such as en-US, or 'system'") }
