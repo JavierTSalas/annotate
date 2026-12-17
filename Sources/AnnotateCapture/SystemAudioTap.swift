@@ -153,3 +153,57 @@ final class SystemAudioTap: @unchecked Sendable {
         return uid.takeRetainedValue() as String
     }
 }
+
+/// A live level of all system audio but Annotate's own, for onboarding and
+/// settings. `start` triggers the System Audio Recording prompt the first
+/// time. A level above zero is the proof of access: without the permission
+/// macOS gives the tap exact zeros, with no error.
+public final class SystemAudioMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tap: SystemAudioTap?
+    private var lastReport: UInt64 = 0
+    private var peak: Float = 0
+
+    public init() {}
+
+    /// Starts a global tap. `onLevel` gets the peak (0...1) of the last
+    /// interval about 20 times a second, on a private queue.
+    public func start(onLevel: @escaping @Sendable (Float) -> Void) throws {
+        stop()
+        let newTap = SystemAudioTap()
+        try newTap.start { [weak self] sample in
+            guard let self else { return }
+            let level = Self.peak(of: sample)
+            let now = DispatchTime.now().uptimeNanoseconds
+            let report: Float? = self.lock.withLock {
+                self.peak = max(self.peak, level)
+                guard now - self.lastReport >= 50_000_000 else { return nil }
+                self.lastReport = now
+                defer { self.peak = 0 }
+                return self.peak
+            }
+            if let report { onLevel(min(1, report)) }
+        }
+        lock.withLock { tap = newTap }
+    }
+
+    /// Stops the tap. Safe to call twice.
+    public func stop() {
+        let old = lock.withLock { () -> SystemAudioTap? in
+            defer { tap = nil }
+            return tap
+        }
+        old?.stop()
+    }
+
+    deinit { stop() }
+
+    static func peak(of sample: CMSampleBuffer) -> Float {
+        guard let pcm = try? AudioBuffers.pcmBuffer(from: sample), let data = pcm.floatChannelData else { return 0 }
+        var peak: Float = 0
+        for c in 0..<Int(pcm.format.channelCount) {
+            for i in 0..<Int(pcm.frameLength) { peak = max(peak, abs(data[c][i])) }
+        }
+        return peak
+    }
+}
