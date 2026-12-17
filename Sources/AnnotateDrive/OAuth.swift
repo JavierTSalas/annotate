@@ -32,7 +32,15 @@ public struct OAuthTokens: Codable, Equatable, Sendable {
     }
 
     /// True when the person allowed Annotate to read shared sessions.
-    public var canReadShared: Bool { scope?.contains(GoogleOAuth.readScope) ?? false }
+    public var canReadShared: Bool { grants(GoogleOAuth.readScope) }
+
+    /// True when the person allowed Annotate to read calendar events (Meet participant names).
+    public var canReadCalendar: Bool { grants(GoogleOAuth.calendarScope) }
+
+    /// True when the granted scopes include `scope`.
+    public func grants(_ scope: String) -> Bool {
+        (self.scope ?? "").split(separator: " ").contains { $0 == scope }
+    }
 
     /// True when the token expires within `marginMs`.
     public func isExpired(now: UTCStamp, marginMs: Int64 = 60_000) -> Bool {
@@ -78,6 +86,9 @@ public enum GoogleOAuth {
     /// The person who records signs in with `scope` only (incremental
     /// authorization), so they never grant read access to their whole Drive.
     public static let requestedScopes = "\(scope) \(readScope)"
+    /// Read access to calendar events, to name Meet participants from the invite.
+    /// Google classes it as sensitive. Asked for only when that feature needs it.
+    public static let calendarScope = "https://www.googleapis.com/auth/calendar.events.readonly"
     public static let authorizationEndpoint = URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!
     public static let tokenEndpoint = URL(string: "https://oauth2.googleapis.com/token")!
     public static let revokeEndpoint = URL(string: "https://oauth2.googleapis.com/revoke")!

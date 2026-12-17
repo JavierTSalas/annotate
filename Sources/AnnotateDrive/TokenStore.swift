@@ -36,6 +36,16 @@ public struct KeychainTokenStore: TokenStoring {
         return try AnnotateJSON.decoder().decode(OAuthTokens.self, from: data)
     }
 
+    /// A valid token whose grant includes `scope`. Throws an `.auth` error when
+    /// the person has not granted it yet: call `signIn(open:extraScopes:)` with it.
+    public func validAccessToken(requiring scope: String) async throws -> String {
+        guard let current = try tokens() else { throw DriveError.notSignedIn() }
+        if current.scope != nil, !current.grants(scope) {
+            throw DriveError(reason: "missing_scope", message: "Sign in again to allow \(scope)", kind: .auth)
+        }
+        return try await accessToken()
+    }
+
     public func save(_ tokens: OAuthTokens) throws {
         let data = try AnnotateJSON.encoder(pretty: false).encode(tokens)
         let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -149,7 +159,9 @@ public actor GoogleAuth {
     ///
     /// - Parameter open: opens the URL in the browser. The app and the CLI pass `NSWorkspace.open`.
     /// - Parameter includeRead: also ask for `drive.readonly`, to pull shared sessions.
-    public func signIn(open: @Sendable (URL) -> Void, includeRead: Bool = false,
+    /// - Parameter extraScopes: more scopes to ask for, such as `GoogleOAuth.calendarScope`.
+    ///   Earlier grants stay (include_granted_scopes).
+    public func signIn(open: @Sendable (URL) -> Void, includeRead: Bool = false, extraScopes: [String] = [],
                        timeoutSeconds: Double = 300) async throws -> OAuthTokens {
         guard let client else {
             throw DriveError(message: "No Google client id. Run: annotate sync config --client-id ID --client-secret SECRET",
@@ -160,7 +172,8 @@ public actor GoogleAuth {
         let pkce = PKCE.random()
         let state = PKCE.random().verifier
         open(GoogleOAuth.authorizationURL(client: client, redirectURI: receiver.redirectURI, pkce: pkce, state: state,
-                                          scopes: includeRead ? GoogleOAuth.requestedScopes : GoogleOAuth.scope))
+                                          scopes: ([includeRead ? GoogleOAuth.requestedScopes : GoogleOAuth.scope]
+                                                   + extraScopes).joined(separator: " ")))
         let query = try await receiver.waitForRedirect(timeoutSeconds: timeoutSeconds)
         if let error = query["error"] {
             throw DriveError(reason: error, message: "Google did not grant access", kind: .auth)

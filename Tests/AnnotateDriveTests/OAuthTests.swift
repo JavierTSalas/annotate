@@ -246,6 +246,32 @@ final class GoogleAuthTests: XCTestCase {
         XCTAssertEqual(hosts, ["www.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com"])
     }
 
+    func testValidAccessTokenRequiresTheScope() async throws {
+        let later = Fixture.t0.advanced(byMilliseconds: 3_600_000)
+        let (auth, _) = try makeAuth(OAuthTokens(accessToken: "a1", refreshToken: "r", expiresAt: later,
+                                             scope: GoogleOAuth.scope))
+        do {
+            _ = try await auth.validAccessToken(requiring: GoogleOAuth.calendarScope)
+            XCTFail("expected an error")
+        } catch let error as DriveError {
+            XCTAssertEqual(error.kind, .auth)
+            XCTAssertEqual(error.reason, "missing_scope")
+        }
+        try await auth.save(OAuthTokens(accessToken: "a2", refreshToken: "r", expiresAt: later,
+                                        scope: "\(GoogleOAuth.scope) \(GoogleOAuth.calendarScope)"))
+        let token = try await auth.validAccessToken(requiring: GoogleOAuth.calendarScope)
+        XCTAssertEqual(token, "a2")
+    }
+
+    func testScopeFlags() {
+        let t = OAuthTokens(accessToken: "a", refreshToken: nil, expiresAt: Fixture.t0,
+                            scope: "\(GoogleOAuth.scope) \(GoogleOAuth.calendarScope)")
+        XCTAssertTrue(t.canReadCalendar)
+        XCTAssertFalse(t.canReadShared)
+        XCTAssertTrue(t.grants(GoogleOAuth.scope))
+        XCTAssertFalse(OAuthTokens(accessToken: "a", refreshToken: nil, expiresAt: Fixture.t0).canReadCalendar)
+    }
+
     func testNotSignedInIsAnAuthError() async throws {
         let (auth, _) = try makeAuth(nil)
         let signedIn = await auth.isSignedIn
