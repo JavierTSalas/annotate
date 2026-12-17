@@ -28,19 +28,22 @@ targets += [
     // On-device transcription of the audio tracks.
     .target(name: "AnnotateSpeech", dependencies: ["AnnotateCore"]),
     .testTarget(name: "AnnotateSpeechTests", dependencies: ["AnnotateSpeech", "AnnotateCore"]),
+    // Meeting detection: window titles and microphone use. Rules are in AnnotateCore.
+    .target(name: "AnnotateMeetings", dependencies: ["AnnotateCore"]),
+    .testTarget(name: "AnnotateMeetingsTests", dependencies: ["AnnotateMeetings"]),
     // Google sign-in, resumable upload, Drive-folder copy.
     .target(name: "AnnotateDrive", dependencies: ["AnnotateCore"]),
     .testTarget(name: "AnnotateDriveTests", dependencies: ["AnnotateDrive", "AnnotateCore"]),
     // The menu bar app: overlay, floating bar, wheel, onboarding.
     .executableTarget(
         name: "AnnotateApp",
-        dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
+        dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive", "AnnotateMeetings"]
     ),
     // Offscreen rendering, synthetic mouse, controller and bench tests of the app.
     .testTarget(name: "AnnotateAppTests", dependencies: ["AnnotateApp", "AnnotateCore"]),
 ]
 targets.append(.testTarget(name: "AnnotateOnboardingTests", dependencies: ["AnnotateApp", "AnnotateCore"]))
-cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
+cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive", "AnnotateMeetings"]
 products.append(.executable(name: "AnnotateApp", targets: ["AnnotateApp"]))
 #endif
 
