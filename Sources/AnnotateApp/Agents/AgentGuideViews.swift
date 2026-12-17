@@ -2,8 +2,9 @@ import AnnotateCore
 import SwiftUI
 
 /// The guide card on the demo review: four steps with progress dots, in the onboarding style.
-/// It stands in a column beside the stage, so it covers neither the title nor the drawing,
-/// and the Work tab stays in view while the checks light up.
+/// It has a place of its own in the layout (at the top of the side panel, beside it in a narrow
+/// window, or beside the stage with no panel), so it covers neither the title nor the drawing,
+/// the stage keeps its width, and the Work tab stays in view while the checks light up.
 /// The words, the buttons and the state of each step come from `AgentGuide`.
 struct AgentGuideCard: View {
     let state: SessionsState

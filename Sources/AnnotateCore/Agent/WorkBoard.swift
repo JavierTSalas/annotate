@@ -64,12 +64,26 @@ public enum WorkBoard {
         // The person's own change is no agent at work.
         let name = writer?.client ?? lastBy
         if name == me { return nil }
+        // A pass ends with its summary: once that is the last write, no agent is at work.
+        if passEnded(writer: writer, work: work) { return nil }
         if let writer, now.timeIntervalSince(writer.at.date) < freshSeconds { return AgentLiveLine.label(client: writer.client) }
         if fresh(folder.appendingPathComponent(".work.lock")) || fresh(WorkStore.url(folder)) {
             if lastBy == me { return nil }
             return AgentLiveLine.label(client: name)
         }
         return nil
+    }
+
+    /// The tool that ends a pass of an agent.
+    public static let endOfPass = "set_summary"
+
+    /// True when the last write of an agent was the summary. Without an activity record, true when
+    /// the summary is newer than every item and every log line of the file.
+    public static func passEnded(writer: AgentActivity.Entry?, work: SessionWork?) -> Bool {
+        if let writer { return writer.tool == endOfPass }
+        guard let work, let summary = work.summary, summary.by != me else { return false }
+        let last = (work.items.map(\.updatedAt) + work.log.map(\.at)).max()
+        return last.map { summary.updatedAt >= $0 } ?? true
     }
 
     /// "Claude Code finished: 4 items, 1 open question". For the notification when a pass sets the summary.
