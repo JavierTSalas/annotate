@@ -152,6 +152,10 @@ All values are TBD.
 | 11 | Drive preview, audio track | Which track plays. Track selector present or not. | Real Mac: pending | TBD |
 | 12 | Size per hour, 2560 x 1440 | Less than 3.5 GB | Real Mac: pending | TBD |
 | 13 | Dropped video frames in 1 hour | 0 or near 0 | Real Mac: pending | TBD |
+| 14 | `RemuxerTests` passes | Remuxed file has `moov` first and no `moof`. Same tracks and frame count. | CI: pending | TBD |
+| 15 | Safari, `file://` page, seek to 50% and 90% | Frame shows in less than 1 s | Real Mac: pending | TBD |
+| 16 | Chrome, `file://` page, seek to 50% and 90% | Frame shows in less than 1 s | Real Mac: pending | TBD |
+| 17 | Chrome, HEVC file | Plays with hardware decode. If not, record the error. | Real Mac: pending | TBD |
 
 ## Decision
 
@@ -169,3 +173,41 @@ If a check fails, use one of these fallbacks:
 **Recommendation:** If QuickTime or Drive fails on the fragmented file, use (a). It keeps the file name, the session format and kill recovery.
 
 If Drive plays only track 1, accept it. Track 1 is system audio, which holds the other people in the call. The microphone track is still in the file for the transcript and for desktop players.
+
+## Browser seek check
+
+### What the code does
+
+After a normal stop, the recorder rewrites the file. `Remuxer.optimizeForPlayback` in `Sources/AnnotateCapture/Remuxer.swift` does the rewrite.
+
+- It copies each sample to a regular MP4. It does not re-encode.
+- It puts the `moov` box (the sample index) before the `mdat` box (the media data).
+- It keeps the track order and the timing.
+- It writes a hidden temporary file in the same folder. Then it replaces the recording.
+- If the rewrite fails, the original file stays.
+
+A killed recording does not get the rewrite. It keeps the fragmented file.
+
+### Why
+
+A fragmented MP4 has no full sample index. The index is in many `moof` boxes across the file. A `<video>` element on a `file://` page must read the file to find a seek target. Seek is slow or fails. A regular MP4 with `moov` first gives the full index in the first bytes.
+
+`Remuxer.isFastStart` reads only the top-level box headers. It is true when `moov` comes before the first `mdat` and no `moof` box exists. `RemuxerTests` in `Tests/AnnotateCaptureTests/RemuxerTests.swift` checks this in CI.
+
+### Manual check on a real Mac
+
+1. Use the recording from B2. Put this HTML file in the same folder as the recording:
+
+   ```html
+   <!doctype html>
+   <video controls src="recording_....mp4" width="960"></video>
+   ```
+
+   Replace `recording_....mp4` with the file name.
+2. Open the HTML file in Safari with `file://`.
+3. Let the video load. Seek to 50%. Measure the time until the frame shows.
+4. Seek to 90%. Measure the time until the frame shows.
+5. Do steps 2 to 4 in Chrome.
+6. Record the times in rows 15 and 16 of the result table.
+
+Chrome decodes HEVC only with the hardware decoder of macOS. If Chrome does not play the HEVC file, record the error in row 17. Then record a file with `--codec h264` and do the check again.

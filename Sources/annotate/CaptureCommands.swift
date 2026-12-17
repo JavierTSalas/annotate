@@ -42,15 +42,20 @@ struct Capture: AsyncParsableCommand {
 
     struct Record: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Record a session: video, system audio (track 1) and microphone (track 2).",
+            abstract: "Record a session: video, then audio tracks mix (1), system (2), microphone (3), meeting app (4).",
             discussion: "Ctrl-C stops early and keeps the recording. Check the result with `annotate sessions verify`.")
 
         @Option(help: "Seconds to record.") var seconds: Double = 10
         @Option(help: "The folder to create the session in. Default: ~/Movies/Annotate") var out: String?
         @Option(help: "Session title.") var title: String?
         @OptionGroup var source: SourceOptions
-        @Flag(help: "Do not record system audio. Track 1 holds silence.") var noSystemAudio = false
-        @Flag(help: "Do not record the microphone. Track 2 holds silence.") var noMicrophone = false
+        @Flag(help: "Do not record system audio. Track 2 holds silence.") var noSystemAudio = false
+        @Flag(help: "Do not record the microphone. Track 3 holds silence.") var noMicrophone = false
+        @Flag(help: "Do not write track 4, the meeting app alone.") var noMeetingAudio = false
+        @Option(name: .customLong("meeting-app"),
+                help: "Bundle id prefix of a meeting app for track 4. Repeat for more. Default: browsers, Zoom, Teams.")
+        var meetingApp: [String] = []
+        @Flag(help: "Keep the fragmented file. Do not rewrite it for browser playback.") var noOptimize = false
         @Option(help: "Video codec: hevc or h264. Default: hevc, then h264.") var codec: String?
         @Option(help: "Seconds between fragments. A killed recording keeps all but the last fragment.")
         var fragmentSeconds: Double = 2
@@ -67,6 +72,9 @@ struct Capture: AsyncParsableCommand {
             var settings = RecordingSettings(user)
             if noSystemAudio { settings.systemAudio = false }
             if noMicrophone { settings.microphone = false }
+            if noMeetingAudio { settings.meetingAudio = false }
+            if !meetingApp.isEmpty { settings.meetingApps = meetingApp }
+            if noOptimize { settings.optimizeAfterStop = false }
             settings.fragmentIntervalSeconds = fragmentSeconds
             if let maxLongEdge { settings.maxLongEdge = maxLongEdge }
             if let codec {
@@ -86,6 +94,11 @@ struct Capture: AsyncParsableCommand {
             let t0 = MonotonicClock.nowMs()
             try await recorder.start()
             eprint("Recording \(box.store.folder.path) (first frame after \(MonotonicClock.nowMs() - t0) ms). Ctrl-C stops.")
+            if let screen = recorder.source as? ScreenCaptureSource, settings.meetingAudio {
+                let apps = screen.meetingAppsCaptured
+                eprint(apps.isEmpty ? "Meeting track: no meeting app is running. Track 4 holds silence."
+                                    : "Meeting track: \(apps.joined(separator: ", "))")
+            }
             await waitForStop(seconds: seconds)
 
             let result = try await recorder.stop()
@@ -183,7 +196,7 @@ extension Capture {
     struct ExtractAudio: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Copy audio tracks of a session's recordings to .m4a files, with no re-encode.",
-            discussion: "Track 1 is system audio (others). Track 2 is the microphone (me). Sample 0 is frame 0 of the video.")
+            discussion: "Track 1 is the mix. Track 2 is system audio (others). Track 3 is the microphone (me). Track 4, when present, is the meeting app (others). Sample 0 is frame 0 of the video.")
         @Argument(help: "The session folder.") var session: String
         @Option(help: "Only this audio track number.") var track: Int?
         @Option(help: "The folder for the files. Default: the session folder.") var out: String?

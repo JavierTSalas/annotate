@@ -103,21 +103,8 @@ final class AudioResampler {
 
     /// A silent buffer in the output format.
     func silence(frames: AVAudioFrameCount, at time: CMTime) throws -> CMSampleBuffer {
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: frames) else {
-            throw CaptureError.writer("cannot allocate an audio buffer")
-        }
-        buffer.frameLength = frames
-        if let channels = buffer.floatChannelData {
-            for c in 0..<Int(outputFormat.channelCount) {
-                channels[c].update(repeating: 0, count: Int(frames))
-            }
-        }
-        return try AudioBuffers.sampleBuffer(from: buffer, presentationTime: time)
+        try AudioBuffers.silence(format: outputFormat, frames: frames, at: time)
     }
-
-    func noteWritten(frames: Int) { report.frames += Int64(frames) }
-    func noteDropped() { report.dropped += 1 }
-    func noteSilenceFilled() { report.silenceFilled = true }
 
     private func reanchor() {
         converter?.reset()
@@ -147,6 +134,20 @@ private final class OneShotInput: @unchecked Sendable {
 
 /// Conversions between Core Media and AVFAudio buffers.
 public enum AudioBuffers {
+    /// A silent buffer of a float, non-interleaved format.
+    public static func silence(format: AVAudioFormat, frames: AVAudioFrameCount, at time: CMTime) throws -> CMSampleBuffer {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+            throw CaptureError.writer("cannot allocate an audio buffer")
+        }
+        buffer.frameLength = frames
+        if let channels = buffer.floatChannelData {
+            for c in 0..<Int(format.channelCount) {
+                channels[c].update(repeating: 0, count: Int(frames))
+            }
+        }
+        return try sampleBuffer(from: buffer, presentationTime: time)
+    }
+
     /// Copies the PCM samples of a sample buffer into an `AVAudioPCMBuffer`.
     public static func pcmBuffer(from sampleBuffer: CMSampleBuffer) throws -> AVAudioPCMBuffer? {
         guard let description = CMSampleBufferGetFormatDescription(sampleBuffer) else { return nil }

@@ -7,8 +7,8 @@ import Foundation
 /// A capture source that needs no screen and no permission.
 ///
 /// Video: a color that changes each second and a white bar that moves one
-/// step per frame. Audio: a 440 Hz tone as system audio and an 880 Hz tone
-/// as microphone. The audio rates differ from 48 kHz on purpose, to exercise
+/// step per frame. Audio: a 440 Hz tone as system audio, an 880 Hz tone as
+/// microphone and a 660 Hz tone as meeting app. The audio rates differ from 48 kHz on purpose, to exercise
 /// the resampler: 44.1 kHz stereo and 24 kHz mono (the AirPods rate).
 public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
     public struct Options: Sendable, Equatable {
@@ -61,11 +61,12 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
             var audio: [(MediaKind, Double, Int)] = []
             if settings.systemAudio { audio.append((.systemAudio, options.systemSampleRate, 2)) }
             if settings.microphone { audio.append((.microphone, options.microphoneSampleRate, 1)) }
+            if settings.meetingAudio { audio.append((.meetingAudio, 48_000, 2)) }
             for (kind, rate, channels) in audio {
                 audioClock[kind] = (now, 0)
                 let timer = DispatchSource.makeTimerSource(queue: queue)
                 timer.schedule(deadline: .now(), repeating: options.audioChunk, leeway: .milliseconds(2))
-                let frequency = kind == .microphone ? 880.0 : 440.0
+                let frequency = kind == .microphone ? 880.0 : kind == .meetingAudio ? 660.0 : 440.0
                 timer.setEventHandler { [weak self] in
                     self?.emitAudio(kind, rate: rate, channels: AVAudioChannelCount(channels), frequency: frequency)
                 }

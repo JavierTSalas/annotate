@@ -23,6 +23,8 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
     private let lock = NSLock()
     // Guarded by `lock`.
     private var stream: SCStream?
+    private var meetingStream: SCStream?
+    private var meetingApps: [String] = []
     private var handler: (@Sendable (SampleBox, MediaKind) -> Void)?
     private var filter: SCContentFilter?
     private var stopError: Error?
@@ -38,6 +40,9 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         self.microphoneDeviceID = microphoneDeviceID
     }
 
+    /// Bundle ids whose audio goes to the meeting track, after `start`.
+    public var meetingAppsCaptured: [String] { locked { meetingApps } }
+
     /// The error that stopped the stream, if the system stopped it.
     public var lastError: Error? { locked { stopError } }
 
@@ -52,7 +57,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
     public func start(settings: RecordingSettings,
                       handler: @escaping @Sendable (SampleBox, MediaKind) -> Void) async throws -> PixelSize {
         guard locked({ self.stream == nil }) else { throw CaptureError.alreadyRunning }
-        let filter = try await makeFilter()
+        let (filter, content, display) = try await makeFilter()
         let size = Self.pixelSize(of: filter, maxLongEdge: settings.maxLongEdge)
 
         var microphone = settings.microphone
@@ -93,22 +98,62 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
             }
             throw Self.mapPermission(error)
         }
+        if settings.meetingAudio {
+            await startMeetingStream(settings: settings, content: content, display: display)
+        }
         return size
     }
 
+    /// A second, audio-only stream that includes only the meeting apps. A
+    /// filter applies to video and audio together, so the main stream cannot
+    /// split them. A failure here leaves track 4 silent and the recording runs.
+    private func startMeetingStream(settings: RecordingSettings, content: SCShareableContent, display: SCDisplay) async {
+        let apps = content.applications.filter { app in
+            settings.meetingApps.contains { app.bundleIdentifier.hasPrefix($0) }
+        }
+        guard !apps.isEmpty else { return }
+        let config = SCStreamConfiguration()
+        config.width = 2
+        config.height = 2
+        config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+        config.queueDepth = 3
+        config.capturesAudio = true
+        config.excludesCurrentProcessAudio = true
+        config.sampleRate = Int(settings.audioSampleRate)
+        config.channelCount = 2
+        let meeting = SCStream(filter: SCContentFilter(display: display, including: apps, exceptingWindows: []),
+                               configuration: config, delegate: nil)
+        do {
+            try meeting.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+            try meeting.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
+            locked {
+                meetingStream = meeting
+                meetingApps = apps.map(\.bundleIdentifier).sorted()
+            }
+            try await meeting.startCapture()
+        } catch {
+            locked {
+                meetingStream = nil
+                meetingApps = []
+            }
+        }
+    }
+
     public func stop() async {
-        let stream = locked { () -> SCStream? in
-            let s = self.stream
+        let (stream, meeting) = locked { () -> (SCStream?, SCStream?) in
+            let s = (self.stream, self.meetingStream)
             self.stream = nil
+            self.meetingStream = nil
             self.handler = nil
             return s
         }
+        try? await meeting?.stopCapture()
         try? await stream?.stopCapture()
     }
 
     public func snapshot(maxLongEdge: Int) async throws -> CGImage {
         let filter: SCContentFilter
-        if let running = locked({ self.filter }) { filter = running } else { filter = try await makeFilter() }
+        if let running = locked({ self.filter }) { filter = running } else { filter = try await makeFilter().0 }
         let size = Self.pixelSize(of: filter, maxLongEdge: maxLongEdge)
         let config = SCStreamConfiguration()
         config.width = size.width
@@ -126,7 +171,13 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
 
     public func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
                        of type: SCStreamOutputType) {
-        guard CMSampleBufferIsValid(sampleBuffer), let handler = locked({ self.handler }) else { return }
+        guard CMSampleBufferIsValid(sampleBuffer) else { return }
+        let (handler, meeting) = locked { (self.handler, self.meetingStream) }
+        guard let handler else { return }
+        if let meeting, stream === meeting {
+            if type == .audio { handler(SampleBox(sampleBuffer), .meetingAudio) }
+            return
+        }
         switch type {
         case .screen:
             guard Self.isComplete(sampleBuffer) else { return }
@@ -142,6 +193,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
 
     public func stream(_ stream: SCStream, didStopWithError error: any Error) {
         locked {
+            guard stream === self.stream else { return }
             stopError = error
             self.stream = nil
             handler = nil
@@ -150,7 +202,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
 
     // MARK: Helpers
 
-    private func makeFilter() async throws -> SCContentFilter {
+    private func makeFilter() async throws -> (SCContentFilter, SCShareableContent, SCDisplay) {
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -162,7 +214,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
             throw CaptureError.noDisplay(displayID)
         }
         let excluded = content.windows.filter { excludedWindowIDs.contains($0.windowID) }
-        return SCContentFilter(display: display, excludingWindows: excluded)
+        return (SCContentFilter(display: display, excludingWindows: excluded), content, display)
     }
 
     static func pixelSize(of filter: SCContentFilter, maxLongEdge: Int) -> PixelSize {

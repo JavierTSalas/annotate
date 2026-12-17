@@ -12,6 +12,8 @@ public enum MediaKind: String, Sendable, CaseIterable {
     case video
     case systemAudio = "system_audio"
     case microphone
+    /// Audio of the meeting app alone.
+    case meetingAudio = "meeting_audio"
 }
 
 /// Carries a sample buffer across a queue hop.
@@ -49,27 +51,58 @@ public struct RecordingSettings: Sendable, Equatable {
     /// A killed recording plays up to the last fragment. Smaller is safer and
     /// costs a few bytes per fragment.
     public var fragmentIntervalSeconds: Double = 2
-    /// Record system audio on track 1.
+    /// Record system audio (track 2, and in the mix on track 1).
     public var systemAudio: Bool = true
-    /// Record the microphone on track 2.
+    /// Record the microphone (track 3, and in the mix on track 1).
     public var microphone: Bool = true
+    /// Record the meeting app alone on track 4.
+    public var meetingAudio: Bool = true
+    /// Bundle id prefixes of meeting apps. Helper processes match too,
+    /// for example `com.google.Chrome.helper`.
+    public var meetingApps: [String] = RecordingSettings.defaultMeetingApps
+
+    /// Browsers and meeting apps. Google Meet runs in a browser or as a
+    /// Chrome web app (`com.google.Chrome.app.*`).
+    public static let defaultMeetingApps = [
+        "com.google.Chrome", "com.apple.Safari", "com.apple.WebKit", "company.thebrowser.Browser",
+        "com.microsoft.edgemac", "org.mozilla.firefox", "com.brave.Browser",
+        "us.zoom.xos", "com.microsoft.teams2", "com.microsoft.teams",
+    ]
 
     public init() {}
 
     /// The recording part of the user settings.
     public init(_ settings: AnnotateSettings) {
+        self.init()
         framesPerSecond = max(1, settings.framesPerSecond)
         maxLongEdge = max(320, settings.maxLongEdgePx)
         systemAudio = settings.recordSystemAudio
         microphone = settings.recordMicrophone
     }
 
-    /// The audio tracks that `session.json` lists for these settings.
-    /// Both tracks are always in the file; a disabled source writes silence,
-    /// so track numbers never move.
+    /// Rewrite the file after stop with its index first, so a browser
+    /// `<video>` element seeks well. The fragmented file is kept only while
+    /// recording.
+    public var optimizeAfterStop: Bool = true
+
+    /// The audio tracks that `session.json` lists for these settings:
+    /// `AudioTrack.standard` (mix, system, microphone), then the meeting app
+    /// when `meetingAudio` is on. Every listed track is in the file. A source
+    /// that delivers nothing writes silence, so track numbers never move.
     public var audioTracks: [AudioTrack] {
-        [AudioTrack(index: 1, source: .system, speaker: .others),
-         AudioTrack(index: 2, source: .microphone, speaker: .me)]
+        var tracks = AudioTrack.standard
+        if meetingAudio { tracks.append(AudioTrack(index: tracks.count + 1, source: .meeting)) }
+        return tracks
+    }
+
+    /// The capture source that feeds a track. Nil for the mix.
+    public static func kind(for source: AudioTrack.Source) -> MediaKind? {
+        switch source {
+        case .mix: return nil
+        case .system: return .systemAudio
+        case .microphone: return .microphone
+        case .meeting: return .meetingAudio
+        }
     }
 
     /// Video bit rate for a frame size: about 0.07 bits per pixel per frame.

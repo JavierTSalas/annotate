@@ -120,6 +120,58 @@ final class ResamplerTests: XCTestCase {
     }
 }
 
+final class MixerTests: XCTestCase {
+    private func constant(_ value: Float, channels: AVAudioChannelCount, frames: Int, atSample: Int64) throws -> CMSampleBuffer {
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: channels, interleaved: false)!
+        let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+        pcm.frameLength = AVAudioFrameCount(frames)
+        for c in 0..<Int(channels) { pcm.floatChannelData![c].update(repeating: value, count: frames) }
+        return try AudioBuffers.sampleBuffer(from: pcm, presentationTime: CMTime(value: 48_000 * 100 + atSample, timescale: 48_000))
+    }
+
+    private let origin = CMTime(value: 100, timescale: 1)
+
+    func testMixWaitsForBothSidesThenSums() throws {
+        let mixer = AudioMixer(origin: origin, sources: [.systemAudio, .microphone])
+        try mixer.add(constant(0.25, channels: 2, frames: 960, atSample: 0), from: .systemAudio)
+        XCTAssertNil(try mixer.drain(), "the microphone has not reached sample 0 yet, and the lag is under 300 ms")
+        try mixer.add(constant(0.5, channels: 1, frames: 480, atSample: 0), from: .microphone)
+        let out = try XCTUnwrap(mixer.drain())
+        XCTAssertEqual(CMSampleBufferGetNumSamples(out), 480)
+        XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(out), origin)
+        let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: out))
+        XCTAssertEqual(pcm.floatChannelData![0][0], 0.75, accuracy: 1e-6)
+        XCTAssertEqual(pcm.floatChannelData![1][479], 0.75, accuracy: 1e-6)
+        let rest = try XCTUnwrap(mixer.drain(final: true))
+        XCTAssertEqual(CMSampleBufferGetNumSamples(rest), 480)
+        XCTAssertEqual(try XCTUnwrap(AudioBuffers.pcmBuffer(from: rest)).floatChannelData![0][0], 0.25, accuracy: 1e-6)
+    }
+
+    func testASilentMicrophoneDoesNotHoldTheMixBack() throws {
+        let mixer = AudioMixer(origin: origin, sources: [.systemAudio, .microphone])
+        // One second of system audio, no microphone at all.
+        try mixer.add(constant(0.1, channels: 2, frames: 48_000, atSample: 0), from: .systemAudio)
+        let out = try XCTUnwrap(mixer.drain())
+        XCTAssertEqual(CMSampleBufferGetNumSamples(out), 48_000 - 14_400, "emits all but the 300 ms lag window")
+    }
+
+    func testLateSamplesAreDroppedFromTheMix() throws {
+        let mixer = AudioMixer(origin: origin, sources: [.systemAudio, .microphone])
+        try mixer.add(constant(0.1, channels: 2, frames: 48_000, atSample: 0), from: .systemAudio)
+        _ = try mixer.drain()
+        try mixer.add(constant(0.1, channels: 1, frames: 960, atSample: 0), from: .microphone)
+        XCTAssertEqual(mixer.lateFrames, 960)
+    }
+
+    func testClipsToUnitRange() throws {
+        let mixer = AudioMixer(origin: origin, sources: [.systemAudio, .microphone])
+        try mixer.add(constant(0.9, channels: 2, frames: 100, atSample: 0), from: .systemAudio)
+        try mixer.add(constant(0.9, channels: 1, frames: 100, atSample: 0), from: .microphone)
+        let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: XCTUnwrap(mixer.drain())))
+        XCTAssertEqual(pcm.floatChannelData![0][50], 1)
+    }
+}
+
 final class RecorderTests: XCTestCase {
     private var root: URL!
 
@@ -165,15 +217,17 @@ final class RecorderTests: XCTestCase {
         XCTAssertEqual(recording.startedAt, box.store.anchor.utc(atMonotonicMs: result.startedHostMs))
         XCTAssertEqual(recording.file, result.file.lastPathComponent)
         XCTAssertEqual(recording.widthPx, 1920)
-        XCTAssertEqual(recording.audioTracks.map(\.source), [.system, .microphone])
+        XCTAssertEqual(recording.audioTracks.map(\.source), [.mix, .system, .microphone, .meeting])
 
         let media = try await MediaInspector.inspect(result.file)
         XCTAssertTrue(media.playable)
         XCTAssertEqual(media.videoTracks.count, 1)
-        XCTAssertEqual(media.audioTracks.count, 2)
-        XCTAssertEqual(media.audioTracks.map(\.sampleRate), [48_000, 48_000])
-        XCTAssertEqual(media.audioTracks.map(\.channels), [2, 1])
-        XCTAssertEqual(media.audioTracks.map(\.codec), ["aac", "aac"])
+        XCTAssertEqual(media.audioTracks.count, 4)
+        XCTAssertEqual(media.audioTracks.map(\.sampleRate), [48_000, 48_000, 48_000, 48_000])
+        XCTAssertEqual(media.audioTracks.map(\.channels), [2, 2, 1, 2])
+        XCTAssertEqual(media.audioTracks.map(\.codec), ["aac", "aac", "aac", "aac"])
+        XCTAssertTrue(result.optimized)
+        XCTAssertTrue(try Remuxer.isFastStart(result.file))
         XCTAssertEqual(try XCTUnwrap(media.videoTracks.first?.durationSeconds), 2, accuracy: 0.4)
         XCTAssertTrue(["hvc1", "hev1", "avc1"].contains(media.videoTracks.first?.codec ?? ""), "\(media.tracks)")
         XCTAssertGreaterThan(result.videoFrames, 40)
@@ -191,9 +245,9 @@ final class RecorderTests: XCTestCase {
         try await recorder.start()
         try await Task.sleep(for: .seconds(1))
         let result = try await recorder.stop()
-        XCTAssertEqual(result.audio.map(\.silenceFilled), [false, true])
+        XCTAssertEqual(result.audio.map(\.silenceFilled), [false, false, true, false])
         let media = try await MediaInspector.inspect(result.file)
-        XCTAssertEqual(media.audioTracks.count, 2)
+        XCTAssertEqual(media.audioTracks.count, 4)
     }
 
     func testRetinaDisplayIsCappedTo2560() async throws {
@@ -226,7 +280,7 @@ final class RecorderTests: XCTestCase {
         let media = try await MediaInspector.inspect(snapshot)
         print("killed copy: \(media)")
         XCTAssertTrue(media.playable)
-        XCTAssertEqual(media.audioTracks.count, 2)
+        XCTAssertEqual(media.audioTracks.count, 4)
         XCTAssertGreaterThan(try XCTUnwrap(media.videoTracks.first?.durationSeconds), 1.5)
         let frames = try await MediaInspector.decodeVideo(snapshot)
         XCTAssertGreaterThan(frames, 30)
@@ -241,14 +295,15 @@ final class RecorderTests: XCTestCase {
         let recording = try XCTUnwrap(manifest.recordings.first)
         let files = try await AudioTrackExtractor.extractAll(recording: recording, sessionFolder: box.store.folder,
                                                              to: root)
-        XCTAssertEqual(files.map(\.track.source), [.system, .microphone])
+        XCTAssertEqual(files.map(\.track.source), [.mix, .system, .microphone, .meeting])
+        let suffixes = [".track1-mix.m4a", ".track2-system.m4a", ".track3-microphone.m4a", ".track4-meeting.m4a"]
         for (i, file) in files.enumerated() {
-            XCTAssertTrue(file.file.lastPathComponent.hasSuffix(i == 0 ? ".track1-system.m4a" : ".track2-microphone.m4a"))
+            XCTAssertTrue(file.file.lastPathComponent.hasSuffix(suffixes[i]))
             let media = try await MediaInspector.inspect(file.file)
             XCTAssertEqual(media.audioTracks.count, 1)
             XCTAssertEqual(media.videoTracks.count, 0)
             XCTAssertEqual(media.audioTracks.first?.sampleRate, 48_000)
-            XCTAssertEqual(media.audioTracks.first?.channels, i == 0 ? 2 : 1)
+            XCTAssertEqual(media.audioTracks.first?.channels, i == 2 ? 1 : 2)
             XCTAssertEqual(media.durationSeconds, Double(result.durationMs) / 1000, accuracy: 0.3)
         }
     }

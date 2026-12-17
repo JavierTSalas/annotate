@@ -6,9 +6,12 @@ import Foundation
 
 /// Records one capture source to a fragmented MP4.
 ///
-/// - Track 1 (video): HEVC, or H.264 when no HEVC encoder exists.
-/// - Audio track 1: system audio, AAC 48 kHz stereo. Speaker `others`.
-/// - Audio track 2: microphone, AAC 48 kHz mono. Speaker `me`.
+/// - Video: HEVC, or H.264 when no HEVC encoder exists.
+/// - Audio track 1: mix of system audio and microphone, AAC 48 kHz stereo,
+///   for players that play only the first track.
+/// - Audio track 2: system audio, stereo. Speaker `others`.
+/// - Audio track 3: microphone, mono. Speaker `me`.
+/// - Audio track 4 (optional): the meeting app alone, stereo. Speaker `others`.
 ///
 /// The file is fragmented: a killed process leaves a file that plays up to
 /// the last fragment. The writer opens on the first video frame, and the
@@ -35,6 +38,8 @@ public final class ScreenRecorder: @unchecked Sendable {
         public var droppedVideoFrames: Int
         public var audio: [AudioTrackReport]
         public var bytes: Int64
+        /// True when the file was rewritten with its index first after stop.
+        public var optimized: Bool
         public var durationMs: Int64 { endedHostMs - startedHostMs }
     }
 
@@ -54,8 +59,8 @@ public final class ScreenRecorder: @unchecked Sendable {
     private var codec = VideoCodec.hevc
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
-    private var audioInputs: [MediaKind: AVAssetWriterInput] = [:]
-    private var resamplers: [MediaKind: AudioResampler] = [:]
+    private var audioTracks: [AudioWriterTrack] = []
+    private var mixer: AudioMixer?
     private var size = PixelSize(width: 0, height: 0)
     private var startPts = CMTime.invalid
     private var lastVideoPts = CMTime.invalid
@@ -75,9 +80,6 @@ public final class ScreenRecorder: @unchecked Sendable {
         self.settings = settings
         self.fileProvider = fileProvider
     }
-
-    /// The order of audio tracks in the file.
-    public static let audioKinds: [MediaKind] = [.systemAudio, .microphone]
 
     // MARK: Start
 
@@ -127,7 +129,7 @@ public final class ScreenRecorder: @unchecked Sendable {
         guard state == .starting || state == .recording, failure == nil else { return }
         switch kind {
         case .video: handleVideo(sample)
-        case .systemAudio, .microphone: handleAudio(sample, kind)
+        case .systemAudio, .microphone, .meetingAudio: handleAudio(sample, kind)
         }
     }
 
@@ -155,17 +157,36 @@ public final class ScreenRecorder: @unchecked Sendable {
     }
 
     private func handleAudio(_ sample: CMSampleBuffer, _ kind: MediaKind) {
-        guard state == .recording, let input = audioInputs[kind], let resampler = resamplers[kind] else { return }
+        guard state == .recording, let track = audioTracks.first(where: { $0.kind == kind }),
+              let resampler = track.resampler else { return }
         guard CMSampleBufferGetPresentationTimeStamp(sample) >= startPts else { return }
         do {
             guard let converted = try resampler.process(sample),
                   CMSampleBufferGetPresentationTimeStamp(converted) >= startPts else { return }
-            guard input.isReadyForMoreMediaData else { return resampler.noteDropped() }
-            guard input.append(converted) else { return fail(writerError("audio append")) }
-            resampler.noteWritten(frames: CMSampleBufferGetNumSamples(converted))
+            guard append(converted, to: track) else { return }
+            if let mixer, mixer.sources.contains(kind) {
+                try mixer.add(converted, from: kind)
+                if let mixed = try mixer.drain(), let mixTrack = audioTracks.first(where: { $0.kind == nil }) {
+                    _ = append(mixed, to: mixTrack)
+                }
+            }
         } catch {
             fail(error)
         }
+    }
+
+    /// Appends to a track. Returns false when the buffer was dropped or failed.
+    private func append(_ buffer: CMSampleBuffer, to track: AudioWriterTrack) -> Bool {
+        guard track.input.isReadyForMoreMediaData else {
+            track.report.dropped += 1
+            return false
+        }
+        guard track.input.append(buffer) else {
+            fail(writerError("audio append, track \(track.report.index)"))
+            return false
+        }
+        track.report.frames += Int64(CMSampleBufferGetNumSamples(buffer))
+        return true
     }
 
     private func openWriter(at pts: CMTime, size: PixelSize) throws {
@@ -183,18 +204,24 @@ public final class ScreenRecorder: @unchecked Sendable {
         guard writer.canAdd(video) else { throw CaptureError.writer("cannot add a \(codec.rawValue) video track") }
         writer.add(video)
 
-        var inputs: [MediaKind: AVAssetWriterInput] = [:]
-        var resamplers: [MediaKind: AudioResampler] = [:]
-        for (i, kind) in Self.audioKinds.enumerated() {
+        var tracks: [AudioWriterTrack] = []
+        for track in settings.audioTracks {
+            let kind = RecordingSettings.kind(for: track.source)
             let channels: AVAudioChannelCount = kind == .microphone ? 1 : 2
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings(channels: channels))
             input.expectsMediaDataInRealTime = true
-            guard writer.canAdd(input) else { throw CaptureError.writer("cannot add audio track \(i + 1)") }
+            guard writer.canAdd(input) else { throw CaptureError.writer("cannot add audio track \(track.index)") }
             writer.add(input)
-            inputs[kind] = input
-            resamplers[kind] = AudioResampler(sampleRate: settings.audioSampleRate, channels: channels,
-                                              report: AudioTrackReport(source: kind.rawValue, index: i + 1))
+            let report = AudioTrackReport(source: track.source.rawValue, index: track.index)
+            let resampler = kind.map { _ in
+                AudioResampler(sampleRate: settings.audioSampleRate, channels: channels, report: report)
+            }
+            tracks.append(AudioWriterTrack(kind: kind, channels: channels, input: input, resampler: resampler,
+                                           report: report))
         }
+        var mixSources: Set<MediaKind> = []
+        if settings.systemAudio { mixSources.insert(.systemAudio) }
+        if settings.microphone { mixSources.insert(.microphone) }
 
         guard writer.startWriting() else {
             throw CaptureError.writer(writer.error?.localizedDescription ?? "startWriting failed")
@@ -203,8 +230,8 @@ public final class ScreenRecorder: @unchecked Sendable {
 
         self.writer = writer
         self.videoInput = video
-        self.audioInputs = inputs
-        self.resamplers = resamplers
+        self.audioTracks = tracks
+        self.mixer = AudioMixer(origin: pts, sources: mixSources, sampleRate: settings.audioSampleRate)
         self.size = size
         self.startPts = pts
         state = .recording
@@ -283,9 +310,18 @@ public final class ScreenRecorder: @unchecked Sendable {
             frameLock.withLock { tapActive = false; latestFrame = nil }
         }
         await source.stop()
-        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result, Error>) in
+        var result = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result, Error>) in
             queue.async { self.finish(at: stopTime, continuation) }
         }
+        if settings.optimizeAfterStop {
+            // A failure keeps the fragmented file, which still plays.
+            if (try? await Remuxer.optimizeForPlayback(result.file)) != nil {
+                result.optimized = true
+                result.bytes = (try? FileManager.default.attributesOfItem(atPath: result.file.path)[.size] as? NSNumber)?
+                    .int64Value ?? result.bytes
+            }
+        }
+        return result
     }
 
     private func finish(at stopTime: CMTime, _ continuation: CheckedContinuation<Result, Error>) {
@@ -302,15 +338,18 @@ public final class ScreenRecorder: @unchecked Sendable {
         var end = stopTime
         if lastVideoPts.isValid, lastVideoPts + frame > end { end = lastVideoPts + frame }
 
-        // Both audio tracks are always in the file, so track numbers never move.
-        for kind in Self.audioKinds {
-            guard let resampler = resamplers[kind], let input = audioInputs[kind],
-                  resampler.report.frames == 0 else { continue }
-            fillSilence(input, resampler, from: startPts, to: end)
+        if let mixer, let mixTrack = audioTracks.first(where: { $0.kind == nil }),
+           let rest = try? mixer.drain(final: true) {
+            waitUntilReady(mixTrack.input)
+            _ = append(rest, to: mixTrack)
+        }
+        // Every listed track is in the file, so track numbers never move.
+        for track in audioTracks where track.report.frames == 0 {
+            fillSilence(track, from: startPts, to: end)
         }
 
         videoInput.markAsFinished()
-        audioInputs.values.forEach { $0.markAsFinished() }
+        audioTracks.forEach { $0.input.markAsFinished() }
         writer.endSession(atSourceTime: end)
         let endedHostMs = HostTime.milliseconds(end)
         writer.finishWriting {
@@ -327,27 +366,64 @@ public final class ScreenRecorder: @unchecked Sendable {
                     file: writer.outputURL, startedHostMs: HostTime.milliseconds(self.startPts),
                     endedHostMs: endedHostMs, size: self.size, codec: self.codec,
                     videoFrames: self.videoFrames, droppedVideoFrames: self.droppedVideoFrames,
-                    audio: Self.audioKinds.compactMap { self.resamplers[$0]?.report }, bytes: bytes))
+                    audio: self.audioTracks.map(\.report), bytes: bytes, optimized: false))
             }
         }
     }
 
-    private func fillSilence(_ input: AVAssetWriterInput, _ resampler: AudioResampler, from start: CMTime, to end: CMTime) {
+    private func waitUntilReady(_ input: AVAssetWriterInput) {
+        var waited = 0
+        while !input.isReadyForMoreMediaData && waited < 200 {
+            usleep(5_000)
+            waited += 1
+        }
+    }
+
+    private func fillSilence(_ track: AudioWriterTrack, from start: CMTime, to end: CMTime) {
         let rate = settings.audioSampleRate
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
+                                         channels: track.channels, interleaved: false) else { return }
         var position: Int64 = 0
         let total = Int64(CMTimeGetSeconds(end - start) * rate)
         while position < total {
             let count = AVAudioFrameCount(min(Int64(rate), total - position))
             let time = start + CMTime(value: position, timescale: CMTimeScale(rate))
-            var waited = 0
-            while !input.isReadyForMoreMediaData && waited < 200 {
-                usleep(5_000)
-                waited += 1
-            }
-            guard let buffer = try? resampler.silence(frames: count, at: time), input.append(buffer) else { return }
-            resampler.noteWritten(frames: Int(count))
+            waitUntilReady(track.input)
+            guard let buffer = try? AudioBuffers.silence(format: format, frames: count, at: time),
+                  append(buffer, to: track) else { return }
             position += Int64(count)
         }
-        resampler.noteSilenceFilled()
+        track.report.silenceFilled = true
+    }
+}
+
+/// One audio track of the file being written. Confined to the recorder queue.
+private final class AudioWriterTrack {
+    /// The source. Nil for the mix.
+    let kind: MediaKind?
+    let channels: AVAudioChannelCount
+    let input: AVAssetWriterInput
+    let resampler: AudioResampler?
+    private var ownReport: AudioTrackReport
+
+    init(kind: MediaKind?, channels: AVAudioChannelCount, input: AVAssetWriterInput, resampler: AudioResampler?,
+         report: AudioTrackReport) {
+        self.kind = kind
+        self.channels = channels
+        self.input = input
+        self.resampler = resampler
+        self.ownReport = report
+    }
+
+    /// The resampler's input statistics, with the writer's counts.
+    var report: AudioTrackReport {
+        get {
+            guard var r = resampler?.report else { return ownReport }
+            r.frames = ownReport.frames
+            r.dropped = ownReport.dropped
+            r.silenceFilled = ownReport.silenceFilled
+            return r
+        }
+        set { ownReport = newValue }
     }
 }
