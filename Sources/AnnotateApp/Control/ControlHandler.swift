@@ -72,6 +72,8 @@ final class ControlHandler {
             try await draw(request)
         case .hotkey:
             try await hotkey(request.value ?? "tap")
+        case .record:
+            try await record(request.value ?? "status")
         case .bench:
             return await BenchRunner(model: model).run(samples: max(5, min(request.samples ?? 30, 500)))
         }
@@ -90,6 +92,26 @@ final class ControlHandler {
         for stroke in strokes {
             await SyntheticMouse.stroke(stroke, in: window, intervalMs: max(0, request.intervalMs ?? 8))
         }
+    }
+
+    /// The same calls as the Record button of the bar.
+    private func record(_ action: String) async throws {
+        let session = model.session
+        switch action {
+        case "start":
+            guard !session.isRecording else { throw ControlError(message: "A recording is already running") }
+            await session.startRecording()
+            if !session.isRecording { throw ControlError(message: session.lastError ?? "The recording did not start") }
+        case "stop":
+            guard session.isRecording else { throw ControlError(message: "No recording is running") }
+            await session.stopRecording()
+        case "status":
+            break
+        default:
+            throw ControlError(message: "record takes start, stop or status")
+        }
+        model.bar.refresh()
+        model.statusItem?.refresh()
     }
 
     private func hotkey(_ action: String) async throws {

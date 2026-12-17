@@ -74,6 +74,8 @@ public final class ScreenRecorder: @unchecked Sendable {
     private var latestFrame: CVPixelBuffer?
     private var tapActive = false
     private var liveURL: URL?
+    private var startedInfo: Started?
+    private var latestFrameHostMs: Int64 = 0
 
     public init(source: CaptureSource, settings: RecordingSettings = .init(), fileProvider: @escaping FileProvider) {
         self.source = source
@@ -145,7 +147,7 @@ public final class ScreenRecorder: @unchecked Sendable {
                 return fail(error)
             }
         }
-        setLatest(pixels)
+        setLatest(pixels, hostMs: HostTime.milliseconds(pts))
         guard let input = videoInput, !lastVideoPts.isValid || pts > lastVideoPts else { return }
         guard input.isReadyForMoreMediaData else {
             droppedVideoFrames += 1
@@ -290,6 +292,7 @@ public final class ScreenRecorder: @unchecked Sendable {
         frameLock.withLock {
             tapActive = true
             liveURL = url
+            startedInfo = started
         }
         if let waiter = firstFrameWaiter {
             firstFrameWaiter = nil
@@ -336,8 +339,19 @@ public final class ScreenRecorder: @unchecked Sendable {
 
     // MARK: Frame tap
 
-    private func setLatest(_ pixels: CVPixelBuffer) {
-        frameLock.withLock { latestFrame = pixels }
+    private func setLatest(_ pixels: CVPixelBuffer, hostMs: Int64) {
+        frameLock.withLock {
+            latestFrame = pixels
+            latestFrameHostMs = hostMs
+        }
+    }
+
+    /// What the recorder knew at the first frame. Nil before it.
+    public var started: Started? { frameLock.withLock { startedInfo } }
+
+    /// The newest video frame and its host time in ms, while a recording runs.
+    public func currentFrameWithTime() -> (frame: CVPixelBuffer, hostMs: Int64)? {
+        frameLock.withLock { tapActive ? latestFrame.map { ($0, latestFrameHostMs) } : nil }
     }
 
     /// The newest video frame while a recording runs, else nil.

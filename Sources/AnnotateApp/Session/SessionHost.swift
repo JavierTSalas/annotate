@@ -14,6 +14,10 @@ final class SessionHost {
     var config: AnnotationEngine.Config
     /// Called after a moment commits or a session opens or ends.
     var onChange: (() -> Void)?
+    /// Starts and stops screen capture for a recording. Set by `AppRecording`.
+    var capture: (any SessionCapture)?
+    /// Called after a session ends, with its folder: transcript, review page, sync.
+    var onSessionEnded: ((URL) -> Void)?
 
     private(set) var store: SessionStore?
     private(set) var recordingSince: Date?
@@ -100,7 +104,16 @@ final class SessionHost {
     /// through `store.recordingStarted` when it lands.
     func startRecording(title: String? = nil) async {
         await end()
-        guard openStore(title: title) != nil else { return }
+        guard let store = openStore(title: title) else { return }
+        if let capture {
+            do {
+                try await capture.start(store: store)
+            } catch {
+                lastError = "The recording did not start: \(error)"
+                onChange?()
+                return
+            }
+        }
         recordingSince = Date()
         onChange?()
     }
@@ -112,15 +125,18 @@ final class SessionHost {
     /// Finishes the open session, if any.
     func end() async {
         await drain()
+        var endMs = MonotonicClock.nowMs()
+        if recordingSince != nil, let capture, let videoEnd = await capture.stop() { endMs = videoEnd }
         recordingSince = nil
         guard let store else { return }
         do {
-            try store.finish(atMonotonicMs: MonotonicClock.nowMs())
+            try store.finish(atMonotonicMs: endMs)
         } catch {
             lastError = "Cannot finish the session: \(error)"
         }
         self.store = nil
         onChange?()
+        onSessionEnded?(store.folder)
     }
 }
 
