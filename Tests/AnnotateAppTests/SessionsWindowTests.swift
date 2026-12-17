@@ -998,7 +998,8 @@ final class SessionsWindowTests: XCTestCase {
         let one = try XCTUnwrap(state.library.visible.dropFirst(3).first?.entry.id)
         await state.open(id: one)
         for (w, h) in [(CGFloat(820), CGFloat(560)), (3008, 1692)] {
-            for (name, page) in [("session", SessionsState.Page?.none), ("library", .library), ("calendar", .calendar), ("settings", .settings(.recording))] {
+            for (name, page) in [("session", SessionsState.Page?.none), ("library", .library), ("calendar", .calendar), ("storage", .storage),
+                                 ("dictionary", .dictionary), ("settings", .settings(.recording))] {
                 if let page { state.closeSession(); state.show(page) }
                 try await Task.sleep(for: .milliseconds(100))
                 _ = try await size(w - 1, h, host, window)

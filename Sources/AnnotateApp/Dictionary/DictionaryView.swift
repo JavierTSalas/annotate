@@ -11,6 +11,7 @@ struct DictionaryView: View {
     @Bindable var model: DictionaryModel
     let onOpenSession: (String) -> Void
     @State private var adding = false
+    @State private var narrow = false
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
 
@@ -22,18 +23,21 @@ struct DictionaryView: View {
             }
             VStack(alignment: .leading, spacing: 14) {
                 PageTitle("Dictionary", detail: detail)
-                HStack(spacing: 10) {
+                let line = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                line {
                     SegmentedSwitch(options: DictionaryModel.Tab.allCases.map { (value: $0, title: $0.title, symbol: nil as String?, count: Optional(model.count($0))) },
                                     selection: $model.tab)
-                    Spacer(minLength: 8)
-                    SearchField(text: $model.query, prompt: "Search words", focused: $searchFocused).frame(width: 200)
-                    Button { adding = true } label: { Label("Add word", systemImage: "plus") }
-                        .buttonStyle(CoralButton())
-                        .keyboardShortcut("n", modifiers: .command)
-                        .help("Add a word that transcripts should get right (⌘N)")
+                    if !narrow { Spacer(minLength: 8) }
+                    HStack(spacing: 10) {
+                        SearchField(text: $model.query, prompt: "Search words", focused: $searchFocused).frame(width: narrow ? nil : 200)
+                        Button { adding = true } label: { Label("Add word", systemImage: "plus") }
+                            .buttonStyle(CoralButton())
+                            .keyboardShortcut("n", modifiers: .command)
+                            .help("Add a word that transcripts should get right (⌘N)")
+                    }
                 }
                 if adding {
-                    AddWordCard(onAdd: { text, kind, heard in
+                    AddWordCard(narrow: narrow, onAdd: { text, kind, heard in
                         model.add(text, kind: kind, heardAs: heard)
                         adding = false
                     }, onCancel: { adding = false })
@@ -47,7 +51,8 @@ struct DictionaryView: View {
                     .font(.system(size: 12.5))
                 }
             }
-            .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 14)
+            .padding(.top, 8).padding(.bottom, 14)
+            .pageColumn()
             Rectangle().fill(Palette.hairline).frame(height: 1)
             Group {
                 if model.tab == .agents { changes } else { list }
@@ -55,6 +60,7 @@ struct DictionaryView: View {
             .fills(alignment: .top)
             .overlay(alignment: .bottom) { undoBar }
         }
+        .watchNarrow($narrow)
         .background(Palette.ground, ignoresSafeAreaEdges: [])
         .whileShown { await model.watch() }
     }
@@ -80,7 +86,8 @@ struct DictionaryView: View {
                             }
                     }
                 }
-                .padding(.horizontal, 20).padding(.vertical, 10)
+                .padding(.vertical, 10)
+                .pageColumn(innerPadding: 12)
             }
             .focusable()
             .focused($listFocused)
@@ -145,7 +152,8 @@ struct DictionaryView: View {
                 }
                 ForEach(rows) { ChangeRow(change: $0, model: model, onOpenSession: onOpenSession) }
             }
-            .padding(.horizontal, 20).padding(.vertical, 10)
+            .padding(.vertical, 10)
+            .pageColumn(innerPadding: 12)
         }
     }
 
@@ -170,6 +178,7 @@ struct DictionaryView: View {
 
 /// "Add word": the word, its kind, and what the recognizer wrote for it.
 private struct AddWordCard: View {
+    var narrow = false
     let onAdd: (String, DictionaryTerm.Kind, String) -> Void
     let onCancel: () -> Void
     @State private var text = ""
@@ -179,19 +188,24 @@ private struct AddWordCard: View {
 
     var body: some View {
         Card(padding: 14) {
-            HStack(spacing: 10) {
-                TextField("Word or name, for example kubectl", text: $text)
-                    .textFieldStyle(.roundedBorder).focused($focused).frame(minWidth: 200)
-                    .onSubmit(add)
-                ChoiceMenu("Kind", selection: $kind) {
-                    ForEach(DictionaryTerm.Kind.allCases, id: \.self) { Text(DictionaryRows.kindTitle($0)).tag($0) }
+            let line = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            line {
+                HStack(spacing: 10) {
+                    TextField("Word or name, for example kubectl", text: $text)
+                        .textFieldStyle(.roundedBorder).focused($focused).frame(minWidth: 200)
+                        .onSubmit(add)
+                    ChoiceMenu("Kind", selection: $kind) {
+                        ForEach(DictionaryTerm.Kind.allCases, id: \.self) { Text(DictionaryRows.kindTitle($0)).tag($0) }
+                    }
                 }
-                TextField("Heard as (optional), for example cube cuddle", text: $heard)
-                    .textFieldStyle(.roundedBorder).frame(minWidth: 200)
-                    .onSubmit(add)
-                Button("Add", action: add).buttonStyle(CoralButton())
-                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Cancel", action: onCancel).buttonStyle(QuietButton()).keyboardShortcut(.cancelAction)
+                HStack(spacing: 10) {
+                    TextField("Heard as (optional), for example cube cuddle", text: $heard)
+                        .textFieldStyle(.roundedBorder).frame(minWidth: 200)
+                        .onSubmit(add)
+                    Button("Add", action: add).buttonStyle(CoralButton())
+                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Cancel", action: onCancel).buttonStyle(QuietButton()).keyboardShortcut(.cancelAction)
+                }
             }
             .font(.system(size: 13))
         }

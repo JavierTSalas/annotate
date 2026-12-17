@@ -17,8 +17,7 @@ struct NamesFooter: View {
                     }
                 }
                 .frame(width: 18)
-                Text(worker.statusText).font(.system(size: 12)).foregroundStyle(trouble ? Palette.coralText : Palette.textSecondary)
-                    .lineLimit(2).multilineTextAlignment(.leading)
+                status
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 17).frame(minHeight: 42).contentShape(Rectangle())
@@ -27,6 +26,20 @@ struct NamesFooter: View {
         .help(worker.statusText + (worker.waitsForYes ? ". Click to see what it sends." : ". Click for the settings."))
         .accessibilityLabel(worker.statusText)
         .accessibilityHint(worker.waitsForYes ? "Shows what smart search would send, and where." : "Opens the settings of smart search.")
+    }
+
+    /// "Smart search", and its state on a line of its own. A message of another shape stays whole.
+    @ViewBuilder private var status: some View {
+        let parts = worker.statusText.components(separatedBy: " · ")
+        if parts.count > 2, !trouble {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(parts[0]).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text)
+                Text(parts.dropFirst().joined(separator: " · ")).font(.system(size: 11.5)).foregroundStyle(Palette.textSecondary).lineLimit(1)
+            }
+        } else {
+            Text(worker.statusText).font(.system(size: 12)).foregroundStyle(trouble ? Palette.coralText : Palette.textSecondary)
+                .lineLimit(2).multilineTextAlignment(.leading)
+        }
     }
 
     private var trouble: Bool {
