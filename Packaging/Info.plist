@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Info.plist template for Annotate.app.
+  scripts/release/build-app.sh replaces the placeholder tokens and copies the result
+  into Annotate.app/Contents/Info.plist. Do not put secrets here.
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleName</key>
+	<string>Annotate</string>
+	<key>CFBundleDisplayName</key>
+	<string>Annotate</string>
+	<key>CFBundleIdentifier</key>
+	<string>@BUNDLE_ID@</string>
+	<key>CFBundleExecutable</key>
+	<string>Annotate</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@BUILD@</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<!-- Menu bar app: no Dock icon, no app menu. -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>NSSupportsSuddenTermination</key>
+	<false/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Annotate. Mark the moment.</string>
+	<!-- Usage strings. macOS shows them in the permission prompts. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Annotate records your voice with the meeting, so the transcript has your words next to each moment.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Annotate records the meeting audio from your Mac, so the recording and the transcript include the other people.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Annotate records your screen and saves a screenshot each time you finish a drawing.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Annotate makes a transcript of each recording on this Mac. The audio does not leave your Mac for this.</string>
+	<key>ANNGitCommit</key>
+	<string>@GIT_COMMIT@</string>
+</dict>
+</plist>
