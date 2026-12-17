@@ -116,7 +116,8 @@ final class ResamplerTests: XCTestCase {
         let buffer = try r.silence(frames: 4800, at: CMTime(value: 5, timescale: 1))
         XCTAssertEqual(CMSampleBufferGetNumSamples(buffer), 4800)
         let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: buffer))
-        XCTAssertEqual(pcm.floatChannelData![1][4799], 0)
+        let value = pcm.floatChannelData![1][4799]
+        XCTAssertEqual(value, 0)
     }
 }
 
@@ -140,11 +141,15 @@ final class MixerTests: XCTestCase {
         XCTAssertEqual(CMSampleBufferGetNumSamples(out), 480)
         XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(out), origin)
         let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: out))
-        XCTAssertEqual(pcm.floatChannelData![0][0], 0.75, accuracy: 1e-6)
-        XCTAssertEqual(pcm.floatChannelData![1][479], 0.75, accuracy: 1e-6)
+        let first = pcm.floatChannelData![0][0], last = pcm.floatChannelData![1][479]
+        XCTAssertEqual(first, 0.75, accuracy: 1e-6)
+        XCTAssertEqual(last, 0.75, accuracy: 1e-6)
+        withExtendedLifetime(pcm) {}
         let rest = try XCTUnwrap(mixer.drain(final: true))
         XCTAssertEqual(CMSampleBufferGetNumSamples(rest), 480)
-        XCTAssertEqual(try XCTUnwrap(AudioBuffers.pcmBuffer(from: rest)).floatChannelData![0][0], 0.25, accuracy: 1e-6)
+        let restPCM = try XCTUnwrap(AudioBuffers.pcmBuffer(from: rest))
+        let restValue = restPCM.floatChannelData![0][0]
+        XCTAssertEqual(restValue, 0.25, accuracy: 1e-6)
     }
 
     func testASilentMicrophoneDoesNotHoldTheMixBack() throws {
@@ -168,7 +173,8 @@ final class MixerTests: XCTestCase {
         try mixer.add(constant(0.9, channels: 2, frames: 100, atSample: 0), from: .systemAudio)
         try mixer.add(constant(0.9, channels: 1, frames: 100, atSample: 0), from: .microphone)
         let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: XCTUnwrap(mixer.drain())))
-        XCTAssertEqual(pcm.floatChannelData![0][50], 1)
+        let value = pcm.floatChannelData![0][50]
+        XCTAssertEqual(value, 1)
     }
 }
 

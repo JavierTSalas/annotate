@@ -41,7 +41,9 @@ jobs:
       - name: Build
         run: swift build
       - name: Test
-        run: swift test
+        env:
+          SWIFT_BACKTRACE: enable=yes,sanitize=yes,threads=all
+        run: swift test 2>&1 | cat
       - name: CLI smoke test
         run: |
           swift run annotate simulate --out /tmp/sessions --start 2026-12-17T04:48:59.120Z --title "Weekly sync"
