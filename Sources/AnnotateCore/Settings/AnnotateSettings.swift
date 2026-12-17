@@ -29,6 +29,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var inkWidth: Double = 4
     public var recordSystemAudio: Bool = true
     public var recordMicrophone: Bool = true
+    /// Save the front app, window title and browser address with each moment.
+    public var recordScreenContext: Bool = true
     /// Cap for the long edge of the video, in pixels.
     public var maxLongEdgePx: Int = 2_560
     public var framesPerSecond: Int = 30
@@ -59,6 +61,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         inkWidth = try c.decodeIfPresent(Double.self, forKey: .inkWidth) ?? d.inkWidth
         recordSystemAudio = try c.decodeIfPresent(Bool.self, forKey: .recordSystemAudio) ?? d.recordSystemAudio
         recordMicrophone = try c.decodeIfPresent(Bool.self, forKey: .recordMicrophone) ?? d.recordMicrophone
+        recordScreenContext = try c.decodeIfPresent(Bool.self, forKey: .recordScreenContext)
+            ?? d.recordScreenContext
         maxLongEdgePx = try c.decodeIfPresent(Int.self, forKey: .maxLongEdgePx) ?? d.maxLongEdgePx
         framesPerSecond = try c.decodeIfPresent(Int.self, forKey: .framesPerSecond) ?? d.framesPerSecond
         sessionsRoot = try c.decodeIfPresent(String.self, forKey: .sessionsRoot)

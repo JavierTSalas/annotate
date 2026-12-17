@@ -138,7 +138,7 @@ a signature that does not verify, no hardened runtime, a CLI that does not run, 
 ## Reset permissions for a test
 
 ```sh
-scripts/release/reset-permissions.sh            # Screen Recording, Microphone, Speech, Audio Capture
+scripts/release/reset-permissions.sh            # Screen Recording, Microphone, Speech, Audio Capture, Automation
 scripts/release/reset-permissions.sh --all-data # also app defaults; sessions stay
 ```
 

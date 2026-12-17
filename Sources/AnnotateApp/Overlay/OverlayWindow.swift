@@ -30,7 +30,6 @@ final class OverlayWindow: NSPanel {
         ignoresMouseEvents = true
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
-        isFloatingPanel = true
         becomesKeyOnlyIfNeeded = true
         animationBehavior = .none
         isMovable = false
