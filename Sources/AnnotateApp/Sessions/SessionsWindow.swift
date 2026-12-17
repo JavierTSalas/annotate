@@ -325,6 +325,7 @@ struct SessionsRootView: View {
             }
         }
         .overlay(alignment: .bottom) { ToastView(state: state) }
+        .overlay(alignment: .topTrailing) { NoticeToasts(state: state) }
         .overlay { if let guide = state.guide { GuideView(guide: guide, state: state) } }
         .background(Palette.ground, ignoresSafeAreaEdges: [])
         .tint(Palette.coral)

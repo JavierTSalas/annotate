@@ -227,29 +227,9 @@ struct SessionRow: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Poster(entry: e).frame(width: 120, height: 75)
-                .overlay(alignment: .bottomTrailing) {
-                    if let ms = e.durationMs, ms > 0, e.hasRecording || e.recordingElsewhere == true {
-                        Text(SessionsStyle.clock(ms)).font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.black.opacity(0.72))).padding(5)
-                    }
-                }
+            Poster(entry: e).frame(width: 120, height: 75).overlay(alignment: .bottomTrailing) { length }
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    if state.library.isPinned(e.id) { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Palette.coralText).accessibilityLabel("Pinned") }
-                    Text(Highlighter.mark(e.displayTitle, words: words)).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
-                        .help(e.displayTitle)
-                    if e.keptFromAI == true {
-                        Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
-                            .help("No AI service gets the text of this session").accessibilityLabel("Kept away from AI services")
-                    }
-                    if state.insights.current == e.id {
-                        Text("Naming…").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
-                    } else if let why = e.titleSource.explanation, e.titleSource != .time {
-                        Image(systemName: "sparkle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.textTertiary).help(why)
-                    }
-                }
+                titleLine
                 if let line = secondLine { line }
                 facts
             }
@@ -257,20 +237,60 @@ struct SessionRow: View {
             trailing
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Palette.selection : hover ? Palette.hover : .clear))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ground))
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { open() }
         .contextMenu { SessionMenu(entry: e, state: state) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(sentence)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(traits)
         .accessibilityAction(.default, open)
         .accessibilityAction(named: "Copy for an AI agent") { SessionActions.copyForAgent(e) }
         .accessibilityAction(named: "Copy file path") { SessionActions.copyPath(e) }
     }
 
     private func open() { Task { await state.open(id: e.id, atMs: hit.offsetMs) } }
+
+    private var ground: Color {
+        if selected { return Palette.selection }
+        return hover ? Palette.hover : Color.clear
+    }
+
+    private var traits: AccessibilityTraits { selected ? [.isButton, .isSelected] : .isButton }
+
+    @ViewBuilder private var length: some View {
+        if let ms = e.durationMs, ms > 0, e.hasRecording || e.recordingElsewhere == true {
+            Text(SessionsStyle.clock(ms)).font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(.white)
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.black.opacity(0.72))).padding(5)
+        }
+    }
+
+    private var titleLine: some View {
+        HStack(spacing: 6) {
+            if state.library.isPinned(e.id) {
+                Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Palette.coralText).accessibilityLabel("Pinned")
+            }
+            Text(Highlighter.mark(e.displayTitle, words: words)).font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.text).lineLimit(1).help(e.displayTitle)
+            if e.isDemo == true { Chip(text: "Demo", strong: false) }
+            if e.keptFromAI == true {
+                Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
+                    .help("No AI service gets the text of this session").accessibilityLabel("Kept away from AI services")
+            }
+            source
+        }
+    }
+
+    /// Where the name comes from, when Annotate wrote it.
+    @ViewBuilder private var source: some View {
+        if state.insights.current == e.id {
+            Text("Naming…").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
+        } else if let why = e.titleSource.explanation, e.titleSource != .time {
+            Image(systemName: "sparkle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.textTertiary).help(why)
+        }
+    }
 
     /// The match while searching, else what it was about.
     private var secondLine: AnyView? {
@@ -318,6 +338,7 @@ struct SessionRow: View {
 
     private var sentence: String {
         var out = [e.displayTitle, e.startedAt.date.formatted(date: .long, time: .shortened)]
+        if e.isDemo == true { out.append("demo") }
         if let ms = e.durationMs { out.append(SessionsStyle.length(ms)) }
         if !e.people.isEmpty { out.append("with " + SessionFacts.names(e.people)) }
         if e.moments > 0 { out.append("\(e.moments) moment\(e.moments == 1 ? "" : "s")") }

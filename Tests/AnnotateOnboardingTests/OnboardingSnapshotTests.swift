@@ -288,7 +288,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertEqual(model.driveOption, .localOnly)
         try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-local.png")
         model.connectDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .off)
 
         // 2. Google Drive for desktop is installed.
@@ -315,7 +315,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertEqual(model.driveOption, .connected(email: "you@example.com"))
         try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-connected.png")
         model.connectDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)
     }
 
@@ -335,7 +335,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertTrue(model.connectingDrive)
         XCTAssertNotNil(model.driveStatus)
         for _ in 0..<100 where model.step == .drive { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertFalse(model.connectingDrive)
         XCTAssertEqual(model.driveAccount, GoogleConnect.Account(email: "you@example.com"))
         XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)
@@ -348,7 +348,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         SettingsStore.shared.update { $0.syncMode = .off }
         let model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         model.skipDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .off)
     }
 

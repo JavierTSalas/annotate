@@ -51,7 +51,7 @@ struct DriveStorageBackend: StorageBackend {
         let sync = await manager.sync
         guard let destination = sync.destination else { return nil }
         let engine = sync.engine
-        for folder in folders { try await engine.enqueue(folder: folder, destination: destination) }
+        for folder in folders where !DemoSession.isDemo(folder: folder) { try await engine.enqueue(folder: folder, destination: destination) }
         return try await engine.drain().count
     }
 }

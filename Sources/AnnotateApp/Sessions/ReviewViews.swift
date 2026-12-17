@@ -564,9 +564,15 @@ struct SpeakerTimeline: View {
         return share.isEmpty ? "" : "\(Int(((share[speaker] ?? 0) * 100).rounded()))%"
     }
 
-    private func x(_ ms: Int64, _ width: CGFloat) -> CGFloat { CGFloat(Double(ms) / Double(max(model.review.durationMs, 1))) * width }
+    private func x(_ ms: Int64, _ width: CGFloat) -> CGFloat {
+        let whole = Double(max(model.review.durationMs, 1))
+        let share: Double = Double(ms) / whole
+        return CGFloat(share) * width
+    }
     private func ms(_ x: CGFloat, _ width: CGFloat) -> Int64 {
-        Int64((Double(min(max(0, x), width)) / Double(max(width, 1))) * Double(model.review.durationMs))
+        let inside: CGFloat = min(max(0, x), width)
+        let share = Double(inside / max(width, 1))
+        return Int64(share * Double(model.review.durationMs))
     }
 }
 
@@ -656,11 +662,12 @@ struct ReviewPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SegmentedSwitch(options: ReviewTab.allCases.map { ($0, $0.rawValue, nil, count($0)) }, selection: $model.tab)
+            SegmentedSwitch(options: model.tabs.map { ($0, $0.rawValue, nil, count($0)) }, selection: $model.tab)
                 .padding(.vertical, 12)
             Rectangle().fill(Palette.hairline).frame(height: 1)
             Group {
                 switch model.tab {
+                case .work: WorkPanel(model: model.work, review: model, state: state)
                 case .summary: SummaryPanel(model: model, state: state)
                 case .transcript: TranscriptPanel(model: model, searchFocused: transcriptSearchFocused)
                 case .moments: MomentGrid(model: model)
