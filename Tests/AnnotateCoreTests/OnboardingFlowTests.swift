@@ -2,20 +2,44 @@ import XCTest
 @testable import AnnotateCore
 
 final class OnboardingFlowTests: XCTestCase {
-    func testSevenStepsWithDrawingFirst() {
-        XCTAssertEqual(OnboardingStep.count, 7)
+    func testEightStepsWithDrawingFirst() {
+        XCTAssertEqual(OnboardingStep.count, 8)
         XCTAssertEqual(OnboardingStep.allCases.first, .draw)
-        XCTAssertEqual(OnboardingStep.context.number, 5)
-        XCTAssertEqual(OnboardingStep.meetTip.number, 7)
+        XCTAssertEqual(OnboardingStep.systemAudio.number, 5)
+        XCTAssertEqual(OnboardingStep.systemAudio.rawValue, "system_audio")
+        XCTAssertEqual(OnboardingStep.context.number, 6)
+        XCTAssertEqual(OnboardingStep.meetTip.number, 8)
         XCTAssertTrue(OnboardingStep.context.isOptional)
+        XCTAssertTrue(OnboardingStep.systemAudio.isOptional)
     }
 
     func testReadyBrowsersPassOverTheContextStep() {
-        var flow = OnboardingFlow(start: .microphone, facts: .init(microphoneGranted: false, browsersReady: true))
+        var flow = OnboardingFlow(start: .microphone,
+                                  facts: .init(microphoneGranted: false, browsersReady: true, systemAudioReady: true))
         flow.advance()
         XCTAssertEqual(flow.step, .drive)
         flow.back()
         XCTAssertEqual(flow.step, .microphone)
+    }
+
+    func testSystemAudioComesAfterTheMicrophone() {
+        var flow = OnboardingFlow(start: .microphone)
+        flow.advance()
+        XCTAssertEqual(flow.step, .systemAudio)
+        // "Not Now" moves on without the proof.
+        flow.advance()
+        XCTAssertEqual(flow.step, .context)
+        flow.back()
+        XCTAssertEqual(flow.step, .systemAudio)
+        // A heard sound on the step moves the flow on.
+        flow.update(.init(systemAudioReady: true))
+        XCTAssertEqual(flow.step, .context)
+    }
+
+    func testSystemAudioIsPassedOverWhenItIsOffOrHeard() {
+        var flow = OnboardingFlow(start: .microphone, facts: .init(systemAudioReady: true))
+        flow.advance()
+        XCTAssertEqual(flow.step, .context)
     }
 
     func testDrawingIsNeededBeforeNext() {
@@ -29,7 +53,8 @@ final class OnboardingFlowTests: XCTestCase {
     }
 
     func testGrantedStepsArePassedOver() {
-        var flow = OnboardingFlow(start: .hotkey, facts: .init(screenRecordingGranted: true, microphoneGranted: true))
+        var flow = OnboardingFlow(start: .hotkey, facts: .init(screenRecordingGranted: true, microphoneGranted: true,
+                                                               systemAudioReady: true))
         flow.advance()
         XCTAssertEqual(flow.step, .context)
         flow.back()
@@ -39,7 +64,7 @@ final class OnboardingFlowTests: XCTestCase {
     func testAGrantOnTheCurrentStepMovesOn() {
         var flow = OnboardingFlow(start: .microphone)
         flow.update(.init(microphoneGranted: true))
-        XCTAssertEqual(flow.step, .context)
+        XCTAssertEqual(flow.step, .systemAudio)
     }
 
     func testTheLastStepFinishes() {

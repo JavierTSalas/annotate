@@ -11,6 +11,8 @@ final class OnboardingModel {
 
     /// Screen Recording was found and the app is about to restart.
     private(set) var restarting = false
+    /// The restart did not finish in 3 s, or did not start. The step offers "Restart Now".
+    private(set) var restartIsSlow = false
     private(set) var driveStatus: String?
     private(set) var connectingDrive = false
 
@@ -18,6 +20,7 @@ final class OnboardingModel {
     @ObservationIgnored private var shownAt = Date()
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var finishing = false
+    @ObservationIgnored private var settingsObserver: (any NSObjectProtocol)?
 
     let store = SettingsStore.shared
     let permissions = PermissionCenter.shared
@@ -32,9 +35,11 @@ final class OnboardingModel {
 
     func started() {
         shownAt = Date()
-        Onboarding.log.info("Onboarding shown at step \(self.step.rawValue, privacy: .public)")
+        Onboarding.log.notice("Onboarding shown at step \(self.step.rawValue, privacy: .public)")
         persist()
         updateWatching()
+        observeSystemSettings()
+        if step == .screenRecording { permissions.registerForScreenRecording() }
     }
 
     // MARK: Navigation
@@ -66,6 +71,8 @@ final class OnboardingModel {
     /// The window closed. The saved step makes onboarding resume at the next start.
     func windowClosed() {
         if watching { permissions.endWatching(); watching = false }
+        stopObservingSystemSettings()
+        permissions.stopSystemAudioCheck()
         LiveApp.setPen(false)
         // A closed window means "not now". Do not show it again at each start.
         // Settings > General > Onboarding shows it again.
@@ -74,14 +81,20 @@ final class OnboardingModel {
             $0.onboardingCompleted = true
             $0.onboardingStep = nil
         }
-        Onboarding.log.info("Onboarding closed at step \(self.step.rawValue, privacy: .public)")
+        Onboarding.log.notice("Onboarding closed at step \(self.step.rawValue, privacy: .public)")
     }
 
     private func stepChanged(from old: OnboardingStep) {
         persist()
         updateWatching()
+        // Annotate is in the list of System Settings before the person looks.
+        if step == .screenRecording { permissions.registerForScreenRecording() }
         if step == .context { browsers.refresh() }
         if step == .drive { refreshDrive() }
+        if old == .systemAudio {
+            permissions.stopSystemAudioCheck()
+            PermissionGuide.close()
+        }
     }
 
     private func persist() {
@@ -97,6 +110,11 @@ final class OnboardingModel {
             permissions.beginWatching()
             watching = true
             observePermissions()
+            // A grant can be there before the observation starts. Look one time now.
+            // Later, because this runs inside a change of `flow`.
+            Task { @MainActor in
+                if self.watching { self.permissionsChanged() }
+            }
         } else if !needs && watching {
             permissions.endWatching()
             watching = false
@@ -147,14 +165,77 @@ final class OnboardingModel {
         Task { await permissions.request(.microphone) }
     }
 
+    // MARK: System audio
+
+    /// Opens the tap. macOS asks the first time. The bars then show what Annotate hears.
+    func allowSystemAudio() { permissions.startSystemAudioCheck() }
+
+    /// Opens System Settings with the guide beside it.
+    func openSystemAudioSettings() { PermissionGuide.show(.system(.systemAudio)) }
+
+    /// Annotate heard the Mac. Let the person see the bars, then move on.
+    func systemAudioHeard() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1_200))
+            if self.step == .systemAudio { self.flow.update(self.permissions.facts) }
+        }
+    }
+
+    /// The app restarts, for example to run from Applications. Keeps the step for the next start.
+    func prepareForRestart() {
+        restarting = true
+        persist()
+    }
+
+    /// System Settings came to the front while a permission step shows. Put the guide beside it.
+    private func systemSettingsOpened() {
+        guard !PermissionGuide.isVisible else { return }
+        switch step {
+        case .screenRecording where permissions.screenRecording != .granted:
+            PermissionGuide.show(.system(.screenRecording), openSettings: false)
+        case .systemAudio where permissions.systemAudio != .heard:
+            PermissionGuide.show(.system(.systemAudio), openSettings: false)
+        default: break
+        }
+    }
+
+    private func observeSystemSettings() {
+        guard settingsObserver == nil else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        settingsObserver = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                              queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == "com.apple.systempreferences", let self else { return }
+            MainActor.assumeIsolated { self.systemSettingsOpened() }
+        }
+    }
+
+    private func stopObservingSystemSettings() {
+        if let settingsObserver { NSWorkspace.shared.notificationCenter.removeObserver(settingsObserver) }
+        settingsObserver = nil
+    }
+
     private func restartForScreenRecording() {
         guard !restarting else { return }
         restarting = true
         persist() // Resume at this step. The grant moves the flow past it after the restart.
+        Onboarding.log.notice("Screen Recording found at step \(self.step.rawValue, privacy: .public). Annotate restarts.")
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1_200))
-            self.permissions.relaunch()
+            let started = self.permissions.relaunch()
+            if !started { Onboarding.log.error("The restart did not start") }
+            // Still here after 3 s: the quit is slow. The step offers "Restart Now".
+            try? await Task.sleep(for: .seconds(started ? 3 : 0))
+            self.restartIsSlow = true
         }
+    }
+
+    /// "Restart Now": starts the new copy and ends this one, also when the quit hangs.
+    func restartNow() {
+        restarting = true
+        persist()
+        Onboarding.log.notice("Restart Now pressed at step \(self.step.rawValue, privacy: .public)")
+        if !permissions.relaunch(force: true) { restartIsSlow = true }
     }
 
     // MARK: Browsers

@@ -91,6 +91,136 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertNil(OnboardingFlow.resume(settings: model.store.settings, facts: .init()))
     }
 
+    // MARK: Screen Recording step
+
+    func testRestartingShowsOnlyWhenTheRestartRuns() {
+        // The state alone must not say "Restarting…": the person waited 5 minutes on that label.
+        XCTAssertEqual(ScreenRecordingCopy.status(.needsRestart, restarting: false, asked: true),
+                       "Access found. Restart Annotate to use it.")
+        XCTAssertEqual(ScreenRecordingCopy.status(.needsRestart, restarting: true, asked: true),
+                       "Access found. Restarting…")
+        XCTAssertEqual(ScreenRecordingCopy.status(.granted, restarting: false, asked: false), "Access found.")
+        XCTAssertTrue(ScreenRecordingCopy.status(.denied, restarting: false, asked: true).contains("top list"))
+        let model = OnboardingModel(flow: OnboardingFlow(start: .screenRecording))
+        XCTAssertFalse(model.restarting)
+        XCTAssertFalse(model.restartIsSlow)
+    }
+
+    // MARK: Permission guide
+
+    func testAppInstallerRules() throws {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        XCTAssertTrue(AppInstaller.isInApplications(URL(fileURLWithPath: "/Applications/Annotate.app"), home: home))
+        XCTAssertTrue(AppInstaller.isInApplications(URL(fileURLWithPath: "/Users/someone/Applications/Annotate.app"), home: home))
+        XCTAssertFalse(AppInstaller.isInApplications(URL(fileURLWithPath: "/Users/someone/Projects/annotate/dist/Annotate.app"),
+                                                     home: home))
+        XCTAssertFalse(AppInstaller.isInApplications(URL(fileURLWithPath: "/Applications-old/Annotate.app"), home: home))
+        // The test runner is not an app bundle, so no install is offered here.
+        XCTAssertFalse(AppInstaller.canOffer)
+
+        // The copy is whole. A second copy replaces the first one.
+        let dir = settingsFile.deletingLastPathComponent()
+        let source = dir.appendingPathComponent("dist/Annotate.app")
+        let target = dir.appendingPathComponent("Applications/Annotate.app")
+        try FileManager.default.createDirectory(at: source.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let marker = source.appendingPathComponent("Contents/version.txt")
+        try Data("1".utf8).write(to: marker)
+        try AppInstaller.copy(source, to: target)
+        XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("Contents/version.txt"), encoding: .utf8), "1")
+        try Data("2".utf8).write(to: marker)
+        try AppInstaller.copy(source, to: target)
+        XCTAssertEqual(try String(contentsOf: target.appendingPathComponent("Contents/version.txt"), encoding: .utf8), "2")
+    }
+
+    func testCopyPathPutsTheFullPathOnThePasteboard() {
+        let board = NSPasteboard(name: NSPasteboard.Name("annotate.test.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let path = "/Users/someone/Projects/annotate/.claude/worktrees/capture/dist/Annotate.app"
+        AppLocatorCopy.copy(path, to: board)
+        XCTAssertEqual(board.string(forType: .string), path)
+    }
+
+    func testGuideStepsNameTheList() {
+        let screen = PermissionGuideModel(target: .system(.screenRecording), onGranted: nil)
+        XCTAssertEqual(screen.steps.count, 3)
+        XCTAssertTrue(screen.steps[1].contains("top list"))
+        XCTAssertTrue(screen.steps[2].contains("Copy Path"))
+        let audio = PermissionGuideModel(target: .system(.systemAudio), onGranted: nil)
+        XCTAssertEqual(audio.steps.count, 4)
+        XCTAssertTrue(audio.steps[1].contains("top list"))
+        XCTAssertEqual(audio.waitingText, "Listening for a sound…")
+    }
+
+    /// Renders the card of the guide panel with a long path. The path wraps; it is not cut.
+    func testAppLocatorCardRenders() throws {
+        let app = URL(fileURLWithPath: "/Users/someone/Projects/annotate/.claude/worktrees/capture/dist/Annotate.app")
+        let card = AppLocatorCard(url: app, offersInstall: true)
+            .padding(20)
+            .frame(width: 340)
+            .foregroundStyle(BrandTokens.text)
+            .background(BrandTokens.surface)
+        try keep(render(card, size: nil), name: "guide-app-card.png")
+        let guide = PermissionGuideView(model: PermissionGuideModel(target: .system(.screenRecording), onGranted: nil))
+        try keep(render(guide, size: nil), name: "guide-screen-recording.png")
+        let audio = PermissionGuideView(model: PermissionGuideModel(target: .system(.systemAudio), onGranted: nil))
+        try keep(render(audio, size: nil), name: "guide-system-audio.png")
+    }
+
+    // MARK: System audio step
+
+    func testSystemAudioStateRules() {
+        // Silence proves nothing: a tap without access gives exact zeros.
+        XCTAssertEqual(SystemAudioState.listening.after(level: 0), .listening)
+        XCTAssertEqual(SystemAudioState.listening.after(level: 0.0005), .listening)
+        XCTAssertEqual(SystemAudioState.listening.after(level: 0.2), .heard)
+        // Only a running check can hear. A heard sound stays known.
+        XCTAssertEqual(SystemAudioState.unknown.after(level: 0.9), .unknown)
+        XCTAssertEqual(SystemAudioState.failed.after(level: 0.9), .failed)
+        XCTAssertEqual(SystemAudioState.heard.after(level: 0), .heard)
+        XCTAssertEqual(PermissionCenter.displayLevel(0), 0)
+        XCTAssertEqual(PermissionCenter.displayLevel(1), 1)
+        XCTAssertEqual(PermissionCenter.displayLevel(0.1), 0.6, accuracy: 0.001)
+        let states: [SystemAudioState] = [.unknown, .listening, .heard, .failed]
+        for state in states {
+            XCTAssertFalse(SystemAudioCopy.text(state).isEmpty)
+            XCTAssertFalse(state.label.isEmpty)
+        }
+    }
+
+    /// Renders the step while it listens and after it heard the Mac. No tap opens in a test.
+    func testSystemAudioStepRendersEachState() throws {
+        let center = PermissionCenter.shared
+        defer { center.showSystemAudio(.unknown) }
+        let model = OnboardingModel(flow: OnboardingFlow(start: .systemAudio))
+        XCTAssertFalse(center.isCheckingSystemAudio)
+        let number = OnboardingStep.systemAudio.number
+
+        center.showSystemAudio(.listening, level: 0)
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(number)-system_audio-listening.png")
+
+        center.showSystemAudio(.heard, level: 0.7)
+        XCTAssertEqual(center.status(.systemAudio), .granted)
+        XCTAssertTrue(center.facts.systemAudioReady)
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(number)-system_audio-heard.png")
+        let pane = try render(SettingsPaneView(pane: .permissions, store: SettingsStore.shared), size: nil, appearance: .aqua)
+        try keep(pane, name: "settings-permissions-audio-heard.png")
+
+        // "Not Now" and Next never wait for the proof.
+        center.showSystemAudio(.unknown)
+        model.next()
+        XCTAssertEqual(model.step, .context)
+    }
+
+    func testSystemAudioIsPassedOverWhenRecordingItIsOff() {
+        let store = SettingsStore.shared
+        defer { store.update { $0.recordSystemAudio = true } }
+        store.update { $0.recordSystemAudio = false }
+        XCTAssertTrue(PermissionCenter.shared.facts.systemAudioReady)
+        store.update { $0.recordSystemAudio = true }
+        XCTAssertFalse(PermissionCenter.shared.facts.systemAudioReady)
+    }
+
     // MARK: Drive step
 
     func testDriveOptionRules() {
@@ -131,7 +261,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         // 1. No Google client and no Drive app: one button, and it moves on.
         var model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         XCTAssertEqual(model.driveOption, .localOnly)
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-local.png")
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-local.png")
         model.connectDrive()
         XCTAssertEqual(model.step, .meetTip)
         XCTAssertEqual(model.store.settings.syncMode, .off)
@@ -141,7 +271,7 @@ final class OnboardingSnapshotTests: XCTestCase {
             at: cloud.appendingPathComponent("GoogleDrive-you@example.com/My Drive"), withIntermediateDirectories: true)
         model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         XCTAssertEqual(model.driveOption, .folder)
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-folder.png")
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-folder.png")
         model.connectDrive()
         XCTAssertEqual(model.store.settings.syncMode, .driveFolder)
         SettingsStore.shared.update { $0.syncMode = .off }
@@ -151,14 +281,14 @@ final class OnboardingSnapshotTests: XCTestCase {
         model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         await model.reloadDriveAccount()
         XCTAssertEqual(model.driveOption, .signIn)
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-sign-in.png")
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-sign-in.png")
 
         // 4. A sign-in exists on this Mac, for example from `annotate sync login`.
         try FileTokenStore(url: tokenFile).save(OAuthTokens(accessToken: "a", refreshToken: "r", expiresAt: .now(),
                                                             email: "you@example.com"))
         await model.reloadDriveAccount()
         XCTAssertEqual(model.driveOption, .connected(email: "you@example.com"))
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-connected.png")
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-connected.png")
         model.connectDrive()
         XCTAssertEqual(model.step, .meetTip)
         XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)

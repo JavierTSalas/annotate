@@ -9,7 +9,7 @@ final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Onboarding: seven steps in a 560 × 520 pt window, less than 60 s.
+/// Onboarding: eight steps in a 560 × 520 pt window, less than 60 s.
 ///
 /// Workstream A calls `Onboarding.showIfNeeded()` at launch, and
 /// `Onboarding.show()` from the menu.
@@ -41,6 +41,9 @@ enum Onboarding {
 
     static func close() { window?.close() }
 
+    /// The app is about to quit and start again. Onboarding resumes at its step.
+    static func prepareForRestart() { model?.prepareForRestart() }
+
     /// Comes back in front, for example after a sign-in in the browser.
     static func bringToFront() {
         guard let window else { return }
@@ -50,10 +53,9 @@ enum Onboarding {
     }
 
     private static func present(_ flow: OnboardingFlow) {
-        if let window, let model {
+        if window != nil, let model {
             model.flow = flow
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate()
+            bringToFront()
             return
         }
         let model = OnboardingModel(flow: flow)
@@ -82,8 +84,12 @@ enum Onboarding {
         self.model = model
         // Stays clickable while the pen is live, for example in the hotkey step.
         WindowLift.track(w)
-        NSApp.activate()
-        w.makeKeyAndOrderFront(nil)
+        bringToFront()
         model.started()
+        // A menu bar app that starts from `open`, or after a restart, can come up behind other windows.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            bringToFront()
+        }
     }
 }

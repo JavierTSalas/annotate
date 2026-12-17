@@ -489,7 +489,8 @@ struct ScreenRecordingStep: View {
 
     var body: some View {
         StepLayout(title: "Allow Screen Recording",
-                   text: "macOS asks once. Annotate finds the grant and restarts itself.", model: model) {
+                   text: "macOS asks once. Turn on Annotate in the top list. Annotate finds the grant and restarts itself.",
+                   model: model) {
             ZStack {
                 BrandTokens.ground
                 VStack(spacing: 16) {
@@ -513,27 +514,60 @@ struct ScreenRecordingStep: View {
                 }
             }
         } buttons: {
-            if status == .granted {
-                Button("Next") { model.next() }
-                    .buttonStyle(CoralButtonStyle())
-                    .keyboardShortcut(.defaultAction)
-            } else {
-                Button("Later") { model.next() }.buttonStyle(QuietButtonStyle())
-                Button(asked ? "Open System Settings Again" : "Open System Settings") {
-                    asked = true
-                    model.allowScreenRecording()
-                }
-                .buttonStyle(CoralButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .disabled(found)
-            }
+            ScreenRecordingButtons(model: model, status: status, asked: $asked)
         }
     }
 
     private var statusText: String {
-        if model.restarting || status == .needsRestart { return "Access found. Restarting…" }
-        if status == .granted { return "Access found." }
-        return asked ? "Waiting for access. Turn on Annotate in the list." : "Annotate records the screen only while you record."
+        ScreenRecordingCopy.status(status, restarting: model.restarting, asked: asked)
+    }
+}
+
+/// The words under the switch of the Screen Recording step.
+enum ScreenRecordingCopy {
+    /// "Restarting…" shows only when the restart runs, never for the state alone.
+    static func status(_ status: PermissionStatus, restarting: Bool, asked: Bool) -> String {
+        if restarting { return "Access found. Restarting…" }
+        switch status {
+        case .needsRestart: return "Access found. Restart Annotate to use it."
+        case .granted: return "Access found."
+        case .notAsked, .denied:
+            return asked ? "Waiting for access. Turn on Annotate in the top list."
+                : "Annotate records the screen only while you record."
+        }
+    }
+}
+
+/// The buttons of the Screen Recording step. A restart that takes more than 3 s offers "Restart Now".
+private struct ScreenRecordingButtons: View {
+    let model: OnboardingModel
+    let status: PermissionStatus
+    @Binding var asked: Bool
+
+    var body: some View {
+        if model.restarting {
+            if model.restartIsSlow { restartButton("Restart Now") }
+        } else if status == .granted {
+            Button("Next") { model.next() }
+                .buttonStyle(CoralButtonStyle())
+                .keyboardShortcut(.defaultAction)
+        } else if status == .needsRestart {
+            restartButton("Restart Annotate")
+        } else {
+            Button("Later") { model.next() }.buttonStyle(QuietButtonStyle())
+            Button(asked ? "Open System Settings Again" : "Open System Settings") {
+                asked = true
+                model.allowScreenRecording()
+            }
+            .buttonStyle(CoralButtonStyle())
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func restartButton(_ title: String) -> some View {
+        Button(title) { model.restartNow() }
+            .buttonStyle(CoralButtonStyle())
+            .keyboardShortcut(.defaultAction)
     }
 }
 
