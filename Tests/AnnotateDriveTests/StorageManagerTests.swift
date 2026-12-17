@@ -63,6 +63,8 @@ final class StorageManagerTests: XCTestCase {
         XCTAssertEqual(session.syncState, .done)
         XCTAssertEqual(session.reclaimableBytes, 200_000)
         XCTAssertEqual(session.files.filter(\.reclaimable).map(\.path), [recording])
+        XCTAssertEqual(session.files.first { $0.path == recording }?.kind, .recording)
+        XCTAssertEqual(session.files.first { $0.path == "SESSION.md" }?.kind, .text)
 
         let result = try await manager.offload(session: folder)
         XCTAssertEqual(result.offloaded, [recording])

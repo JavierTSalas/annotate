@@ -191,7 +191,7 @@ annotate sync pull --via drive-folder --from "~/Library/CloudStorage/GoogleDrive
 
 ## Local storage
 
-Sessions of the last 30 days stay whole on the Mac. In older sessions, recordings and files of 20 MB or more can leave the Mac after a verified sync, and come back on demand.
+Sessions of the last 30 days (setting `storage_keep_days`) stay whole on the Mac. `storage_auto_offload` (default true) lets the app offload old sessions after each sync. In older sessions, recordings and files of 20 MB or more can leave the Mac after a verified sync, and come back on demand.
 
 - A file leaves only when its sync job is done and the local fingerprint matches the synced one. In Google mode, Drive's MD5 and size must match the local file. In Drive-folder mode, the copy must exist with the same size.
 - `.annotate-offloaded.json` (hidden, never uploaded) lists the files that live only at the destination. `annotate sessions verify` counts them as present.

@@ -16,6 +16,8 @@ extension AnnotateSettings {
         case framesPerSecond = "frames_per_second"
         case sessionsRoot = "sessions_root"
         case syncMode = "sync_mode"
+        case storageKeepDays = "storage_keep_days"
+        case storageAutoOffload = "storage_auto_offload"
         case meetingRecording = "meeting_recording"
         case meetingCalendarLookup = "meeting_calendar_lookup"
         case transcriptLocale = "transcript_locale"
@@ -38,6 +40,8 @@ extension AnnotateSettings {
             case .framesPerSecond: return "Video frame rate: 15, 24, 30 or 60."
             case .sessionsRoot: return "Sessions folder. 'default' means ~/Movies/Annotate."
             case .syncMode: return "off, google_sign_in or drive_folder."
+            case .storageKeepDays: return "Days a session stays whole on this Mac, 1 to 3650. Older big files can live only in Drive."
+            case .storageAutoOffload: return "Move big files of old sessions to Drive after a verified sync: true or false."
             case .meetingRecording: return "When a call starts: off, offer or auto."
             case .meetingCalendarLookup: return "Read the calendar for the meeting title and invitees: true or false."
             case .transcriptLocale: return "Transcript language, for example en-US. 'system' means the system language."
@@ -73,6 +77,8 @@ extension AnnotateSettings {
         case .framesPerSecond: return String(framesPerSecond)
         case .sessionsRoot: return sessionsRoot ?? "default"
         case .syncMode: return syncMode.rawValue
+        case .storageKeepDays: return String(storageKeepDays)
+        case .storageAutoOffload: return String(storageAutoOffload)
         case .meetingRecording: return meetingRecording.rawValue
         case .meetingCalendarLookup: return String(meetingCalendarLookup)
         case .transcriptLocale: return transcriptLocale ?? "system"
@@ -132,6 +138,8 @@ extension AnnotateSettings {
                 throw fail("use one of \(SyncMode.allCases.map(\.rawValue).joined(separator: ", "))")
             }
             syncMode = mode
+        case .storageKeepDays: storageKeepDays = try int(1...3_650)
+        case .storageAutoOffload: storageAutoOffload = try bool()
         case .meetingRecording:
             guard let p = MeetingRecordingPolicy(rawValue: raw.lowercased()) else { throw fail("use off, offer or auto") }
             meetingRecording = p

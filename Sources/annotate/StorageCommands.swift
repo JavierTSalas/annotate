@@ -9,9 +9,9 @@ private func bytes(_ n: Int64) -> String {
 }
 
 private func storageManager(keepDays: Int?) throws -> StorageManager {
-    var policy = StoragePolicy()
-    if let keepDays { policy.keepDays = keepDays }
-    return StorageManager(sync: DriveSync(settings: try AnnotateSettings.load()), policy: policy)
+    var settings = try AnnotateSettings.load()
+    if let keepDays { settings.storageKeepDays = keepDays }
+    return StorageManager(settings: settings)
 }
 
 struct Storage: AsyncParsableCommand {
@@ -27,7 +27,7 @@ struct Storage: AsyncParsableCommand {
 
     struct Status: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Show local, offloaded and reclaimable space per session.")
-        @Option(help: "Days to keep whole. Default 30.") var keepDays: Int?
+        @Option(help: "Days to keep whole. Default: the storage_keep_days setting (30).") var keepDays: Int?
         @Flag(help: "Print JSON.") var json = false
 
         func run() async throws {
@@ -51,7 +51,7 @@ struct Storage: AsyncParsableCommand {
         @Argument(help: "A session folder.") var session: String?
         @Option(name: .customLong("file"), help: "A path inside the session. Repeat for more.") var files: [String] = []
         @Flag(help: "Also offload a session newer than --keep-days.") var force = false
-        @Option(help: "Days to keep whole. Default 30.") var keepDays: Int?
+        @Option(help: "Days to keep whole. Default: the storage_keep_days setting (30).") var keepDays: Int?
         @Flag(help: "Print JSON.") var json = false
 
         func run() async throws {

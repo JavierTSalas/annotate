@@ -35,6 +35,10 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     /// The folder that holds the sessions. Nil means `~/Movies/Annotate`.
     public var sessionsRoot: String?
     public var syncMode: SyncMode = .off
+    /// Days that a session stays whole on this Mac. Older recordings and big files can live only in Drive.
+    public var storageKeepDays: Int = 30
+    /// Move the big files of old sessions to Drive after a verified sync, without asking.
+    public var storageAutoOffload: Bool = true
     /// What happens when a meeting call starts: nothing, an offer to record, or a recording.
     public var meetingRecording: MeetingRecordingPolicy = .offer
     /// Look up the calendar event of a meeting, for its title and invitees.
@@ -63,6 +67,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         framesPerSecond = try c.decodeIfPresent(Int.self, forKey: .framesPerSecond) ?? d.framesPerSecond
         sessionsRoot = try c.decodeIfPresent(String.self, forKey: .sessionsRoot)
         syncMode = try c.decodeIfPresent(SyncMode.self, forKey: .syncMode) ?? d.syncMode
+        storageKeepDays = try c.decodeIfPresent(Int.self, forKey: .storageKeepDays) ?? d.storageKeepDays
+        storageAutoOffload = try c.decodeIfPresent(Bool.self, forKey: .storageAutoOffload) ?? d.storageAutoOffload
         meetingRecording = (try? c.decodeIfPresent(MeetingRecordingPolicy.self, forKey: .meetingRecording))
             ?? d.meetingRecording
         meetingCalendarLookup = try c.decodeIfPresent(Bool.self, forKey: .meetingCalendarLookup)
@@ -81,6 +87,11 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public func engineConfig(aspect: Double = 1.6) -> AnnotationEngine.Config {
         AnnotationEngine.Config(expiryMs: Int64(max(0, expirySeconds)) * 1000,
                                 momentGapMs: max(250, momentGapMs), aspect: aspect)
+    }
+
+    /// What stays on this Mac.
+    public var storagePolicy: StoragePolicy {
+        StoragePolicy(keepDays: max(1, storageKeepDays), autoOffload: storageAutoOffload)
     }
 
     /// The folder that holds the sessions.

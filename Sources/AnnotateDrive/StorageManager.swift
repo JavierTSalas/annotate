@@ -13,9 +13,20 @@ public enum StoredLocation: String, Codable, Sendable {
 }
 
 public struct StoredFile: Codable, Equatable, Sendable {
+    /// What the file is, for grouping on the Storage page.
+    public enum Kind: String, Codable, Sendable, CaseIterable {
+        /// Screen recording or audio.
+        case recording
+        /// Any other file of at least the policy's `minFileBytes`.
+        case large
+        case screenshot
+        /// Session text: SESSION.md, JSON, transcript, review page.
+        case text
+    }
+
     public var path: String
     public var size: Int64
-    public var tier: SyncPlan.Tier
+    public var kind: Kind
     public var location: StoredLocation
     /// True when the file may leave the Mac now (old session, synced, big enough).
     public var reclaimable: Bool
@@ -67,6 +78,12 @@ public actor StorageManager {
     private let root: URL
     private let clock: @Sendable () -> UTCStamp
 
+    /// What the app calls: the sync and the policy from the saved settings.
+    /// Pass the app's one `DriveSync` when it has one, so one engine owns the queue.
+    public init(settings: AnnotateSettings, sync: DriveSync? = nil) {
+        self.init(sync: sync ?? DriveSync(settings: settings), policy: settings.storagePolicy)
+    }
+
     public init(sync: DriveSync, policy: StoragePolicy = StoragePolicy(), root: URL? = nil,
                 clock: @escaping @Sendable () -> UTCStamp = { .now() }) {
         self.sync = sync
@@ -112,6 +129,15 @@ public actor StorageManager {
         return jobs.first { $0.state == .done } ?? jobs.first
     }
 
+    func kind(path: String, size: Int64) -> StoredFile.Kind {
+        switch SyncPlan.tier(forPath: path) {
+        case .recording: return .recording
+        case _ where size >= policy.minFileBytes: return .large
+        case .screenshot: return .screenshot
+        case .text: return .text
+        }
+    }
+
     func describe(folder: URL, queue: SyncQueue) throws -> SessionStorage {
         let manifest = try SessionStore.load(folder: folder)
         let now = clock()
@@ -123,14 +149,16 @@ public actor StorageManager {
             let synced = job?.files[item.path].map { $0.fingerprint == item.fingerprint } ?? false
             let reclaimable = old && synced && job?.state == .done
                 && policy.canOffload(path: item.path, size: item.fingerprint.size)
-            files.append(StoredFile(path: item.path, size: item.fingerprint.size, tier: item.tier,
+            files.append(StoredFile(path: item.path, size: item.fingerprint.size,
+                                    kind: kind(path: item.path, size: item.fingerprint.size),
                                     location: synced ? .local : .localNotSynced, reclaimable: reclaimable))
         }
         for (path, file) in offloaded.files where !files.contains(where: { $0.path == path }) {
-            files.append(StoredFile(path: path, size: file.fingerprint.size, tier: SyncPlan.tier(forPath: path),
+            files.append(StoredFile(path: path, size: file.fingerprint.size,
+                                    kind: kind(path: path, size: file.fingerprint.size),
                                     location: .offloaded, reclaimable: false))
         }
-        files.sort { ($0.tier, $0.path) < ($1.tier, $1.path) }
+        files.sort { (SyncPlan.tier(forPath: $0.path), $0.path) < (SyncPlan.tier(forPath: $1.path), $1.path) }
         let local = files.filter { $0.location != .offloaded }
         return SessionStorage(
             sessionId: manifest.id, folder: folder.path, title: manifest.title, startedAt: manifest.startedAt,
@@ -233,6 +261,8 @@ public actor StorageManager {
 
     /// Brings offloaded files back. Without `paths`, all of them. The file gets
     /// its old modification time back, so the next sync does not upload it again.
+    /// Progress goes from 0 to 1 over all bytes. Cancel the task to stop: the
+    /// partial download stays, and the next fetch continues from it.
     public func fetch(session folder: URL, paths: [String]? = nil,
                       progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> [String] {
         var record = OffloadManifest.load(folder: folder)
@@ -241,12 +271,15 @@ public actor StorageManager {
         var done: Int64 = 0
         var fetched: [String] = []
         for path in wanted {
+            try Task.checkCancellation()
             guard let entry = record.files[path] else { continue }
             let target = folder.appendingPathComponent(path)
             switch entry.destination {
             case .google:
                 guard let id = entry.remoteId else { throw SyncFailure(.permanent, "no Drive id for \(path)") }
-                try await DriveClient(auth: sync.auth).download(fileId: id, size: entry.fingerprint.size, to: target)
+                let base = done
+                try await DriveClient(auth: sync.auth).download(fileId: id, size: entry.fingerprint.size, to: target,
+                                                                progress: { progress(Double(base + $0) / Double(total)) })
                 if let md5 = entry.md5, try Self.md5(of: target) != md5 {
                     try? FileManager.default.removeItem(at: target)
                     throw SyncFailure(.permanent, "the downloaded \(path) does not match; try again")

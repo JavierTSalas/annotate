@@ -66,6 +66,7 @@ extension DriveClient {
     /// file replaces `destination`.
     public func download(fileId: String, size: Int64, to destination: URL, chunkSize: Int64 = 8 * 1024 * 1024,
                          maxAttempts: Int = 6,
+                         progress: @Sendable (Int64) -> Void = { _ in },
                          sleep: @Sendable (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0 * 1_000_000) })
         async throws {
         let fm = FileManager.default
@@ -83,6 +84,7 @@ extension DriveClient {
         let url = Self.url(Self.apiBase, "files/\(fileId)", ["alt": "media", "supportsAllDrives": "true"])
         var attempts = 0
         while offset < size {
+            try Task.checkCancellation()
             let end = min(size, offset + chunkSize) - 1
             let from = offset
             do {
@@ -113,6 +115,7 @@ extension DriveClient {
                 try handle.seek(toOffset: UInt64(offset))
                 try handle.write(contentsOf: response.body)
                 offset += Int64(response.body.count)
+                progress(offset)
                 attempts = 0
             } catch {
                 let driveError = DriveError.from(error)

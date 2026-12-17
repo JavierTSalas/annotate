@@ -13,6 +13,16 @@ final class LocalStorageTests: XCTestCase {
         XCTAssertTrue(policy.canOffload(path: "moments/a.png", size: 20 * 1024 * 1024))
     }
 
+    func testSettings() throws {
+        var s = AnnotateSettings()
+        XCTAssertEqual(s.storagePolicy, StoragePolicy())
+        try s.set(.storageKeepDays, to: "7")
+        try s.set(.storageAutoOffload, to: "false")
+        XCTAssertEqual(s.storagePolicy.keepDays, 7)
+        XCTAssertFalse(s.storagePolicy.autoOffload)
+        XCTAssertThrowsError(try s.set(.storageKeepDays, to: "0"))
+    }
+
     func testManifestRoundTripAndVerifier() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("offload-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
