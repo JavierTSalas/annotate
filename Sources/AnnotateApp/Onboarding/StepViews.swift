@@ -548,7 +548,7 @@ struct MeetTipStep: View {
 
     var body: some View {
         StepLayout(title: "One tip for Meet",
-                   text: "Share your entire screen. Meet hides ink in a window or tab share. Your recording always has it.",
+                   text: "Share your entire screen. Meet hides ink in a window or tab share. When a call starts, Annotate offers to record.",
                    model: model) {
             ZStack {
                 BrandTokens.ground

@@ -11,6 +11,7 @@ struct SettingsPaneView: View {
             switch pane {
             case .general: GeneralPane(store: store)
             case .recording: RecordingPane(store: store)
+            case .meetings: MeetingsPane(store: store)
             case .sync: SessionsPane(store: store)
             case .permissions: PermissionsPane()
             }
@@ -209,6 +210,30 @@ private struct RecordingPane: View {
 
     static func name(_ identifier: String) -> String {
         Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+    }
+}
+
+// MARK: Meetings
+
+private struct MeetingsPane: View {
+    let store: SettingsStore
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("When a call starts", selection: store.binding(\.meetingRecording)) {
+                    Text("Do nothing").tag(MeetingRecordingPolicy.off)
+                    Text("Offer to record").tag(MeetingRecordingPolicy.offer)
+                    Text("Record automatically").tag(MeetingRecordingPolicy.auto)
+                }
+                Toggle(isOn: store.binding(\.meetingCalendarLookup)) {
+                    Text("Read the calendar for title and invitees")
+                    Text("The session takes the name of the meeting.")
+                }
+            } header: { Text("Google Meet") } footer: {
+                Text("Automatic recording stops when the call ends.")
+            }
+        }
     }
 }
 
