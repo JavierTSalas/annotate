@@ -27,6 +27,12 @@ extension AppModel {
     func connectSettings() {
         AppHooks.openSettings = { SettingsWindow.show() }
         AppHooks.showOnboardingIfNeeded = { Onboarding.showIfNeeded() }
+        AppHooks.openSessions = { SessionsWindow.show(root: $0) }
+        let root = session.root
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            SessionsWindow.prewarm(root: root)
+        }
         SettingsStore.shared.observe { [weak self] old, new in
             self?.apply(old: old, new: new)
         }

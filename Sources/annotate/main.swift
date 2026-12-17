@@ -65,6 +65,9 @@ func sessionsSubcommands() -> [ParsableCommand.Type] {
     // K. Meeting review
     list += [Sessions.Render.self]
 
+    // L. Sessions app: `Sources/annotate/LibraryCommands.swift`
+    list += [Sessions.Library.self, Sessions.Review.self, Sessions.Insights.self]
+
     return list
 }
 

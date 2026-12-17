@@ -51,6 +51,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var onboardingCompleted: Bool = false
     /// The onboarding step to resume after the app restarts itself for a permission.
     public var onboardingStep: OnboardingStep?
+    /// The model that makes session insights through Claude Code. `off` sends nothing.
+    public var sessionInsightsModel: InsightsModel = .off
 
     public init() {}
 
@@ -84,6 +86,7 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? d.onboardingCompleted
         // An unknown step name from a newer version restarts onboarding at the first step.
         onboardingStep = (try? c.decodeIfPresent(OnboardingStep.self, forKey: .onboardingStep)) ?? nil
+        sessionInsightsModel = (try? c.decodeIfPresent(InsightsModel.self, forKey: .sessionInsightsModel)) ?? d.sessionInsightsModel
     }
 
     // MARK: Derived values

@@ -1,0 +1,261 @@
+import AnnotateCore
+import AppKit
+import AVFoundation
+import Observation
+
+/// The library of the Sessions window: every session under the root,
+/// searched off the main thread. A newer search drops the result of an older one.
+@MainActor
+@Observable
+final class LibraryModel {
+    let library: SessionLibrary
+    private(set) var hits: [LibraryHit] = []
+    private(set) var loaded = false
+    var selection: String?
+    /// A transcript hit asks the review to start at this position.
+    @ObservationIgnored private var pendingSeek: (id: String, ms: Int64)?
+    /// Changes at each pick, so that a second pick of the same session still seeks.
+    private(set) var seekToken = 0
+    var query = "" {
+        didSet { if query != oldValue { Task { await search() } } }
+    }
+
+    @ObservationIgnored private var generation = 0
+    /// Runs after each refresh, for example to start insights.
+    @ObservationIgnored var onRefresh: (() -> Void)?
+    @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
+    @ObservationIgnored private var timer: Timer?
+
+    init(library: SessionLibrary) {
+        self.library = library
+    }
+
+    var selectedEntry: LibraryEntry? {
+        hits.first { $0.entry.id == selection }?.entry ?? library.entries.first { $0.id == selection }
+    }
+
+    /// Reads the folder again, then runs the current search.
+    func refresh() async {
+        let library = self.library
+        generation += 1
+        let mine = generation
+        let q = query
+        let result = await Task.detached(priority: .userInitiated) { () -> [LibraryHit] in
+            library.refresh()
+            return library.search(q)
+        }.value
+        guard mine == generation else { return }
+        apply(result)
+        onRefresh?()
+    }
+
+    private func search() async {
+        let library = self.library
+        generation += 1
+        let mine = generation
+        let q = query
+        let result = await Task.detached(priority: .userInitiated) { library.search(q) }.value
+        guard mine == generation else { return }
+        apply(result)
+    }
+
+    private func apply(_ result: [LibraryHit]) {
+        hits = result
+        loaded = true
+        if selection == nil || !result.contains(where: { $0.entry.id == selection }) {
+            if query.isEmpty || selection == nil { selection = result.first?.entry.id }
+        }
+    }
+
+    func select(_ hit: LibraryHit) {
+        selection = hit.entry.id
+        pendingSeek = hit.offsetMs.map { (hit.entry.id, $0) }
+        seekToken += 1
+    }
+
+    func takePendingSeek(for id: String) -> Int64? {
+        guard let p = pendingSeek, p.id == id else { return nil }
+        pendingSeek = nil
+        return p.ms
+    }
+
+    /// Watches the root folder for new sessions, and polls the sync state.
+    func startWatching() {
+        stopWatching()
+        try? FileManager.default.createDirectory(at: library.root, withIntermediateDirectories: true)
+        let fd = open(library.root.path, O_EVTONLY)
+        if fd >= 0 {
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete],
+                                                                   queue: .main)
+            source.setEventHandler { [weak self] in
+                Task { @MainActor in await self?.refresh() }
+            }
+            source.setCancelHandler { close(fd) }
+            source.resume()
+            watcher = source
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+    }
+
+    func stopWatching() {
+        watcher?.cancel()
+        watcher = nil
+        timer?.invalidate()
+        timer = nil
+    }
+}
+
+/// Playback and the transcript position of one open session.
+@MainActor
+@Observable
+final class ReviewModel {
+    let review: SessionReview
+    /// The library row: updated when the sync state or the insights change.
+    var entry: LibraryEntry
+    let player: AVPlayer?
+    private(set) var currentMs: Int64 = 0
+    private(set) var isPlaying = false
+    private(set) var rate: Float = 1
+    private(set) var activeLine: Int?
+    /// The transcript scrolls with playback until the person scrolls or searches.
+    var follow = true
+    private(set) var matches: [Int] = []
+    private(set) var matchCursor = 0
+    var transcriptQuery = "" {
+        didSet {
+            matches = review.search(transcriptQuery)
+            matchCursor = 0
+        }
+    }
+
+    @ObservationIgnored private var observer: Any?
+
+    static let rates: [Float] = [1, 1.25, 1.5, 1.75, 2]
+
+    init(review: SessionReview, entry: LibraryEntry) {
+        self.review = review
+        self.entry = entry
+        if let url = review.recordingURL {
+            let item = AVPlayerItem(url: url)
+            let player = AVPlayer(playerItem: item)
+            player.actionAtItemEnd = .pause
+            self.player = player
+        } else {
+            player = nil
+        }
+        observer = player?.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { self?.tick(t) }
+        }
+    }
+
+    /// Stops playback and removes the observer. Call when the view goes away.
+    func close() {
+        player?.pause()
+        if let observer { player?.removeTimeObserver(observer) }
+        observer = nil
+    }
+
+    private func tick(_ t: CMTime) {
+        guard t.isNumeric else { return }
+        setPosition(Int64((t.seconds * 1000).rounded()))
+        isPlaying = (player?.rate ?? 0) > 0
+    }
+
+    private func setPosition(_ ms: Int64) {
+        currentMs = min(max(0, ms), review.durationMs)
+        let line = review.lineIndex(atMs: currentMs)
+        if line != activeLine { activeLine = line }
+    }
+
+    func seek(toMs ms: Int64, play: Bool = false) {
+        setPosition(ms)
+        follow = true
+        player?.seek(to: CMTime(value: currentMs, timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+        if play { self.play() }
+    }
+
+    func skip(byMs delta: Int64) { seek(toMs: currentMs + delta) }
+
+    func play() {
+        guard let player else { return }
+        if currentMs >= review.durationMs - 100 { seek(toMs: 0) }
+        player.playImmediately(atRate: rate)
+        isPlaying = true
+    }
+
+    func pause() {
+        player?.pause()
+        isPlaying = false
+    }
+
+    func togglePlay() { isPlaying ? pause() : play() }
+
+    func setRate(_ r: Float) {
+        rate = r
+        if isPlaying { player?.rate = r }
+    }
+
+    /// J K L: back, pause, forward. A second L or J doubles the speed.
+    func shuttle(_ key: Character) {
+        switch key {
+        case "k": pause()
+        case "l":
+            if isPlaying, let i = Self.rates.firstIndex(of: rate), i + 1 < Self.rates.count { setRate(Self.rates[i + 1]) } else { play() }
+        case "j": skip(byMs: -10_000)
+        default: break
+        }
+    }
+
+    /// Jumps to the next search match and returns its line.
+    @discardableResult
+    func nextMatch(backward: Bool = false) -> Int? {
+        guard !matches.isEmpty else { return nil }
+        let line = matches[matchCursor % matches.count]
+        matchCursor = backward ? (matchCursor - 1 + matches.count) % matches.count : (matchCursor + 1) % matches.count
+        seek(toMs: review.transcript[line].offsetMs)
+        return line
+    }
+
+    // MARK: Actions
+
+    func copyMoment(_ marker: SessionReview.Marker) {
+        copy(review.markdown(for: marker))
+    }
+
+    func copyForAgent() {
+        let review = self.review
+        Task {
+            let text = await Task.detached { (try? review.agentMarkdown()) ?? "" }.value
+            copy(text)
+        }
+    }
+
+    private func copy(_ text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+    }
+
+    func openInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([review.folder])
+    }
+
+    var driveLink: URL? { entry.sync.link.flatMap(URL.init(string:)) }
+
+    func openInDrive() {
+        guard let url = driveLink else { return }
+        if url.isFileURL { NSWorkspace.shared.activateFileViewerSelecting([url]) } else { NSWorkspace.shared.open(url) }
+    }
+
+    var reviewPage: URL? {
+        let url = review.folder.appendingPathComponent("review.html")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func openReviewPage() {
+        guard let page = reviewPage else { return }
+        NSWorkspace.shared.open(page)
+    }
+}
