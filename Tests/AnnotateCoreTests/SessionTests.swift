@@ -166,4 +166,16 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(merged.filter { $0.speaker == .me }.count, 3)
         XCTAssertEqual(merged.map(\.startedAt), merged.map(\.startedAt).sorted())
     }
+
+    func testARecordingWithAnUnknownAudioSourceStillLoads() throws {
+        let json = """
+        {"file":"recording_2026-12-17T04-49-00.120Z.mp4","started_at":"2026-12-17T04:49:00.120Z",
+         "audio_tracks":[{"index":1,"source":"mix"},{"index":2,"source":"system","speaker":"others"},
+                         {"index":3,"source":"microphone","speaker":"me"},
+                         {"index":4,"source":"a_future_source","speaker":"others"}]}
+        """
+        let recording = try AnnotateJSON.decoder().decode(Recording.self, from: Data(json.utf8))
+        XCTAssertEqual(recording.audioTracks.map(\.source), [.mix, .system, .microphone])
+        XCTAssertEqual(recording.audioTrack(.microphone)?.index, 3)
+    }
 }
