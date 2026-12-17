@@ -13,6 +13,10 @@ public struct ReviewLibrary: Codable, Sendable, Equatable {
         public var hasTranscript: Bool
         /// Talk share of `me`, 0 to 1. Nil without a transcript.
         public var meShare: Double?
+        /// `Google Meet · Weekly sync`, when the session has a meeting.
+        public var meeting: String?
+        /// Names of the invitees, for search.
+        public var invited: [String]
         /// Every transcript line, for search: page time, speaker, words.
         public var segments: [ReviewData.Segment]
     }
@@ -32,6 +36,8 @@ public struct ReviewLibrary: Codable, Sendable, Equatable {
                          durationMs: data.durationMs, moments: data.moments.count, hasRecording: data.video != nil,
                          hasTranscript: data.hasTranscript,
                          meShare: data.hasTranscript ? data.talk.first { $0.speaker == .me }?.share : nil,
+                         meeting: data.meeting.map { m in [m.providerName, m.title].compactMap { $0 }.joined(separator: " · ") },
+                         invited: data.meeting?.invited.map(\.label) ?? [],
                          segments: data.segments)
         }
         return ReviewLibrary(root: root.path, generatedBy: "Annotate \(AnnotateVersion.current)",

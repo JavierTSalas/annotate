@@ -38,6 +38,34 @@ public struct ReviewData: Codable, Sendable, Equatable {
         public var share: Double
     }
 
+    /// The meeting of the session, from `session.json`. Calendar invitees are
+    /// people who were invited, not people who attended.
+    public struct Meeting: Codable, Sendable, Equatable {
+        public struct Invitee: Codable, Sendable, Equatable {
+            /// Name, else email.
+            public var label: String
+            public var organizer: Bool
+            /// Calendar response, for example `accepted`.
+            public var response: String?
+        }
+
+        /// `Google Meet`
+        public var providerName: String
+        public var title: String?
+        /// `abc-defg-hij`
+        public var code: String?
+        public var invited: [Invitee]
+
+        init(_ m: MeetingInfo) {
+            providerName = m.providerName
+            title = m.title
+            code = m.code
+            invited = m.participants.filter { $0.isSelf != true }.map {
+                Invitee(label: $0.label, organizer: $0.organizer ?? false, response: $0.response)
+            }
+        }
+    }
+
     public struct Moment: Codable, Sendable, Equatable {
         public var id: String
         public var index: Int
@@ -60,6 +88,8 @@ public struct ReviewData: Codable, Sendable, Equatable {
     public var schemaVersion: Int
     public var generatedBy: String
     public var session: Session
+    /// Absent when no meeting was detected.
+    public var meeting: Meeting?
     /// Absent when the session has no recording. The page then shows moments only.
     public var video: Video?
     /// The UTC time of page time 0.
@@ -115,6 +145,7 @@ public struct ReviewData: Codable, Sendable, Equatable {
             schemaVersion: 1,
             generatedBy: "Annotate \(AnnotateVersion.current)",
             session: Session(id: m.id, title: title, startedAt: m.startedAt, endedAt: m.endedAt),
+            meeting: m.meeting.map(Meeting.init),
             video: recording.map {
                 Video(file: $0.file, startedAt: $0.startedAt, widthPx: $0.widthPx, heightPx: $0.heightPx,
                       audioTrack: $0.audioTrack(.mix)?.index)

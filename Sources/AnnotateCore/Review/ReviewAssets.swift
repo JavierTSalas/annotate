@@ -45,6 +45,9 @@ header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; bord
 .titles h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta { color: var(--text2); font-size: 13px; display: flex; gap: 14px; flex-wrap: wrap; }
 .talk { flex: none; width: 260px; }
+.meet { color: var(--text2); font-size: 13px; display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 2px; }
+.meet b { color: var(--text); font-weight: 500; }
+.meet .invited { color: var(--text3); }
 .talk-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--raised); margin: 6px 0 4px; }
 .talk-bar span { display: block; height: 100%; }
 .talk-legend { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); }
@@ -261,6 +264,21 @@ mark.current { background: rgba(255,210,138,.6); }
       ])
     ]);
   }
+  // The meeting, when Annotate found one. Calendar invitees did not always attend, so they are "Invited".
+  function meetingNode() {
+    var m = D.meeting;
+    if (!m) return null;
+    var head = [m.provider_name, m.title].filter(Boolean).join(" \u00B7 ");
+    var kids = [el("b", { text: head })];
+    if (m.code) kids.push(el("span", { class: "mono", text: m.code }));
+    var inv = m.invited || [];
+    if (inv.length) {
+      var names = inv.map(function (p) { return p.label + (p.organizer ? " (organizer)" : ""); });
+      var shown = names.slice(0, 6).join(", ") + (names.length > 6 ? " +" + (names.length - 6) + " more" : "");
+      kids.push(el("span", { class: "invited", title: names.join("\n"), text: "Invited: " + shown }));
+    }
+    return el("div", { class: "meet", "aria-label": "Meeting" }, kids);
+  }
   var header = el("header", {}, [
     el("span", { class: "brand", html: MARK, title: "Annotate" }),
     el("div", { class: "titles" }, [
@@ -269,7 +287,8 @@ mark.current { background: rgba(255,210,138,.6); }
         el("span", { text: dateText }), lengthNode,
         el("span", { text: moments.length + (moments.length === 1 ? " moment" : " moments") }),
         D.has_transcript ? null : el("span", { text: "No transcript" })
-      ])
+      ]),
+      meetingNode()
     ]),
     talkNode,
     el("button", { class: "btn", html: ICON.link + "Copy link at " , onclick: function () { copy(pageURL("t=" + (P.time() / 1000).toFixed(1)), "Link copied"); } }, [el("span", { class: "mono", id: "linktime", text: "0:00" })])
@@ -657,6 +676,7 @@ header .root { color: var(--text3); font-size: 13px; margin-left: auto; max-widt
 .row:hover { border-color: rgba(255,255,255,.22); }
 .row h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .meta { color: var(--text2); font-size: 13px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.invited { color: var(--text3); }
 .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--text2); }
 .badge.coral { background: rgba(255,91,69,.14); color: var(--coral-hover); }
 .talk { width: 200px; align-self: center; white-space: nowrap; }
@@ -707,7 +727,8 @@ mark { background: rgba(255,210,138,.3); color: inherit; border-radius: 3px; }
     list.innerHTML = "";
     var shown = 0, lineHits = 0;
     L.sessions.forEach(function (s) {
-      var titleHit = words.every(function (w) { return s.title.toLowerCase().indexOf(w) >= 0 || s.id.toLowerCase().indexOf(w) >= 0; });
+      var about = [s.title, s.id, s.meeting || ""].concat(s.invited || []).join(" ").toLowerCase();
+      var titleHit = words.every(function (w) { return about.indexOf(w) >= 0; });
       var hits = words.length ? s.segments.filter(function (g) { var t = g.text.toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); }) : [];
       if (words.length && !titleHit && !hits.length) return;
       shown++; lineHits += hits.length;
@@ -718,6 +739,8 @@ mark { background: rgba(255,210,138,.3); color: inherit; border-radius: 3px; }
       var d = new Date(s.started_at);
       meta.appendChild(el("span", null, isNaN(d) ? s.started_at : d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })));
       if (s.duration_ms) meta.appendChild(el("span", "mono", clock(s.duration_ms)));
+      if (s.meeting) meta.appendChild(el("span", null, s.meeting));
+      if ((s.invited || []).length) { var inv = el("span", "invited"); highlight(inv, "Invited: " + s.invited.slice(0, 5).join(", ") + (s.invited.length > 5 ? " +" + (s.invited.length - 5) : ""), words); meta.appendChild(inv); }
       meta.appendChild(el("span", "badge" + (s.moments ? " coral" : ""), s.moments + (s.moments === 1 ? " moment" : " moments")));
       if (!s.has_recording) meta.appendChild(el("span", "badge", "No recording"));
       if (!s.has_transcript) meta.appendChild(el("span", "badge", "No transcript"));

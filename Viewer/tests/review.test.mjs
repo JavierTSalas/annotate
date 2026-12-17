@@ -9,6 +9,9 @@ import { createRequire } from 'module';
 import assert from 'assert/strict';
 import { pathToFileURL } from 'url';
 const { chromium } = createRequire(import.meta.url)('playwright');
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 const [folder, server] = process.argv.slice(2);
 if (!folder) { console.error('usage: review.test.mjs SESSION_FOLDER [SERVER_URL]'); process.exit(2); }
@@ -133,6 +136,24 @@ await test('no review-data.js shows how to make it', async () => {
   await p.goto(page_url);
   assert.match(await p.textContent('body'), /annotate sessions render/);
   await p.close();
+});
+
+await test('a meeting shows in the header with its invitees', async () => {
+  // A copy of the page with a meeting added to the data.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-meeting-'));
+  fs.copyFileSync(folder + '/review.html', dir + '/review.html');
+  const data = fs.readFileSync(folder + '/review-data.js', 'utf8').replace('window.ANNOTATE_REVIEW = {',
+    'window.ANNOTATE_REVIEW = {"meeting":{"provider_name":"Google Meet","title":"Weekly sync","code":"abc-defg-hij","invited":[{"label":"Priya Shah","organizer":true},{"label":"sam@example.com","organizer":false}]},');
+  fs.writeFileSync(dir + '/review-data.js', data);
+  const p = await open(pathToFileURL(dir + '/review.html').href);
+  const text = await p.textContent('.meet');
+  assert.match(text, /Google Meet · Weekly sync/);
+  assert.match(text, /abc-defg-hij/);
+  assert.match(text, /Invited: Priya Shah \(organizer\), sam@example.com/);
+  await p.close();
+  const plain = await open(page_url);
+  assert.equal(await plain.locator('.meet').count(), 0, 'no meeting, no line');
+  await plain.close();
 });
 
 if (server) {

@@ -57,6 +57,28 @@ final class ReviewTests: XCTestCase {
         XCTAssertEqual(ReviewData.build(manifest: m, transcript: []).video?.audioTrack, 2, "Find the mix by source")
     }
 
+    func testMeetingShowsInvitedPeople() throws {
+        var m = try SessionStore.load(folder: Self.example)
+        XCTAssertNil(ReviewData.build(manifest: m, transcript: []).meeting, "No meeting, no change")
+        m.meeting = MeetingInfo(provider: .googleMeet, providerName: "Google Meet", title: "Weekly sync", code: "abc-defg-hij",
+                                participants: [
+                                    MeetingParticipant(name: "Priya Shah", email: "priya@example.com", source: .calendar, organizer: true, response: "accepted"),
+                                    MeetingParticipant(email: "sam@example.com", source: .calendar),
+                                    MeetingParticipant(name: "Me", source: .calendar, isSelf: true),
+                                ])
+        let meeting = try XCTUnwrap(ReviewData.build(manifest: m, transcript: []).meeting)
+        XCTAssertEqual(meeting.providerName, "Google Meet")
+        XCTAssertEqual(meeting.code, "abc-defg-hij")
+        XCTAssertEqual(meeting.invited.map(\.label), ["Priya Shah", "sam@example.com"], "Self is left out; email when no name")
+        XCTAssertEqual(meeting.invited.map(\.organizer), [true, false])
+
+        let folder = try copyExample()
+        try AnnotateJSON.encoder().encode(m).write(to: folder.appendingPathComponent(SessionStore.manifestName))
+        let entry = try XCTUnwrap(ReviewLibrary.scan(root: root).sessions.first)
+        XCTAssertEqual(entry.meeting, "Google Meet · Weekly sync")
+        XCTAssertEqual(entry.invited, ["Priya Shah", "sam@example.com"])
+    }
+
     func testNoRecordingAndNoTranscript() throws {
         let manifest = SessionManifest(
             id: "2026-12-17T04-48-59Z", startedAt: start, endedAt: start.advanced(byMilliseconds: 60_000),

@@ -39,6 +39,9 @@ header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; bord
 .titles h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta { color: var(--text2); font-size: 13px; display: flex; gap: 14px; flex-wrap: wrap; }
 .talk { flex: none; width: 260px; }
+.meet { color: var(--text2); font-size: 13px; display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 2px; }
+.meet b { color: var(--text); font-weight: 500; }
+.meet .invited { color: var(--text3); }
 .talk-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--raised); margin: 6px 0 4px; }
 .talk-bar span { display: block; height: 100%; }
 .talk-legend { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); }
@@ -255,6 +258,21 @@ mark.current { background: rgba(255,210,138,.6); }
       ])
     ]);
   }
+  // The meeting, when Annotate found one. Calendar invitees did not always attend, so they are "Invited".
+  function meetingNode() {
+    var m = D.meeting;
+    if (!m) return null;
+    var head = [m.provider_name, m.title].filter(Boolean).join(" \u00B7 ");
+    var kids = [el("b", { text: head })];
+    if (m.code) kids.push(el("span", { class: "mono", text: m.code }));
+    var inv = m.invited || [];
+    if (inv.length) {
+      var names = inv.map(function (p) { return p.label + (p.organizer ? " (organizer)" : ""); });
+      var shown = names.slice(0, 6).join(", ") + (names.length > 6 ? " +" + (names.length - 6) + " more" : "");
+      kids.push(el("span", { class: "invited", title: names.join("\n"), text: "Invited: " + shown }));
+    }
+    return el("div", { class: "meet", "aria-label": "Meeting" }, kids);
+  }
   var header = el("header", {}, [
     el("span", { class: "brand", html: MARK, title: "Annotate" }),
     el("div", { class: "titles" }, [
@@ -263,7 +281,8 @@ mark.current { background: rgba(255,210,138,.6); }
         el("span", { text: dateText }), lengthNode,
         el("span", { text: moments.length + (moments.length === 1 ? " moment" : " moments") }),
         D.has_transcript ? null : el("span", { text: "No transcript" })
-      ])
+      ]),
+      meetingNode()
     ]),
     talkNode,
     el("button", { class: "btn", html: ICON.link + "Copy link at " , onclick: function () { copy(pageURL("t=" + (P.time() / 1000).toFixed(1)), "Link copied"); } }, [el("span", { class: "mono", id: "linktime", text: "0:00" })])
