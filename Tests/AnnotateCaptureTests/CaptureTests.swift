@@ -136,6 +136,46 @@ final class ResamplerTests: XCTestCase {
         let value = pcm.floatChannelData![1][4799]
         XCTAssertEqual(value, 0)
     }
+
+    /// Output times count the samples, so a sample that gets lost moves all later sound.
+    /// `AVAudioConverter` keeps what it did not ask for, and takes no new input until it is used.
+    func testALargeBufferLosesNoSamples() throws {
+        for (rate, channels, interleaved) in [(44_100.0, 2, false), (24_000.0, 1, false), (48_000.0, 2, false), (44_100.0, 2, true)] {
+            for large in [0.02, 0.1, 0.15, 0.2, 0.3, 1.2] {
+                let r = AudioResampler(sampleRate: 48_000, channels: 2, report: AudioTrackReport(source: "test", index: 1))
+                let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
+                                                         channels: AVAudioChannelCount(channels), interleaved: interleaved))
+                let start = CMTime(value: 480_000, timescale: 48_000)
+                let click = Int(1.5 * rate)
+                var sent = 0, got = 0
+                var heard: Double?
+                var buffers = 0
+                while Double(sent) / rate < 2 {
+                    // The third buffer is the large one: the converter already runs.
+                    let count = Int((buffers == 2 ? large : 0.02) * rate)
+                    buffers += 1
+                    let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)))
+                    pcm.frameLength = AVAudioFrameCount(count)
+                    let data = try XCTUnwrap(pcm.floatChannelData)
+                    for c in 0..<channels {
+                        for i in 0..<count { data[c][i * pcm.stride] = (click..<click + Int(rate * 0.005)).contains(sent + i) ? 0.5 : 0 }
+                    }
+                    let time = start + CMTime(value: CMTimeValue(sent), timescale: CMTimeScale(rate))
+                    sent += count
+                    guard let out = try r.process(AudioBuffers.sampleBuffer(from: pcm, presentationTime: time)),
+                          let converted = try AudioBuffers.pcmBuffer(from: out), let samples = converted.floatChannelData else { continue }
+                    let at = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(out) - start)
+                    if heard == nil, let i = (0..<Int(converted.frameLength)).first(where: { abs(samples[0][$0]) > 0.15 }) {
+                        heard = at + Double(i) / 48_000
+                    }
+                    got += Int(converted.frameLength)
+                    let behind = Double(sent) / rate - Double(got) / 48_000
+                    XCTAssertLessThan(behind, 0.002, "\(Int(rate)) Hz, \(large) s: the converter keeps \(behind) s")
+                }
+                XCTAssertEqual(try XCTUnwrap(heard), 1.5, accuracy: 0.001, "\(Int(rate)) Hz, one buffer of \(large) s")
+            }
+        }
+    }
 }
 
 final class MixerTests: XCTestCase {
@@ -453,6 +493,24 @@ final class RecorderTests: XCTestCase {
         XCTAssertLessThan(times.max()! - times.min()!, 0.02, "\(firstClick)")
         // The source starts just before frame 0, so the click is near 1.0 s.
         XCTAssertEqual(firstClick[2]!, 1.0, accuracy: 0.25)
+    }
+
+    /// A busy Mac or build server sends 150 ms of system audio in one buffer. It must not
+    /// move the sound that follows: the system track was 40 ms early.
+    func testAClickLinesUpAfterOneLargeBuffer() async throws {
+        var options = SyntheticCaptureSource.Options()
+        options.clicks = [1.0]
+        options.systemAudioStalls = [0.3...0.45]
+        let (recorder, _) = try makeRecorder(RecordingSettings(), options: options)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(2))
+        let result = try await recorder.stop()
+        var click: [Int: Double] = [:]
+        for index in [1, 2, 3] {
+            let s = try await samples(of: result.file, audioTrack: index)
+            click[index] = Double(try XCTUnwrap(s.firstIndex { abs($0) > 0.15 }, "track \(index) has no click")) / 48_000
+        }
+        XCTAssertLessThan(click.values.max()! - click.values.min()!, 0.02, "\(click), audio: \(result.audio)")
     }
 
     func testRawAudioMatchesTheTracks() async throws {

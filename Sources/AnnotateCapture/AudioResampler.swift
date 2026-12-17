@@ -117,10 +117,10 @@ final class AudioResampler {
         guard let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else {
             throw CaptureError.writer("cannot allocate an audio buffer")
         }
-        let feed = OneShotInput(input)
+        let feed = InputFeed(input)
         var error: NSError?
-        let status = converter.convert(to: output, error: &error) { _, inputStatus in
-            feed.next(inputStatus)
+        let status = converter.convert(to: output, error: &error) { wanted, inputStatus in
+            feed.next(wanted, inputStatus)
         }
         if status == .error { throw CaptureError.writer("audio conversion: \(error?.localizedDescription ?? "unknown")") }
         guard output.frameLength > 0 else { return nil }
@@ -144,20 +144,34 @@ final class AudioResampler {
 
 /// Gives one buffer to an `AVAudioConverter` input block, then says
 /// "no data now" so the converter keeps its state for the next call.
-private final class OneShotInput: @unchecked Sendable {
+///
+/// It never gives more frames than the converter asks for (at most 4096). The
+/// converter keeps what is over, fills its next outputs from that and does not
+/// ask for input then, so the next buffers were lost. One buffer of 150 ms made
+/// all later audio 40 ms early.
+private final class InputFeed: @unchecked Sendable {
     private let buffer: AVAudioPCMBuffer
-    private var used = false
+    private var given: AVAudioFrameCount = 0
+    /// The converter reads it after the block returns.
+    private var part: AVAudioPCMBuffer?
 
     init(_ buffer: AVAudioPCMBuffer) { self.buffer = buffer }
 
-    func next(_ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
-        if used {
+    func next(_ wanted: AVAudioPacketCount,
+              _ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        let count = min(max(wanted, 1), buffer.frameLength - given)
+        guard count > 0 else {
             status.pointee = .noDataNow
             return nil
         }
-        used = true
+        part = count == buffer.frameLength ? buffer : AudioBuffers.slice(buffer, from: given, frames: count)
+        guard let part else {
+            status.pointee = .noDataNow
+            return nil
+        }
+        given += count
         status.pointee = .haveData
-        return buffer
+        return part
     }
 }
 
@@ -174,6 +188,20 @@ public enum AudioBuffers {
         out.frameLength = AVAudioFrameCount(left)
         for c in 0..<Int(pcm.format.channelCount) {
             dst[c].update(from: src[c].advanced(by: count), count: left)
+        }
+        return out
+    }
+
+    /// A copy of `frames` frames of a PCM buffer of any format.
+    static func slice(_ pcm: AVAudioPCMBuffer, from start: AVAudioFrameCount, frames: AVAudioFrameCount) -> AVAudioPCMBuffer? {
+        guard start + frames <= pcm.frameLength,
+              let out = AVAudioPCMBuffer(pcmFormat: pcm.format, frameCapacity: frames) else { return nil }
+        out.frameLength = frames
+        let bytesPerFrame = Int(pcm.format.streamDescription.pointee.mBytesPerFrame)
+        let source = UnsafeMutableAudioBufferListPointer(pcm.mutableAudioBufferList)
+        for (from, to) in zip(source, UnsafeMutableAudioBufferListPointer(out.mutableAudioBufferList)) {
+            guard let from = from.mData, let to = to.mData else { return nil }
+            memcpy(to, from + Int(start) * bytesPerFrame, Int(frames) * bytesPerFrame)
         }
         return out
     }
