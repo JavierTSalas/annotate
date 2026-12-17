@@ -194,7 +194,8 @@ final class SessionsWindowTests: XCTestCase {
         state.storage.freeUpAll()
         for _ in 0..<100 where state.storage.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(state.storage.notice, "Freed 1.2 GB. The files stay in Drive.")
-        XCTAssertEqual(await fake.calls.value, ["auto"])
+        let calls = await fake.calls.value
+        XCTAssertEqual(calls, ["auto"])
     }
 
     func testOffloadedRecordingShowsDrivePlaceholder() async throws {
