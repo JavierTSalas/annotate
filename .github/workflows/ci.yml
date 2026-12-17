@@ -1,14 +1,10 @@
 name: CI
 
-# Thread branches get CI through their pull request (a draft is enough).
-# A push runs CI only on the base branch, so each commit builds once.
+# Not a gate. The person's Mac is the gate: a change is verified there,
+# in under a minute. This workflow runs only when started by hand
+# (Actions tab, "Run workflow"), for example to check a Linux build.
 on:
-  push:
-    branches:
-      - claude/project-thread-6q9s1f
-      - master
-      - main
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

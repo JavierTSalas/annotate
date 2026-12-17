@@ -2,20 +2,8 @@ name: Sessions window snapshots
 
 # Renders the Sessions window offscreen on macOS and keeps the PNGs as a
 # build artifact, so the UI can be reviewed without a Mac. Workstream L.
+# Not run on push. Start it by hand (Actions tab, "Run workflow").
 on:
-  push:
-    # Only the owner's branches and the base. A merge of the base into
-    # another thread's branch must not take a macOS runner for this.
-    branches:
-      - claude/project-thread-x7luko
-      - "claude/sessions-**"
-      - claude/project-thread-6q9s1f
-    paths:
-      - "Sources/AnnotateApp/Sessions/**"
-      - "Sources/AnnotateCore/Library/**"
-      - "Tests/AnnotateAppTests/SessionsWindowTests.swift"
-      - "Tests/AnnotateAppTests/SessionsDemo.swift"
-      - ".github/workflows/sessions-snapshots.yml"
   workflow_dispatch:
 
 concurrency:

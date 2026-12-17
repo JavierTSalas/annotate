@@ -330,6 +330,16 @@ final class DriveSettingsTests: XCTestCase {
                        dir.appendingPathComponent("sync-queue.json").path)
     }
 
+    /// A test run must never read or change the real sign-in, or make macOS ask for it.
+    func testTestsNeverReachTheKeychain() throws {
+        let store = KeychainTokenStore(service: "app.annotate.test-\(UUID().uuidString)")
+        XCTAssertTrue(KeychainTokenStore.isTesting)
+        XCTAssertNil(try store.load())
+        XCTAssertThrowsError(try store.delete())
+        XCTAssertThrowsError(try store.save(OAuthTokens(accessToken: "a", refreshToken: "r", expiresAt: .now(), scope: "s", email: nil)))
+        XCTAssertNil(try KeychainTokenStore().load())
+    }
+
     func testTokenStoreChoice() {
         XCTAssertTrue(TokenStores.standard(environment: ["ANNOTATE_TOKEN_FILE": "/tmp/t.json"]) is FileTokenStore)
         XCTAssertTrue(TokenStores.standard(environment: [:]) is KeychainTokenStore)

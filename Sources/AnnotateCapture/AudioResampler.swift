@@ -30,8 +30,9 @@ public struct AudioTrackReport: Sendable, Codable, Equatable {
     /// Times the input clock drifted more than `AudioResampler.maxDriftMs`
     /// from the sample count and the timeline was re-anchored to it.
     public var driftResets: Int = 0
-    /// Seconds from the start of the recording of each break of 100 ms or
-    /// more that was filled with silence. At most 50.
+    /// Seconds from the start of the recording of each break of the source of
+    /// 100 ms or more that was filled with silence. At most 50. The padding
+    /// from the last audio to the end of the video is not a break.
     public var gapsAt: [Double] = []
 
     public init(source: String, index: Int) {

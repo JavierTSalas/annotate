@@ -1,31 +1,32 @@
 import AnnotateCore
+import AnnotateSpeech
 import AppKit
 import SwiftUI
 
 struct SettingsPaneView: View {
     let pane: SettingsWindow.Pane
     let store: SettingsStore
+    var state: SessionsState?
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 16) {
+            if let error = store.lastError {
+                Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Palette.coralText)
+            }
             switch pane {
-            case .general: GeneralPane(store: store)
+            case .general: GeneralPane(store: store, state: state)
             case .recording: RecordingPane(store: store)
+            case .notices: NoticesPane(store: store)
             case .meetings: MeetingsPane(store: store)
-            case .sync: SessionsPane(store: store)
+            case .sync: SessionsPane(store: store, state: state)
+            case .ai: AIPane(store: store, state: state)
+            case .agents: AgentsPane(store: store, state: state)
             case .permissions: PermissionsPane()
             }
         }
-        .formStyle(.grouped)
-        .scrollDisabled(true)
-        .frame(width: 520)
-        .fixedSize(horizontal: false, vertical: true)
-        .tint(BrandTokens.coral)
-        .overlay(alignment: .bottom) {
-            if let error = store.lastError {
-                Text(error).font(.caption).foregroundStyle(.red).padding(8)
-            }
-        }
+        .settingsCards()
+        .tint(Palette.coral)
+        .background(Palette.ground)
     }
 }
 
@@ -33,6 +34,7 @@ struct SettingsPaneView: View {
 
 private struct GeneralPane: View {
     let store: SettingsStore
+    var state: SessionsState?
 
     static let expiryChoices: [(String, Int)] = [("15 seconds", 15), ("30 seconds", 30), ("1 minute", 60),
                                                  ("2 minutes", 120), ("5 minutes", 300), ("Never", 0)]
@@ -43,7 +45,7 @@ private struct GeneralPane: View {
         Form {
             Section {
                 LabeledContent("Hotkey") { HotkeyField(store: store) }
-                Picker("Hold for the wheel", selection: store.binding(\.wheelHoldMs)) {
+                ChoiceRow("Hold for the wheel", selection: store.binding(\.wheelHoldMs)) {
                     ForEach(Self.choices(Self.holdChoices, current: store.settings.wheelHoldMs, unit: "ms"), id: \.1) {
                         Text($0.0).tag($0.1)
                     }
@@ -53,7 +55,7 @@ private struct GeneralPane: View {
             }
 
             Section {
-                Picker("Ink fades after", selection: store.binding(\.expirySeconds)) {
+                ChoiceRow("Ink fades after", selection: store.binding(\.expirySeconds)) {
                     ForEach(Self.choices(Self.expiryChoices, current: store.settings.expirySeconds, unit: "s"), id: \.1) {
                         Text($0.0).tag($0.1)
                     }
@@ -71,11 +73,29 @@ private struct GeneralPane: View {
             }
 
             Section {
-                LabeledContent("Onboarding") {
+                LabeledContent("Appearance") {
+                    SegmentedSwitch(options: [(AnnotateSettings.Appearance.system, "Automatic", nil, nil), (.light, "Light", nil, nil), (.dark, "Dark", nil, nil)],
+                                    selection: store.binding(\.appearance))
+                }
+            } header: { Text("Window") } footer: {
+                Text("Automatic follows the macOS appearance. The pen, bar and wheel stay dark.")
+            }
+
+            Section {
+                LabeledContent {
+                    Button("Show the guide") { state?.guide = Guide() }
+                } label: {
+                    Text("Guide")
+                    Text("Five short cards about this window.")
+                }
+                LabeledContent {
                     Button("Show again") { Onboarding.show(from: .draw) }
+                } label: {
+                    Text("Onboarding")
+                    Text("The first steps: the pen, the permissions and Drive.")
                 }
                 LabeledContent("Version") {
-                    Text(AnnotateVersion.current).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(AnnotateVersion.current).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
                 }
             }
         }
@@ -140,6 +160,7 @@ struct InkPreview: View {
 
 private struct RecordingPane: View {
     let store: SettingsStore
+    private var speech: SpeechModelCenter { .shared }
 
     static let qualities: [(String, Int)] = [("720p", 1_280), ("1080p", 1_920), ("1440p", 2_560), ("4K", 3_840)]
     static let gaps: [(String, Int64)] = [("1.5 seconds", 1_500), ("2.5 seconds", 2_500), ("4 seconds", 4_000), ("6 seconds", 6_000)]
@@ -161,16 +182,16 @@ private struct RecordingPane: View {
             }
 
             Section("Video") {
-                Picker("Quality", selection: store.binding(\.maxLongEdgePx)) {
+                ChoiceRow("Quality", selection: store.binding(\.maxLongEdgePx)) {
                     ForEach(Self.qualities, id: \.1) { Text($0.0).tag($0.1) }
                 }
-                Picker("Frame rate", selection: store.binding(\.framesPerSecond)) {
+                ChoiceRow("Frame rate", selection: store.binding(\.framesPerSecond)) {
                     ForEach(AnnotateSettings.frameRates, id: \.self) { Text("\($0) fps").tag($0) }
                 }
             }
 
             Section {
-                Picker("Moment ends after a pause of", selection: store.binding(\.momentGapMs)) {
+                ChoiceRow("Moment ends after a pause of", selection: store.binding(\.momentGapMs)) {
                     ForEach(gapChoices, id: \.1) { Text($0.0).tag($0.1) }
                 }
                 Toggle(isOn: store.binding(\.recordScreenContext)) {
@@ -181,16 +202,37 @@ private struct RecordingPane: View {
                 Text("A moment is one burst of strokes. Annotate saves a screenshot at its end.")
             }
 
-            Section("Transcript") {
-                Toggle("Transcribe after recording", isOn: store.binding(\.transcribeAfterRecording))
-                Picker("Language", selection: localeBinding) {
-                    Text("System (\(Self.name(Locale.current.identifier)))").tag("system")
-                    Divider()
-                    ForEach(localeChoices, id: \.self) { Text(Self.name($0)).tag($0) }
-                }
-                .disabled(!store.settings.transcribeAfterRecording)
-            }
+            transcript
         }
+    }
+
+    private var speechNote: String {
+        let use = SpeechModelCopy.inUse(store.settings, center: speech) + " Both work on this Mac, and no audio leaves it."
+        return speech.isReady ? "\(use) \(ParakeetModel.credit)" : use
+    }
+
+    private var transcript: some View {
+        Section {
+            Toggle("Transcribe after recording", isOn: store.binding(\.transcribeAfterRecording))
+            ChoiceRow("Language", selection: localeBinding) {
+                Text("System (\(Self.name(Locale.current.identifier)))").tag("system")
+                Divider()
+                ForEach(localeChoices, id: \.self) { Text(Self.name($0)).tag($0) }
+            }
+            .disabled(!store.settings.transcribeAfterRecording)
+            if speech.canRun(locale: store.settings.transcriptLocale) {
+                SpeechModelRow(center: speech)
+                if speech.isReady {
+                    ChoiceRow("Write transcripts with", selection: store.binding(\.speechEngine)) {
+                        Text(ParakeetModel.name).tag(AnnotateSettings.SpeechEngine.parakeet)
+                        Text("Apple's recognizer").tag(AnnotateSettings.SpeechEngine.apple)
+                    }
+                }
+            }
+        } header: { Text("Transcript") } footer: {
+            Text(speechNote)
+        }
+        .whileShown { speech.refresh() }
     }
 
     private var gapChoices: [(String, Int64)] {
@@ -213,6 +255,43 @@ private struct RecordingPane: View {
     }
 }
 
+/// The speech model: download, progress, or ready with its size.
+private struct SpeechModelRow: View {
+    let center: SpeechModelCenter
+
+    var body: some View {
+        LabeledContent {
+            switch center.state {
+            case .downloading(let p):
+                HStack(spacing: 12) {
+                    DownloadBar(progress: p, total: center.downloadBytes).frame(width: 170)
+                    Button("Cancel") { center.cancel() }
+                }
+            case .ready:
+                HStack(spacing: 12) {
+                    StateLabel(text: "Ready, \(SpeechModelCopy.megabytes(center.bytesOnDisk))", good: true)
+                    Button("Remove") { center.remove() }.help("Deletes the model from this Mac. You can download it again.")
+                }
+            case .absent, .failed:
+                Button(SpeechModelCopy.button(center)) { center.download() }
+            }
+        } label: {
+            Text(ParakeetModel.name)
+            Text(detail)
+        }
+    }
+
+    private var detail: String {
+        switch center.state {
+        case .failed(let reason): return reason
+        case .ready: return "Fewer errors in software names, and about 3 times faster."
+        case .downloading: return "You can leave this page. The download goes on."
+        case .absent:
+            return "Fewer errors in software names, and about 3 times faster. One time, from \(ParakeetModel.source), into Annotate's folder."
+        }
+    }
+}
+
 // MARK: Meetings
 
 private struct MeetingsPane: View {
@@ -221,7 +300,7 @@ private struct MeetingsPane: View {
     var body: some View {
         Form {
             Section {
-                Picker("When a call starts", selection: store.binding(\.meetingRecording)) {
+                ChoiceRow("When a call starts", selection: store.binding(\.meetingRecording)) {
                     Text("Do nothing").tag(MeetingRecordingPolicy.off)
                     Text("Offer to record").tag(MeetingRecordingPolicy.offer)
                     Text("Record automatically").tag(MeetingRecordingPolicy.auto)
@@ -244,7 +323,7 @@ private struct MeetingHandoffSection: View {
 
     var body: some View {
         Section {
-            Picker("Share the session folder with", selection: store.binding(\.meetingShareWith)) {
+            ChoiceRow("Share the session folder with", selection: store.binding(\.meetingShareWith)) {
                 Text("Nobody").tag(MeetingSharePolicy.nobody)
                 Text("Invitees in my domain").tag(MeetingSharePolicy.sameDomain)
                 Text("All invitees").tag(MeetingSharePolicy.allInvitees)
@@ -266,10 +345,10 @@ private struct MeetingHandoffSection: View {
 private struct MeetingHandoffHint: View {
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "info.circle").foregroundStyle(.secondary)
-            Text("These two need Google Drive (sign in).").foregroundStyle(.secondary)
+            Image(systemName: "info.circle").foregroundStyle(Palette.textSecondary)
+            Text("These two need Google Drive (sign in).").foregroundStyle(Palette.textSecondary)
             Spacer()
-            Button("Open Sessions") { SettingsWindow.show(.sync) }
+            Button("Open Sessions & Drive") { SettingsWindow.show(.sync) }
         }
         .font(.callout)
     }
@@ -279,42 +358,71 @@ private struct MeetingHandoffHint: View {
 
 private struct SessionsPane: View {
     let store: SettingsStore
+    var state: SessionsState?
+
+    static let shortChoices: [(String, Int)] = [("Never", 0), ("Shorter than 15 seconds", 15), ("Shorter than 30 seconds", 30),
+                                                ("Shorter than 1 minute", 60), ("Shorter than 2 minutes", 120)]
 
     var body: some View {
         Form {
-            Section {
-                LabeledContent("Folder") {
-                    HStack(spacing: 8) {
-                        Text(Self.abbreviated(store.settings.sessionsRootURL.path))
-                            .font(.system(.body, design: .monospaced))
-                            .lineLimit(1).truncationMode(.middle)
-                            .help(store.settings.sessionsRootURL.path)
-                        Button("Choose…", action: chooseFolder)
-                    }
-                }
-                HStack {
-                    Spacer()
-                    if store.settings.sessionsRoot != nil {
-                        Button("Use default") { store.update { $0.sessionsRoot = nil } }.buttonStyle(.borderless)
-                    }
-                    Button("Show in Finder", action: reveal).buttonStyle(.borderless)
-                }
-            } header: { Text("Sessions") } footer: {
-                Text("Each session is one folder: the recording, a screenshot for each moment, the transcript, and SESSION.md.")
-            }
-
-            Section {
-                Picker("Sync", selection: store.binding(\.syncMode)) {
-                    Text("Off").tag(AnnotateSettings.SyncMode.off)
-                    Text("Google Drive (sign in)").tag(AnnotateSettings.SyncMode.googleSignIn)
-                    Text("Google Drive for desktop folder").tag(AnnotateSettings.SyncMode.driveFolder)
-                }
-                .pickerStyle(.radioGroup)
-                syncDetail
-            } header: { Text("Google Drive") } footer: {
-                Text("Sessions stay on this Mac first. They upload after you stop recording.")
-            }
+            names
+            place
+            drive
             StorageSection(store: store)
+        }
+    }
+
+    private var shortest: Binding<Int> {
+        Binding(get: { store.settings.hideShorterThanSeconds }, set: { (n: Int) in
+            if let state { state.setHideShorterThan(n) } else { store.update { $0.hideShorterThanSeconds = n } }
+        })
+    }
+
+    private var shortChoices: [(String, Int)] {
+        GeneralPane.choices(Self.shortChoices, current: store.settings.hideShorterThanSeconds, unit: "seconds")
+    }
+
+    private var names: some View {
+        Section {
+            ChoiceRow("Hide short clips", selection: shortest) {
+                ForEach(shortChoices, id: \.1) { Text($0.0).tag($0.1) }
+            }
+        } header: { Text("Library") } footer: { Text("Names, summaries and keywords are in Smart Search.") }
+    }
+
+    private var place: some View {
+        Section {
+            LabeledContent("Folder") {
+                HStack(spacing: 8) {
+                    Text(Self.abbreviated(store.settings.sessionsRootURL.path))
+                        .font(.system(.body, design: .monospaced))
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(store.settings.sessionsRootURL.path)
+                    Button("Choose…", action: chooseFolder)
+                }
+            }
+            HStack {
+                Spacer()
+                if store.settings.sessionsRoot != nil {
+                    Button("Use default") { store.update { $0.sessionsRoot = nil } }
+                }
+                Button("Show in Finder", action: reveal)
+            }
+        } header: { Text("Where sessions live") } footer: {
+            Text("Each session is one folder: the recording, a screenshot for each moment, the transcript, and SESSION.md.")
+        }
+    }
+
+    private var drive: some View {
+        Section {
+            ChoiceRow("Copy sessions to", selection: store.binding(\.syncMode)) {
+                Text("Nowhere, keep them on this Mac").tag(AnnotateSettings.SyncMode.off)
+                Text("Google Drive (sign in)").tag(AnnotateSettings.SyncMode.googleSignIn)
+                Text("Google Drive for desktop folder").tag(AnnotateSettings.SyncMode.driveFolder)
+            }
+            syncDetail
+        } header: { Text("Google Drive") } footer: {
+            Text("Sessions stay on this Mac first. They upload after you stop recording.")
         }
     }
 
@@ -330,7 +438,7 @@ private struct SessionsPane: View {
                     Text(Self.abbreviated(folder.appendingPathComponent("Annotate").path))
                         .font(.system(.body, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 } else {
-                    Text("Google Drive for desktop is not installed.").foregroundStyle(.secondary)
+                    Text("Google Drive for desktop is not installed.").foregroundStyle(Palette.textSecondary)
                 }
             }
         }
@@ -362,7 +470,7 @@ private struct StorageSection: View {
 
     var body: some View {
         Section {
-            Picker("Keep sessions on this Mac for", selection: store.binding(\.storageKeepDays)) {
+            ChoiceRow("Keep sessions on this Mac for", selection: store.binding(\.storageKeepDays)) {
                 ForEach(choices, id: \.self) { days in
                     Text(Self.label(days)).tag(days)
                 }
@@ -416,17 +524,17 @@ private struct GoogleAccountRow: View {
         Group {
             LabeledContent("Account") {
                 HStack(spacing: 8) {
-                    Text(status).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(status).foregroundStyle(Palette.textSecondary).lineLimit(1).truncationMode(.middle)
                     accountButton
                 }
             }
             if let problem {
-                Text(problem).font(.caption).foregroundStyle(.secondary)
+                Text(problem).font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
             } else if !available {
-                Text(Self.noClient).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(Self.noClient).font(.system(size: 12)).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
             }
         }
-        .task { await reload() }
+        .whileShown { await reload() }
     }
 
     static let noClient: String = "This build has no Google client id. Use the Google Drive for desktop folder, "
@@ -511,7 +619,7 @@ private struct PermissionsPane: View {
                 PermissionRow(kind: .screenRecording, center: center)
                 PermissionRow(kind: .microphone, center: center)
                 SystemAudioRow(center: center)
-            } footer: {
+            } header: { Text("Screen and sound") } footer: {
                 Text(Self.footer)
             }
             Section {
@@ -520,8 +628,16 @@ private struct PermissionsPane: View {
                 Text("Automation lets a moment save the address of the page in each browser.")
             }
         }
-        .onAppear { center.beginWatching(); browsers.refresh() }
-        .onDisappear { center.endWatching() }
+        .whileShown {
+            // The page shows first. Asking macOS for the state takes longer than a frame.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            center.beginWatching()
+            browsers.refresh()
+            // The task ends with the page, also when its window goes away.
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(600)) }
+            center.endWatching()
+        }
     }
 
     static let footer: String = "Drawing needs no permission. Recording needs Screen Recording. Your voice needs Microphone. "
@@ -537,20 +653,17 @@ struct SystemAudioRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: PermissionKind.systemAudio.symbol).font(.title3).frame(width: 28).foregroundStyle(.secondary)
+            Image(systemName: PermissionKind.systemAudio.symbol).font(.title3).frame(width: 28).foregroundStyle(Palette.textSecondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(PermissionKind.systemAudio.title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
             }
             Spacer()
-            HStack(spacing: 6) {
-                Circle().fill(state == .heard ? Color.green : BrandTokens.coral).frame(width: 7, height: 7)
-                Text(state.label).font(.callout).foregroundStyle(.secondary)
-            }
+            StateLabel(text: state.label, good: state == .heard)
             actionButton
         }
-        .padding(.vertical, 2)
-        .onDisappear { center.stopSystemAudioCheck() }
+        
+        .onPageHide { center.stopSystemAudioCheck() }
     }
 
     private var detail: String {
@@ -579,17 +692,14 @@ struct BrowserPermissionRow: View {
             Image(nsImage: automation.icon(browser)).resizable().frame(width: 24, height: 24)
             Text(browser.name)
             Spacer()
-            HStack(spacing: 6) {
-                Circle().fill(granted ? Color.green : BrandTokens.coral).frame(width: 7, height: 7)
-                Text(status.label).font(.callout).foregroundStyle(.secondary)
-            }
+            StateLabel(text: status.label, good: granted)
             if status == .denied {
                 Button("Open Settings") { PermissionGuide.show(.browsers) }
             } else if !granted {
                 Button("Allow") { Task { await automation.request([browser]) } }
             }
         }
-        .padding(.vertical, 2)
+        
     }
 }
 
@@ -600,16 +710,13 @@ struct PermissionRow: View {
     var body: some View {
         let status = center.status(kind)
         HStack(spacing: 12) {
-            Image(systemName: kind.symbol).font(.title3).frame(width: 28).foregroundStyle(.secondary)
+            Image(systemName: kind.symbol).font(.title3).frame(width: 28).foregroundStyle(Palette.textSecondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.title)
-                Text(kind.purpose).font(.caption).foregroundStyle(.secondary)
+                Text(kind.purpose).font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
             }
             Spacer()
-            HStack(spacing: 6) {
-                Circle().fill(status == .granted ? Color.green : BrandTokens.coral).frame(width: 7, height: 7)
-                Text(status.label).font(.callout).foregroundStyle(.secondary)
-            }
+            StateLabel(text: status.label, good: status == .granted)
             switch status {
             case .granted: EmptyView()
             case .needsRestart: Button("Restart Annotate") { center.relaunch() }
@@ -617,6 +724,6 @@ struct PermissionRow: View {
             case .denied: Button("Open Settings") { Task { await center.request(kind) } }
             }
         }
-        .padding(.vertical, 2)
+        
     }
 }

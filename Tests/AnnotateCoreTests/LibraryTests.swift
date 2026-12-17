@@ -128,6 +128,23 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(library.search("hosting zebra").isEmpty)
     }
 
+    /// The search panel asks for the best few. They are the first few of all, and the count is of all.
+    func testTheBestFewAreTheFirstOfAll() throws {
+        for i in 0..<8 {
+            _ = try SessionSimulator.run(root: root, startedAt: start.advanced(byMilliseconds: Int64(i) * 3_600_000), title: i % 2 == 0 ? "Weekly sync \(i)" : "Other \(i)")
+        }
+        let library = SessionLibrary(root: root, syncQueueURL: nil)
+        library.refresh()
+        let all = library.find("weekly sync")
+        XCTAssertEqual(all.total, all.hits.count)
+        XCTAssertGreaterThan(all.total, 2)
+        let few = library.find("weekly sync", best: 2)
+        XCTAssertEqual(few.total, all.total)
+        let ranked = all.hits.sorted { $0.score != $1.score ? $0.score > $1.score : $0.entry.startedAt > $1.entry.startedAt }
+        XCTAssertEqual(few.hits.map(\.entry.id), ranked.prefix(2).map(\.entry.id))
+        XCTAssertEqual(library.find("weekly sync", best: 50).hits.count, all.total)
+    }
+
     func testRefreshReadsChangedFilesOnly() throws {
         let folder = try copyExample()
         let library = SessionLibrary(root: root, syncQueueURL: nil)
@@ -216,4 +233,14 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(all.contains("## Moment 2"))
         XCTAssertTrue(all.contains("## Transcript"))
     }
+
+    func testTheDemoIsMarkedAndIsNoShortClip() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-demo-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try DemoSession.add(root: root)
+        let entry = try XCTUnwrap(SessionLibrary(root: root, syncQueueURL: nil).refresh().first { $0.folder.lastPathComponent == folder.lastPathComponent })
+        XCTAssertEqual(entry.isDemo, true)
+        XCTAssertFalse(entry.isShort(10 * 60_000))
+    }
+
 }

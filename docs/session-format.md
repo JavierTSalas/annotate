@@ -75,9 +75,13 @@ While a transcript is pending, `raw/<recording stem>.<source>.caf` holds a lossl
 | `speaker` | `me` (microphone) or `others` (system audio) |
 | `started_at`, `ended_at` | UTC |
 | `offset_ms` | Milliseconds from the start of the recording |
-| `text` | The words |
+| `text` | The words, with corrections applied |
+| `original_text` | Only on a corrected line: the words as the recognizer wrote them |
+| `fixes` | Only on a corrected line: each correction with `from`, `to`, `term` (the dictionary term), `by` (`dictionary`, `me` or the name of an agent) and `at` |
 
 Microphone lines that repeat a system line at the same time are echo from the speakers. Annotate drops them.
+The dictionary and agents correct lines after the recognizer (see [agents.md](agents.md#the-dictionary)). A reader that knows only `text` reads the corrected words.
+`session.json` can have `"demo": true`. That marks the demo meeting of the agent guide: nothing in it teaches the dictionary, except the work of an agent, and those terms go away with the demo.
 
 ## Meeting
 

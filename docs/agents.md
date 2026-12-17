@@ -94,7 +94,8 @@ The raw points stay in `session.json`.
 
 `annotate mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdio.
 The read tools never write. The work tools write only `work.json` and `WORK.md`.
-`annotate mcp --read-only` offers the read tools alone.
+The dictionary tools write `dictionary.json` in the Annotate support folder, and `correct_transcript` writes the transcript of one session.
+`annotate mcp --read-only` offers the read tools alone. `annotate mcp --no-dictionary` serves no dictionary.
 
 Read tools:
 
@@ -118,6 +119,15 @@ Work tools:
 | `update_action_item` | `session`, `id`, `status`, `note`, any item field, `add_themes` | The changed item. A status change is kept in its notes. |
 | `log_work` | `session`, `kind` (`worked_on`, `fix`, `note`), `text`, `items`, `link` | The log entry |
 | `set_summary` | `session`, `text` | The summary. It replaces the old one. |
+
+Dictionary tools (see [The dictionary](#the-dictionary)):
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `read_dictionary` | `state`, `kind`, `text`, `limit` | The terms: text, kind, state, heard forms, sources, uses. A read tool. |
+| `add_dictionary_term` | `text`, `kind`, `sounds_like`, `session`, `moment` or `at`, `note` | The term, active at once. The session and the moment are the proof that the person sees. |
+| `update_dictionary_term` | `text`, `rename`, `kind`, `add_sounds_like`, `remove_sounds_like`, `state`, `note` | The changed term |
+| `correct_transcript` | `session`, `from`, `to`, `line` or `at`, `term`, `kind` | The fixed line. The original text stays in `transcript.json`. The dictionary learns the pair. |
 
 ### A work pass on a session
 
@@ -157,6 +167,8 @@ Claude Desktop and other clients that take a JSON config:
 ```
 
 Add `"--root", "/path/to/sessions"` to `args` for another folder.
+Add `"--only", "<folder name of a session>"` to serve one session and no other.
+Add `"--dictionary", "/path/to/file.json"` to serve another dictionary file, or `"--no-dictionary"` for none.
 Add `"--max-edge", "1024"` for smaller screenshots.
 
 ### Check it by hand
@@ -172,6 +184,36 @@ Each reply is one JSON line on stdout.
 The server supports protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
 It was checked with the official MCP Python SDK client (version 2.3.0), for the read tools and a full work pass.
 
+### Try it on the demo
+
+The demo is a made-up meeting of 80 seconds: "The Great Snack Budget Review". It has 4 moments, and each one is a real use: a wrong number on a dashboard, a typo in a button, a word that the transcript got wrong, and a decision that conflicts with a note on the screen. The app adds it with **Add Agent Demo**. The CLI does the same:
+
+```console
+$ annotate demo add          # writes the session, with "demo": true
+$ annotate demo prompt       # the text to give to your agent
+$ annotate demo status       # the 5 checks
+○ Read the meeting
+○ Looked at the screens
+○ Caught the misheard word
+○ Wrote a summary
+○ Read the sticky note
+$ annotate demo prompt --expected   # what a good answer looks like
+$ annotate demo reset        # the first state again
+$ annotate demo remove
+```
+
+The checks are facts in the files, not the words of an answer:
+
+| Check | True when |
+| --- | --- |
+| Read the meeting | A client called a tool on the demo, or work is there. |
+| Looked at the screens | The screenshot of each of the 4 moments went to the client (`read_moment`, `read_frame`), or each moment has an action item. |
+| Caught the misheard word | The line with "cube cuddle" now has `kubectl`, or the dictionary has `kubectl` from the demo. |
+| Wrote a summary | `set_summary` ran. |
+| Read the sticky note | The summary, an item, a note or the log says what the note says ("do not move ..."). These words are in the screenshot only, so this check shows that the agent read a picture. |
+
+The screens of the demo are drawn in code (`DemoScreens`), so the same start time gives the same bytes on each platform. A demo never syncs, and what it teaches the dictionary goes away with it.
+
 ## Route 4: Google Drive
 
 When sync is on, Drive holds the same folder: `Annotate/<session id>/`.
@@ -184,9 +226,41 @@ An agent with a Google Drive connector reads it like the folder on disk:
 
 The recording uploads last, so a new session can show text and screenshots before the video.
 
+## The dictionary
+
+The transcript is machine-made. It mishears names and technical words: `kubectl` comes out as "cube cuddle".
+Annotate keeps a dictionary of the words that matter to this person, and what the recognizer writes for them.
+The recognizer gets the active terms as its vocabulary, and a replace pass fixes the heard forms in new transcripts.
+
+**An agent is the strongest source.** What an agent writes for a session is taken as verified, because the agent read the screenshots:
+
+- The names in an action item, a log entry or a summary become active terms at once. Write them the way the screen shows them, and put code in backticks.
+- When the transcript near an action item has words that sound like a new term, Annotate learns them as a heard form. The tool reply says so: `Dictionary: kubectl (heard as cube cuddle).`
+- Text in quotes is a quote from a screen or a person, not a term. A typo that you report in quotes does not become a word.
+- A screenshot outranks the transcript. Where they differ, trust the screenshot, and fix the transcript with `correct_transcript`.
+
+`read_transcript` numbers its lines, marks fixed lines with `(fixed: cube cuddle → kubectl)`, and lists the dictionary terms in the window.
+
+**Limits.** The person owns the dictionary. An agent cannot delete a term or pin one. It cannot change a term that the person typed or pinned, except to add a heard form. It cannot bring back a term that the person ignored. A heard form must be safe to replace everywhere: at least 3 letters, not only common words, not another term. Each refusal comes back as a tool error that says why.
+Every change of an agent is in a list that the person can undo: `annotate dictionary changes`, `annotate dictionary undo C3`.
+
+The person uses the app, or the CLI:
+
+```sh
+annotate dictionary                                   # the terms
+annotate dictionary add kubectl --kind code --sounds-like "cube cuddle"
+annotate dictionary update Rummage --add-sounds-like rummidge
+annotate dictionary ignore Cofee                      # no source brings it back
+annotate dictionary fix latest --from "cube cuddle" --to kubectl
+annotate dictionary learn latest                      # people, screens and agent work of a session
+annotate dictionary vocabulary                        # what the recognizer gets
+```
+
 ## Rules for agents
 
-- Change a session only through the work tools. Do not rename files: the names carry the time.
+- Change a session only through the work tools and `correct_transcript`. Do not rename files: the names carry the time.
+- The person can keep a session away from AI services (the menu of the session in Annotate). The MCP server does not list such a session and does not open it. Do not read its folder by another route.
+- The transcript can be wrong. Check a name or a number against a screenshot before you act on it.
 - Quote times in UTC. Convert to local time only for a person.
 - A moment without `video_offset_ms` happened when no recording ran.
 - `said_around` covers 20 s before the first stroke to 5 s after the last stroke.

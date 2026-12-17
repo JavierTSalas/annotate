@@ -2,6 +2,18 @@ import XCTest
 @testable import AnnotateCore
 
 final class SettingsTests: XCTestCase {
+    private var rootBefore: String?
+
+    /// These tests read the folder of the settings, which the variable of a test run overrides.
+    override func setUp() {
+        rootBefore = ProcessInfo.processInfo.environment["ANNOTATE_SESSIONS_ROOT"]
+        unsetenv("ANNOTATE_SESSIONS_ROOT")
+    }
+
+    override func tearDown() {
+        if let rootBefore { setenv("ANNOTATE_SESSIONS_ROOT", rootBefore, 1) }
+    }
+
     func testDefaults() {
         let s = AnnotateSettings()
         XCTAssertEqual(s.expirySeconds, 60)

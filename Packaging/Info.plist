@@ -31,9 +31,9 @@
 	<string>26.0</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
-	<!-- Menu bar app: no Dock icon, no app menu. -->
+	<!-- A Dock icon and an app menu, with the status item in the menu bar. -->
 	<key>LSUIElement</key>
-	<true/>
+	<false/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSSupportsAutomaticTermination</key>

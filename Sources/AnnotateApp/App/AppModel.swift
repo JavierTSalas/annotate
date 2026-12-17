@@ -63,6 +63,7 @@ final class AppModel {
         session.onChange = { [weak self] in
             self?.bar.refresh()
             self?.statusItem?.refresh()
+            if let session = self?.session { RecordingStatus.shared.update(since: session.recordingSince, folder: session.folder) }
         }
     }
 

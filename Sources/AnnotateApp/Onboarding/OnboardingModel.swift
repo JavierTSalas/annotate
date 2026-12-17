@@ -24,6 +24,7 @@ final class OnboardingModel {
 
     let store = SettingsStore.shared
     let permissions = PermissionCenter.shared
+    let speech = SpeechModelCenter.shared
 
     init(flow: OnboardingFlow) {
         self.flow = flow

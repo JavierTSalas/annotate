@@ -12,7 +12,7 @@ public enum GoogleCalendar {
     public static let scope = "https://www.googleapis.com/auth/calendar.events.readonly"
     static let eventsEndpoint = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 
-    public struct Attendee: Decodable, Sendable, Equatable {
+    public struct Attendee: Codable, Sendable, Equatable {
         public var email: String?
         public var displayName: String?
         public var organizer: Bool?
@@ -22,23 +22,23 @@ public enum GoogleCalendar {
         public var responseStatus: String?
     }
 
-    public struct EventTime: Decodable, Sendable, Equatable {
+    public struct EventTime: Codable, Sendable, Equatable {
         public var dateTime: String?
         /// All-day events have a date and no time.
         public var date: String?
     }
 
-    public struct EntryPoint: Decodable, Sendable, Equatable {
+    public struct EntryPoint: Codable, Sendable, Equatable {
         public var entryPointType: String?
         public var uri: String?
     }
 
-    public struct ConferenceData: Decodable, Sendable, Equatable {
+    public struct ConferenceData: Codable, Sendable, Equatable {
         public var conferenceId: String?
         public var entryPoints: [EntryPoint]?
     }
 
-    public struct Event: Decodable, Sendable, Equatable {
+    public struct Event: Codable, Sendable, Equatable {
         public var id: String
         public var status: String?
         public var summary: String?

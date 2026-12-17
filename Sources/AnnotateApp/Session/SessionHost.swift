@@ -12,6 +12,12 @@ final class SessionHost {
     let root: URL
     var frames: any FrameProviding
     var config: AnnotationEngine.Config
+    /// Runs and ends before the capture starts: the start sound is never in the recording.
+    var beforeCapture: (@MainActor () async -> Void)?
+    /// Runs when the capture has stopped: the stop sound is never in the recording.
+    var afterCapture: (@MainActor () -> Void)?
+    /// Runs after a moment is saved: the optional tick.
+    var onMomentSaved: (@MainActor () -> Void)?
     /// Called after a moment commits or a session opens or ends.
     var onChange: (() -> Void)?
     /// Starts and stops screen capture for a recording. Set by `AppRecording`.
@@ -101,6 +107,7 @@ final class SessionHost {
             do {
                 try store.commit(draft, screen: screen)
                 self.momentsSaved += 1
+                self.onMomentSaved?()
             } catch {
                 self.lastError = "Cannot save a moment: \(error)"
             }
@@ -122,6 +129,7 @@ final class SessionHost {
         await end()
         guard let store = openStore(title: title) else { return }
         if let capture {
+            await beforeCapture?()
             do {
                 try await capture.start(store: store)
             } catch {
@@ -150,7 +158,10 @@ final class SessionHost {
         defer { isEnding = false }
         await drain()
         var endMs = MonotonicClock.nowMs()
-        if recordingSince != nil, let capture, let videoEnd = await capture.stop() { endMs = videoEnd }
+        if recordingSince != nil, let capture {
+            if let videoEnd = await capture.stop() { endMs = videoEnd }
+            afterCapture?()
+        }
         recordingSince = nil
         guard let store else { return }
         do {

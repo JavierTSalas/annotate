@@ -28,6 +28,7 @@ Annotate does not record:
 | --- | --- |
 | Sessions | `~/Movies/Annotate/` (setting `sessions_root`) |
 | Settings | `~/Library/Application Support/Annotate/settings.json` |
+| Parakeet speech model, if you downloaded it | `~/Library/Application Support/Annotate/speech-models/` |
 | Google token | macOS Keychain *(planned)* |
 
 The files are not encrypted by Annotate. FileVault protects them at rest.
@@ -39,18 +40,24 @@ To delete a session, delete its folder.
 | --- | --- | --- |
 | Session folders | You turn on Google sign-in sync | Your Google Drive, `Annotate/` folder |
 | Session folders | You turn on Drive folder sync | The Google Drive for desktop folder. Google's app uploads it. |
+| Text of a session: transcript, window titles, text on screen. Never audio or video. | You pick an AI provider that is not on this Mac (Claude Code, Codex, OpenRouter) for automatic names or the dictionary, and say yes on its sheet | The service of that provider |
 | Nothing else | | |
 
 The review page (`review.html`, planned) makes no network request. `annotate review` serves pages on `127.0.0.1` only. Other computers cannot reach it.
 
-- The transcript runs on your Mac with Apple SpeechAnalyzer. Audio is not sent to Apple or to anyone else. macOS may download the speech model once.
+- The transcript runs on your Mac, with Parakeet Ultra when its model is here, else with Apple SpeechAnalyzer. Audio is not sent to anyone. macOS may download Apple's speech model once.
+- The Parakeet model (632 MB) downloads one time, from `huggingface.co/FluidInference`, and only when you click Download in the first steps or in Settings › Recording, or run `annotate transcribe --prepare --engine parakeet`. The request has no data about you or your sessions. Remove in Settings deletes the model. Annotate never downloads it by itself.
 - Google sign-in asks for `drive.file` only. Annotate can reach only the files it created. It cannot read the rest of your Drive.
 - Annotate has no telemetry and no crash reporter.
+- An AI provider gets text only after your yes. The sheet says what goes, where it goes and what stays. The default is "New sessions only". A switch back to "On this Mac" stops a run that started. Code enforces this: `StructuredOutput.run` refuses a provider that leaves the Mac without an `AIConsent` for that provider and destination.
+- A local agent (Claude Code, Codex) that Annotate starts runs in a controlled context: a folder of its own, no tools, none of your agent setup. It still sends the text to its service, with your sign-in.
 - Once a session is in Drive, Drive's sharing rules apply. Share the folder with care.
 
 ## Agents
 
 An agent that reads a session folder, through the CLI or through Drive, sees everything in it: screenshots, transcript and video. Give an agent only the sessions it needs.
+
+**Keep Away from AI Services** in the menu of a session marks it (the file `.annotate-no-ai.json` in its folder). Then Annotate sends its text to no AI provider, and the MCP server (`annotate mcp`) does not list it and does not open it for an agent. The mark does not stop an agent that reads the folder itself, and it does not change Drive sync.
 
 ## Consent
 

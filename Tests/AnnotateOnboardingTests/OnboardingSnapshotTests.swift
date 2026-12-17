@@ -27,7 +27,39 @@ final class OnboardingSnapshotTests: XCTestCase {
             let model = OnboardingModel(flow: flow)
             let png = try render(OnboardingView(model: model), size: CGSize(width: 560, height: 520))
             try keep(png, name: "onboarding-\(step.number)-\(step.rawValue).png")
+            let light = try render(OnboardingView(model: model), size: CGSize(width: 560, height: 520), appearance: .aqua)
+            try keep(light, name: "onboarding-\(step.number)-\(step.rawValue)-light.png")
         }
+    }
+
+    /// Onboarding follows the appearance: dark text on a light surface in light mode, the
+    /// reverse in dark mode, at 4.5:1 or more for every text color on every surface.
+    func testOnboardingColorsFollowTheAppearance() throws {
+        let surfaces = [BrandTokens.surface, BrandTokens.raised, BrandTokens.ground]
+        let texts = [BrandTokens.text, BrandTokens.textSecondary, BrandTokens.textTertiary, BrandTokens.coralText]
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: look))
+            for surface in surfaces {
+                for text in texts {
+                    let ratio = Self.contrast(text, on: surface, in: appearance)
+                    XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(look.rawValue): \(text) on \(surface) is \(ratio):1")
+                }
+            }
+            let window = Self.luminance(NSColor(BrandTokens.surface), in: appearance)
+            XCTAssertEqual(Self.luminance(Onboarding.background, in: appearance), window, accuracy: 0.01)
+            XCTAssertEqual(window > 0.5, look == .aqua, "the window is light only in light mode")
+        }
+    }
+
+    /// The title of a step is the text color, also when the step is drawn alone in light mode.
+    func testAStepDrawnAloneInLightModeIsNotBlackOnBlack() throws {
+        let model = OnboardingModel(flow: OnboardingFlow(start: .searchable))
+        let view = SearchableStep(model: model, choice: .codex, found: [.codex]).modifier(OnboardingFrame())
+        let png = try render(view, size: Self.design, appearance: .aqua)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: png))
+        // A point of the margin, left of the picture: the window surface.
+        let margin = try XCTUnwrap(rep.colorAt(x: 8 * rep.pixelsWide / 560, y: 300 * rep.pixelsHigh / 520))
+        XCTAssertGreaterThan(margin.usingColorSpace(.sRGB)?.brightnessComponent ?? 0, 0.9)
     }
 
     func testEverySettingsPaneRenders() throws {
@@ -38,6 +70,42 @@ final class OnboardingSnapshotTests: XCTestCase {
             let dark = try render(view, size: nil, appearance: .darkAqua)
             try keep(dark, name: "settings-\(pane.rawValue)-dark.png")
         }
+    }
+
+    /// "Make it searchable": on this Mac by default, then a provider that leaves the Mac shows its
+    /// facts beside its button. Rendering sends nothing and changes no setting.
+    func testSearchableStepShowsTheFactsBeforeAnythingIsSent() throws {
+        let model = OnboardingModel(flow: OnboardingFlow(start: .searchable))
+        let before = model.store.settings
+        let number = OnboardingStep.searchable.number
+        for (name, choice) in [("device", nil), ("codex", AIProviderID.codex), ("openrouter", .openRouter)] as [(String, AIProviderID?)] {
+            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                let view = SearchableStep(model: model, choice: choice, found: [.claudeCode, .codex]).modifier(OnboardingFrame())
+                try keep(render(view, size: Self.design, appearance: appearance), name: "onboarding-\(number)-searchable-\(name)-\(look).png")
+            }
+        }
+        XCTAssertEqual(model.store.settings, before)
+        XCTAssertTrue(SearchableCopy.note(nil, found: true).contains("Nothing leaves"))
+        let warning = SearchableCopy.note(.codex, found: true)
+        XCTAssertTrue(warning.hasPrefix("This sends text off your Mac"))
+        XCTAssertTrue(warning.contains("OpenAI through Codex"))
+        XCTAssertTrue(warning.contains("Never audio, video or screenshots"))
+        XCTAssertTrue(SearchableCopy.note(.claudeCode, found: true).contains("Anthropic through Claude Code"))
+        XCTAssertEqual(SearchableCopy.button(.codex), "Send to Codex and Turn On")
+    }
+
+    /// The choice in the step is one tap: well under the 200 ms budget.
+    func testAPickInTheSearchableStepIsFast() throws {
+        let model = OnboardingModel(flow: OnboardingFlow(start: .searchable))
+        let host = NSHostingView(rootView: SearchableStep(model: model, choice: .codex, found: [.codex]))
+        host.frame = NSRect(x: 0, y: 0, width: 560, height: 520)
+        host.layoutSubtreeIfNeeded()
+        let start = Date()
+        host.rootView = SearchableStep(model: model, choice: .claudeCode, found: [.codex])
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let ms = Date().timeIntervalSince(start) * 1000
+        XCTAssertLessThan(ms, 200, "a pick took \(Int(ms)) ms")
     }
 
     func testAStepChangeIsFast() throws {
@@ -234,7 +302,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         // "Not Now" and Next never wait for the proof.
         center.showSystemAudio(.unknown)
         model.next()
-        XCTAssertEqual(model.step, .context)
+        XCTAssertEqual(model.step, .speech)
     }
 
     func testSystemAudioIsPassedOverWhenRecordingItIsOff() {
@@ -288,7 +356,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertEqual(model.driveOption, .localOnly)
         try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-local.png")
         model.connectDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .off)
 
         // 2. Google Drive for desktop is installed.
@@ -315,7 +383,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertEqual(model.driveOption, .connected(email: "you@example.com"))
         try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-connected.png")
         model.connectDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)
     }
 
@@ -335,7 +403,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertTrue(model.connectingDrive)
         XCTAssertNotNil(model.driveStatus)
         for _ in 0..<100 where model.step == .drive { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertFalse(model.connectingDrive)
         XCTAssertEqual(model.driveAccount, GoogleConnect.Account(email: "you@example.com"))
         XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)
@@ -348,8 +416,32 @@ final class OnboardingSnapshotTests: XCTestCase {
         SettingsStore.shared.update { $0.syncMode = .off }
         let model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         model.skipDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .off)
+    }
+
+    // MARK: Notices step
+
+    /// Renders the step and presses Turn On. In a test, macOS is not asked and no sound plays.
+    func testTheNoticesStepAsksNothingAndPlaysNothingInATest() async throws {
+        XCTAssertNotNil(CuePlayer.shared.silencedBecause, "a test must never play a sound")
+        XCTAssertEqual(NoticeCenter.shared.permission, .unavailable)
+        XCTAssertFalse(NoticeCenter.shared.isAnswered)
+        let model = OnboardingModel(flow: OnboardingFlow(start: .notices))
+        XCTAssertEqual(model.step, .notices)
+        try keep(render(OnboardingView(model: model), size: Self.design),
+                 name: "onboarding-\(OnboardingStep.notices.number)-notices.png")
+        try keep(render(OnboardingView(model: model), size: Self.design, appearance: .aqua),
+                 name: "onboarding-\(OnboardingStep.notices.number)-notices-light.png")
+        NoticesButtons.turnOn(model)
+        for _ in 0..<40 where model.step == .notices { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(model.step, .meetTip)
+    }
+
+    func testTheNoticesPaneRendersInLightAndDark() throws {
+        let view = SettingsPaneView(pane: .notices, store: SettingsStore.shared)
+        try keep(render(view, size: nil, appearance: .aqua), name: "settings-notices-light.png")
+        try keep(render(view, size: nil, appearance: .darkAqua), name: "settings-notices-dark.png")
     }
 
     // MARK: Helpers
@@ -370,6 +462,22 @@ final class OnboardingSnapshotTests: XCTestCase {
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
         return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+    }
+
+    /// The WCAG contrast ratio of two colors, as an appearance resolves them.
+    private static func contrast(_ a: Color, on b: Color, in appearance: NSAppearance) -> Double {
+        let l1 = luminance(NSColor(a), in: appearance), l2 = luminance(NSColor(b), in: appearance)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    private static func luminance(_ color: NSColor, in appearance: NSAppearance) -> Double {
+        var rgb: [Double] = [0, 0, 0]
+        appearance.performAsCurrentDrawingAppearance {
+            guard let c = color.usingColorSpace(.sRGB) else { return }
+            rgb = [Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)]
+        }
+        let linear = rgb.map { $0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
     }
 
     private func keep(_ png: Data, name: String) throws {

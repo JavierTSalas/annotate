@@ -36,6 +36,10 @@ extension TokenStoring {
 /// `load()` reads the secret only when that tag is this program's own
 /// team signature. Otherwise it throws a `.keychain` error and reads nothing.
 /// Only `load(allowUI: true)`, on a path the person chose, reads anyway.
+///
+/// A test process never gets near it: there is no sign-in to read, and a write fails. A test
+/// that draws a settings page would otherwise read the real sign-in of the person, and macOS
+/// would ask them for it.
 public struct KeychainTokenStore: TokenStoring {
     public var service: String
     public var account: String
@@ -52,6 +56,12 @@ public struct KeychainTokenStore: TokenStoring {
         self.account = account
         self.writer = writer
         self.timeoutSeconds = timeoutSeconds
+    }
+
+    static let isTesting = NSClassFromString("XCTestCase") != nil
+
+    private func refuseInTests() throws {
+        if Self.isTesting { throw DriveError(message: "A test must not change the Keychain.", kind: .auth) }
     }
 
     private var query: [String: Any] {
@@ -92,6 +102,7 @@ public struct KeychainTokenStore: TokenStoring {
     public func load() throws -> OAuthTokens? { try load(allowUI: false) }
 
     public func load(allowUI: Bool) throws -> OAuthTokens? {
+        if Self.isTesting { return nil }
         if !allowUI {
             guard let owner = try ownerTag() else { return nil }
             guard Self.trusts(owner: owner.tag, writer: writer) else { throw Self.keychainAccessError() }
@@ -112,6 +123,7 @@ public struct KeychainTokenStore: TokenStoring {
     /// The item's writer tag. Reads attributes only, never the secret.
     /// Nil when there is no item.
     func ownerTag() throws -> Owner? {
+        if Self.isTesting { return nil }
         var q = query
         q[kSecReturnAttributes as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -129,6 +141,7 @@ public struct KeychainTokenStore: TokenStoring {
     /// Updates the item only when this program owns it, so a refresh never
     /// shows a dialog. Throws a `.keychain` error otherwise.
     public func save(_ tokens: OAuthTokens) throws {
+        try refuseInTests()
         guard let owner = try ownerTag() else { return try add(Self.encode(tokens)) }
         guard Self.trusts(owner: owner.tag, writer: writer) else { throw Self.keychainAccessError() }
         var match = query
@@ -144,6 +157,7 @@ public struct KeychainTokenStore: TokenStoring {
     /// program reads it later without a dialog. For a sign-in, or after
     /// `load(allowUI: true)`, on a path the person chose.
     public func takeOwnership(_ tokens: OAuthTokens) throws {
+        try refuseInTests()
         let data = try Self.encode(tokens)
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status, "replace") }
@@ -165,6 +179,7 @@ public struct KeychainTokenStore: TokenStoring {
     }
 
     public func delete() throws {
+        try refuseInTests()
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status, "delete") }
     }

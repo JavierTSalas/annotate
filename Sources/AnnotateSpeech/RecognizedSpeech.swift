@@ -12,11 +12,15 @@ public struct RecognizedToken: Sendable, Equatable, Codable {
     /// Seconds from the start of the audio file.
     public var start: Double
     public var end: Double
+    /// 0 to 1, when the recognizer gives it. An unsure word that looks like a name is a
+    /// candidate for the dictionary.
+    public var confidence: Float?
 
-    public init(text: String, start: Double, end: Double) {
+    public init(text: String, start: Double, end: Double, confidence: Float? = nil) {
         self.text = text
         self.start = start
         self.end = end
+        self.confidence = confidence
     }
 }
 
@@ -61,6 +65,7 @@ public enum TranscriptionError: Error, Equatable, LocalizedError {
     case transcriberUnavailable
     case unsupportedLocale(String, supported: [String])
     case modelDownloadFailed(String)
+    case modelMissing(String)
     case permissionDenied
     case noRecording(String)
     case noAudioTracks(String)
@@ -76,6 +81,8 @@ public enum TranscriptionError: Error, Equatable, LocalizedError {
             return "Locale \(locale) is not supported for transcription. Set another one with `annotate settings set transcriptLocale <id>`. Supported: \(list)\(supported.count > 12 ? ", ..." : "")"
         case let .modelDownloadFailed(reason):
             return "The speech model did not download: \(reason). Check the network and try again."
+        case let .modelMissing(name):
+            return "\(name) is not on this Mac yet. Download it in Settings > Speech, or with `annotate transcribe --prepare --engine parakeet`."
         case .permissionDenied:
             return "Speech recognition is not allowed. Open System Settings > Privacy & Security > Speech Recognition and turn on Annotate."
         case let .noRecording(folder):

@@ -86,7 +86,7 @@ private struct SystemAudioPicture: View {
         ZStack(alignment: .leading) {
             BrandTokens.ground
             VStack(alignment: .leading, spacing: 18) {
-                TrackRow(name: "Me", color: Color.white.opacity(0.55), live: nil, seed: 1)
+                TrackRow(name: "Me", color: BrandTokens.line(light: 0.4, dark: 0.55), live: nil, seed: 1)
                 TrackRow(name: "Others", color: BrandTokens.coral, live: live, seed: 7)
                 Text(caption)
                     .font(.system(size: 13)).foregroundStyle(BrandTokens.textTertiary)
@@ -119,7 +119,7 @@ struct TrackRow: View {
         HStack(spacing: 16) {
             Text(name)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(color)
+                .foregroundStyle(BrandTokens.label(color))
                 .frame(width: 56, alignment: .leading)
             Waveform(color: color, live: live, seed: seed).frame(height: 34)
         }

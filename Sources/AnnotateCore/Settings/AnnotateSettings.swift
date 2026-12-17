@@ -15,6 +15,20 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         case driveFolder = "drive_folder"
     }
 
+    /// What turns speech into text. Both run on this Mac.
+    public enum SpeechEngine: String, Codable, Sendable, CaseIterable {
+        /// The recognizer of macOS.
+        case apple
+        /// Parakeet Ultra through FluidAudio, when the person has downloaded its model.
+        /// Without the model the recognizer of macOS does the work.
+        case parakeet
+    }
+
+    /// Light or dark windows. `system` follows macOS.
+    public enum Appearance: String, Codable, Sendable, CaseIterable {
+        case system, light, dark
+    }
+
     /// Seconds from the last stroke to the fade. 0 means never.
     public var expirySeconds: Int = 60
     /// Pause that closes a burst of strokes, in milliseconds.
@@ -52,11 +66,36 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     /// BCP 47 locale for the transcript, for example `en-US`. Nil means the system locale.
     public var transcriptLocale: String?
     public var transcribeAfterRecording: Bool = true
+    public var speechEngine: SpeechEngine = .parakeet
+    /// Short sounds when a recording starts and ends.
+    public var soundCues: Bool = true
+    /// How loud they are, 0 to 100.
+    public var soundVolume: Int = 50
+    /// Also a tick when a moment is saved.
+    public var soundOnMoment: Bool = false
+    /// Banners, one switch for each kind. macOS asks for the permission once.
+    public var notifyRecording: Bool = true
+    public var notifyTranscript: Bool = true
+    public var notifyNewWords: Bool = true
+    public var notifySyncFailure: Bool = true
     public var onboardingCompleted: Bool = false
     /// The onboarding step to resume after the app restarts itself for a permission.
     public var onboardingStep: OnboardingStep?
-    /// The model that makes session insights through Claude Code. `off` sends nothing.
-    public var sessionInsightsModel: InsightsModel = .off
+    /// Smart search: who writes names, summaries, topics and keywords. On by default, with
+    /// `device`: the model of macOS, and nothing leaves this Mac.
+    public var sessionInsightsModel: InsightsModel = .device
+    /// The AI provider for `InsightsModel.provider`. Nil: none picked yet. No provider is a default.
+    public var aiProvider: AIProviderID?
+    /// The model of `aiProvider`. Nil: the default of the provider, where it has one.
+    public var aiModel: String?
+    /// The base URL of an OpenAI-compatible endpoint, for example `http://localhost:11434/v1`.
+    public var aiEndpoint: String?
+    /// The yes of the person to a provider that sends text off this Mac. Nil means no.
+    public var aiConsent: AIConsent?
+    /// The library hides sessions shorter than this many seconds. 0 shows every one.
+    public var hideShorterThanSeconds: Int = 60
+    /// The appearance of the Sessions and Settings windows.
+    public var appearance: Appearance = .system
 
     public init() {}
 
@@ -89,10 +128,33 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         transcriptLocale = try c.decodeIfPresent(String.self, forKey: .transcriptLocale)
         transcribeAfterRecording = try c.decodeIfPresent(Bool.self, forKey: .transcribeAfterRecording)
             ?? d.transcribeAfterRecording
+        speechEngine = (try? c.decodeIfPresent(SpeechEngine.self, forKey: .speechEngine)) ?? d.speechEngine
+        soundCues = try c.decodeIfPresent(Bool.self, forKey: .soundCues) ?? d.soundCues
+        soundVolume = try c.decodeIfPresent(Int.self, forKey: .soundVolume) ?? d.soundVolume
+        soundOnMoment = try c.decodeIfPresent(Bool.self, forKey: .soundOnMoment) ?? d.soundOnMoment
+        notifyRecording = try c.decodeIfPresent(Bool.self, forKey: .notifyRecording) ?? d.notifyRecording
+        notifyTranscript = try c.decodeIfPresent(Bool.self, forKey: .notifyTranscript) ?? d.notifyTranscript
+        notifyNewWords = try c.decodeIfPresent(Bool.self, forKey: .notifyNewWords) ?? d.notifyNewWords
+        notifySyncFailure = try c.decodeIfPresent(Bool.self, forKey: .notifySyncFailure) ?? d.notifySyncFailure
         onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? d.onboardingCompleted
         // An unknown step name from a newer version restarts onboarding at the first step.
         onboardingStep = (try? c.decodeIfPresent(OnboardingStep.self, forKey: .onboardingStep)) ?? nil
+        hideShorterThanSeconds = try c.decodeIfPresent(Int.self, forKey: .hideShorterThanSeconds) ?? d.hideShorterThanSeconds
         sessionInsightsModel = (try? c.decodeIfPresent(InsightsModel.self, forKey: .sessionInsightsModel)) ?? d.sessionInsightsModel
+        aiProvider = (try? c.decodeIfPresent(AIProviderID.self, forKey: .aiProvider)) ?? nil
+        aiModel = (try? c.decodeIfPresent(String.self, forKey: .aiModel)) ?? nil
+        aiEndpoint = (try? c.decodeIfPresent(String.self, forKey: .aiEndpoint)) ?? nil
+        aiConsent = (try? c.decodeIfPresent(AIConsent.self, forKey: .aiConsent)) ?? nil
+        // An older version wrote `haiku` or `sonnet`: Claude Code with that model. The yes of then
+        // was given before the new sheet, so it does not carry over: the person sees the facts
+        // and says yes again before the first call.
+        if let raw = try? c.decodeIfPresent(String.self, forKey: .sessionInsightsModel),
+           InsightsModel.legacyClaudeModels.contains(raw), aiProvider == nil {
+            aiProvider = .claudeCode
+            aiModel = raw
+            aiConsent = nil
+        }
+        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
     }
 
     // MARK: Derived values
@@ -110,6 +172,10 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
 
     /// The folder that holds the sessions.
     public var sessionsRootURL: URL {
+        // The same variable as the app reads. A test that sets it must never reach the real folder.
+        if let path = ProcessInfo.processInfo.environment["ANNOTATE_SESSIONS_ROOT"], !path.isEmpty {
+            return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+        }
         if let sessionsRoot, !sessionsRoot.isEmpty {
             return URL(fileURLWithPath: (sessionsRoot as NSString).expandingTildeInPath, isDirectory: true)
         }

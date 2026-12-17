@@ -2,18 +2,19 @@ import AnnotateCore
 import AppKit
 import SwiftUI
 
-/// The Sessions window: the library of every session on the left, the
-/// review of the selected one on the right.
+/// The one window of Annotate: the library, one open session, the calendar, the
+/// storage page and the settings, with the sidebar at the left.
 ///
-/// The menu bar item opens it through `AppHooks.openSessions`. The window is
-/// made once and kept, so a second open is instant.
+/// The menu bar item, the Dock icon and ⌘, open it.
+/// The window is made once and kept, so a second open is instant.
 @MainActor
 final class SessionsWindow: NSWindowController, NSWindowDelegate {
-    private static var shared: SessionsWindow?
+    private(set) static var shared: SessionsWindow?
 
     let library: LibraryModel
     let state: SessionsState
     private var keyMonitor: Any?
+    private var buttons: WindowButtons?
 
     /// Opens the window on `root`, or brings it to the front.
     static func show(root: URL) {
@@ -22,7 +23,7 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
             return
         }
         shared?.close()
-        let window = SessionsWindow(root: root)
+        let window = SessionsWindow(root: root, indexURL: SessionLibrary.defaultIndexURL(root: root))
         shared = window
         window.present()
     }
@@ -31,59 +32,128 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     /// as fast as the next ones. Nothing shows.
     static func prewarm(root: URL) {
         guard shared == nil else { return }
-        let window = SessionsWindow(root: root)
+        let window = SessionsWindow(root: root, indexURL: SessionLibrary.defaultIndexURL(root: root))
         shared = window
         window.window?.contentView?.layoutSubtreeIfNeeded()
-        Task { await window.library.refresh() }
+        Task {
+            await window.library.restore()
+            await window.library.refresh()
+            await warmUp(window.state) { window.window?.contentView?.layoutSubtreeIfNeeded() }
+        }
     }
 
-    init(root: URL, syncQueueURL: URL? = SessionLibrary.defaultSyncQueueURL) {
-        library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: syncQueueURL))
-        state = SessionsState(library: library)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
-        window.title = "Sessions"
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(srgbRed: 0x0A / 255, green: 0x0A / 255, blue: 0x0C / 255, alpha: 1)
-        window.minSize = NSSize(width: 980, height: 640)
-        window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
-        window.contentView = NSHostingView(rootView: SessionsRootView(state: state))
+    /// True while the pen is on or a recording runs. Then nothing else takes the main thread.
+    static var isBusy: () -> Bool = { RecordingStatus.shared.since != nil }
+
+    /// Builds each page once, hidden, so that the first visit is as fast as the next ones.
+    /// One page at a time, with a pause between them. `layout` draws the window that has the pages.
+    static func warmUp(_ state: SessionsState, pause: Duration = .milliseconds(120), layout: () -> Void = {}) async {
+        func wait() async {
+            try? await Task.sleep(for: pause)
+            while isBusy() { try? await Task.sleep(for: .seconds(2)) }
+        }
+        for page in SessionsState.Page.all where !state.pages.pages.contains(page) {
+            await wait()
+            state.pages.keep(page)
+            layout()
+        }
+        // The search panel and an open session are not pages. Their views are built once here,
+        // with real rows, then dropped.
+        let search = GlobalSearch(library: state.library)
+        search.open()
+        let panel = makeContent(SearchWarmUp(model: search).tint(Palette.coral).foregroundStyle(Palette.text))
+        panel.frame = NSRect(x: 0, y: 0, width: 1080, height: 820)
+        panel.layoutSubtreeIfNeeded()
+        await wait()
+        search.text = String(state.library.visible.first?.entry.displayTitle.prefix(1) ?? "a")
+        await search.pending?.value
+        panel.layoutSubtreeIfNeeded()
+        guard let entry = state.library.visible.first(where: { $0.entry.hasRecording && $0.entry.hasTranscript })?.entry ?? state.library.visible.first?.entry
+        else { return }
+        let folder = entry.folder
+        guard let review = await Task.detached(priority: .utility, operation: { try? SessionReview(folder: folder) }).value else { return }
+        await wait()
+        let model = ReviewModel(review: review, entry: entry)
+        let host = makeContent(ReviewStageWarmUp(model: model, state: state).tint(Palette.coral).foregroundStyle(Palette.text))
+        host.frame = NSRect(x: 0, y: 0, width: 1080, height: 820)
+        host.layoutSubtreeIfNeeded()
+        model.close()
+    }
+
+    init(root: URL, syncQueueURL: URL? = SessionLibrary.defaultSyncQueueURL, indexURL: URL? = nil, live: Bool = true) {
+        library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: syncQueueURL, indexURL: indexURL))
+        state = live
+            ? SessionsState(library: library, agendaURL: SessionLibrary.defaultIndexURL(root: root).deletingPathExtension().appendingPathExtension("agenda.json"))
+            : SessionsState(library: library, calendarAccess: nil, background: false)
+        let window = Self.makeWindow()
+        window.contentView = Self.makeContent(SessionsRootView(state: state))
         window.center()
         window.setFrameAutosaveName("AnnotateSessions")
         super.init(window: window)
         window.delegate = self
+        buttons = WindowButtons(window)
+    }
+
+    /// The window without its content. The tests draw into the same one, so
+    /// that the title bar and its safe area count there too.
+    static func makeWindow(size: CGSize = CGSize(width: 1320, height: 820)) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.title = "Annotate"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        window.minSize = NSSize(width: 820, height: 560)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        return window
+    }
+
+    /// The content view. The app and the tests use the same one.
+    static func makeContent<V: View>(_ view: V) -> NSHostingView<V> {
+        let host = NSHostingView(rootView: view)
+        // Each page draws its own header row under the window buttons. Without this,
+        // macOS stretches a scroll view up under the title bar.
+        host.safeAreaRegions = []
+        // The window has its own minimum size. Without this, each change measures the
+        // smallest, the ideal and the largest size of the whole tree.
+        host.sizingOptions = []
+        return host
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func present() {
-        // A Dock icon and Command-Tab while the window is open, like a real app.
-        NSApp.setActivationPolicy(.regular)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
         library.startWatching()
         installKeys()
-        Task { await library.refresh() }
+        state.calendar.loadAgenda()
+        Task {
+            await library.restore()
+            await library.refresh()
+        }
+        // The guide shows once, to a person who has not seen it.
+        if !UserDefaults.standard.bool(forKey: Guide.seenKey), !Onboarding.isVisible { state.guide = Guide() }
     }
+
+    func windowDidBecomeKey(_ notification: Notification) { state.calendar.loadAgenda() }
 
     func windowWillClose(_ notification: Notification) {
         library.stopWatching()
         state.review?.pause()
+        // That page asks macOS twice a second. A closed window has no use for it.
+        if state.page == .settings(.permissions) { state.show(.library) }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        NSApp.setActivationPolicy(.accessory)
     }
 
     // MARK: Keys
 
-    /// Space, J K L and the arrows drive playback while no text field has
-    /// focus. Command-F finds in the library, Command-Shift-F in the transcript.
     private func installKeys() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -95,156 +165,206 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private enum Key { static let up: UInt16 = 126, down: UInt16 = 125, left: UInt16 = 123, right: UInt16 = 124, esc: UInt16 = 53, enter: UInt16 = 36, space: UInt16 = 49 }
+
+    /// The shortcuts of the window. The search panel and the guide take the keys first.
     func handle(_ event: NSEvent) -> Bool {
-        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if HotkeyRecorder.isCapturing { return false }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if mods == .command, chars == "f" { state.focus = .library; return true }
-        if mods == [.command, .shift], chars == "f" { state.focus = .transcript; return true }
-        if event.keyCode == 53 { // Esc leaves a search field.
-            if state.focus != nil { state.focus = nil; return true }
-            return false
-        }
-        if window?.firstResponder is NSTextView { return false }
-        guard mods.subtracting([.numericPad, .function]).isEmpty, let review = state.review else { return false }
-        switch event.keyCode {
-        case 49: review.togglePlay(); return true             // space
-        case 123: review.skip(byMs: -5_000); return true      // left
-        case 124: review.skip(byMs: 5_000); return true       // right
+        if state.sheet != nil { return false }
+        if let guide = state.guide { return handle(guide, event.keyCode, mods) }
+        if state.search.isOpen { return handleSearch(event.keyCode, mods, chars) }
+
+        switch (mods, chars) {
+        case (.command, "k"): state.openSearch(); return true
+        case (.command, "f"):
+            if state.isSessionOpen { findInTranscript() } else { state.openSearch() }
+            return true
+        case ([.command, .shift], "f") where state.isSessionOpen: findInTranscript(); return true
+        case (.command, "[") where state.isSessionOpen: state.closeSession(); return true
+        case ([.command, .shift], "c"): return copy { SessionActions.copyForAgent($0); state.say("Copied for your agent") }
+        case ([.command, .option], "c"): return copy { SessionActions.copyPath($0); state.say("Copied the file path") }
         default: break
         }
-        if let c = chars.first, "jkl".contains(c) { review.shuttle(c); return true }
+        if state.isSessionOpen, mods == .command {
+            if event.keyCode == Key.up { state.step(-1); return true }
+            if event.keyCode == Key.down { state.step(1); return true }
+        }
+        if event.keyCode == Key.esc {
+            if state.focus != nil { state.focus = nil; return true }
+            if window?.firstResponder is NSTextView { return false }
+            if state.isSessionOpen { state.closeSession(); return true }
+            if !library.query.isEmpty { library.query = ""; return true }
+            return false
+        }
+        if window?.firstResponder is NSTextView || !mods.isEmpty { return false }
+        if let review = state.review { return handle(review, event.keyCode, chars) }
+        guard state.page == .library else { return false }
+        switch event.keyCode {
+        case Key.up: library.move(by: -1); return true
+        case Key.down: library.move(by: 1); return true
+        case Key.enter:
+            guard let id = library.selection else { return false }
+            Task { await state.open(id: id) }
+            return true
+        default: return false
+        }
+    }
+
+    /// The session that is open, or the one that the arrow keys are on.
+    private func copy(_ run: (LibraryEntry) -> Void) -> Bool {
+        guard let entry = state.review?.entry ?? (state.page == .library ? library.selectedEntry : nil) else { return false }
+        run(entry)
+        return true
+    }
+
+    private func findInTranscript() {
+        state.showTranscript = true
+        state.review?.tab = .transcript
+        state.focus = .transcript
+    }
+
+    private func handle(_ review: ReviewModel, _ code: UInt16, _ chars: String) -> Bool {
+        switch code {
+        case Key.space: review.togglePlay(); return true
+        case Key.left: review.skip(byMs: -5_000); return true
+        case Key.right: review.skip(byMs: 5_000); return true
+        default: break
+        }
+        switch chars {
+        case "j", "k", "l": review.shuttle(chars.first!); return true
+        case "c": review.showCaptions.toggle(); return true
+        case "m": review.isMuted.toggle(); return true
+        default: return false
+        }
+    }
+
+    private func handleSearch(_ code: UInt16, _ mods: NSEvent.ModifierFlags, _ chars: String) -> Bool {
+        switch code {
+        case Key.up where mods.isEmpty: state.search.move(-1); return true
+        case Key.down where mods.isEmpty: state.search.move(1); return true
+        case Key.enter: state.search.choose(); return true
+        case Key.esc: state.closeSearch(); return true
+        default: break
+        }
+        if mods == .command, chars == "k" { state.closeSearch(); return true }
+        if mods == .command, let n = Int(chars), (1...5).contains(n) { state.search.jump(to: n - 1); return true }
         return false
+    }
+
+    private func handle(_ guide: Guide, _ code: UInt16, _ mods: NSEvent.ModifierFlags) -> Bool {
+        guard mods.isEmpty else { return false }
+        switch code {
+        case Key.esc: state.endGuide(); return true
+        case Key.left: guide.back(); return true
+        case Key.right, Key.enter, Key.space: if !guide.next() { state.endGuide() }; return true
+        default: return true
+        }
     }
 }
 
-/// What the root view shows: the library, the open review, and the focus.
-@MainActor
-@Observable
-final class SessionsState {
-    enum Focus: Hashable { case library, transcript }
-    enum Mode: String, Hashable, CaseIterable { case sessions = "Sessions", calendar = "Calendar", storage = "Storage" }
+/// The search panel with a focus of its own, for `warmUp`.
+private struct SearchWarmUp: View {
+    let model: GlobalSearch
+    @FocusState private var focused: Bool
 
-    let library: LibraryModel
-    let insights: InsightsWorker
-    let calendar: CalendarModel
-    let storage: StorageModel
-    var mode: Mode = .sessions
-    private(set) var review: ReviewModel?
-    private(set) var loadingId: String?
-    var focus: Focus?
+    var body: some View { SearchPanel(announces: false, model: model, focused: $focused) {} }
+}
 
-    init(library: LibraryModel, settings: SettingsStore = .shared, calendarAccess: (any CalendarAccess)? = GoogleCalendarAccess(),
-         storageBackend: (any StorageBackend)? = nil) {
-        self.library = library
-        insights = InsightsWorker(library: library, settings: settings)
-        calendar = CalendarModel(library: library, access: calendarAccess)
-        storage = StorageModel(backend: storageBackend ?? DriveStorageBackend(settings: settings.settings, root: library.library.root),
-                               settings: settings, root: library.library.root)
-        storage.onChange = { [weak self] in self?.filesMoved() }
-        library.onRefresh = { [weak self] in self?.refreshed() }
-    }
+/// The review with a focus of its own, for `warmUp`.
+private struct ReviewStageWarmUp: View {
+    let model: ReviewModel
+    let state: SessionsState
+    @FocusState private var focused: Bool
 
-    /// New insights or sync state reach the open review, and insights start.
-    private func refreshed() {
-        insights.kick()
-        calendar.rejoin()
-        if let review, let fresh = library.library.entries.first(where: { $0.id == review.entry.id }), fresh != review.entry {
-            review.entry = fresh
-        }
-    }
+    var body: some View { ReviewView(model: model, state: state, transcriptSearchFocused: $focused) }
+}
 
-    /// Files moved to or from Drive: read the folder and the open session again.
-    private func filesMoved() {
-        Task {
-            await library.refresh()
-            if let entry = review?.entry {
-                review?.close()
-                review = nil
-                await open(entry)
-            }
-        }
-    }
-
-    /// Shows a session from the calendar or the Storage page.
-    func openFromCalendar(_ id: String) {
-        library.query = ""
-        library.selection = id
-        mode = .sessions
-    }
-
-    /// Opens the selected session. The file reads run off the main thread.
-    func open(_ entry: LibraryEntry?) async {
-        guard let entry else { review?.close(); review = nil; return }
-        if review?.entry.id == entry.id {
-            if let ms = library.takePendingSeek(for: entry.id) { review?.seek(toMs: ms) }
-            return
-        }
-        loadingId = entry.id
-        let folder = entry.folder
-        let loaded = await Task.detached(priority: .userInitiated) { try? SessionReview(folder: folder) }.value
-        guard loadingId == entry.id else { return }
-        loadingId = nil
-        review?.close()
-        review = loaded.map { ReviewModel(review: $0, entry: entry) }
-        if let ms = library.takePendingSeek(for: entry.id) { review?.seek(toMs: ms) }
-    }
+/// Sizes shared by the columns, so that their header rows line up.
+enum SessionsMetrics {
+    /// The header row of each column: the height of a unified title bar.
+    static let header: CGFloat = 52
+    /// Room for the close, minimize and zoom buttons.
+    static let windowButtons: CGFloat = 84
+    static let sidebarWidth: CGFloat = 240
+    static let railWidth: CGFloat = 52
+    static let panelWidth: CGFloat = 392
 }
 
 struct SessionsRootView: View {
     @Bindable var state: SessionsState
-    @FocusState private var libraryFocused: Bool
+    @FocusState private var searchFocused: Bool
     @FocusState private var transcriptFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                Picker("View", selection: $state.mode) {
-                    ForEach(SessionsState.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        ZStack {
+            // The library stays under an open session, so that Back is instant and keeps the place.
+            HStack(spacing: 0) {
+                if state.showSidebar {
+                    Sidebar(state: state).frame(width: SessionsMetrics.sidebarWidth)
+                } else {
+                    SidebarRail(state: state).frame(width: SessionsMetrics.railWidth)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.horizontal, 12)
-                .padding(.top, 6)
-                LibrarySidebar(model: state.library, insights: state.insights, searchFocused: $libraryFocused)
+                VDivider()
+                KeptPages(state: state).fills()
             }
-                .frame(width: 300)
-                .padding(.top, 28)
-                .background(BrandTokens.surface)
-            Rectangle().fill(BrandTokens.hairline).frame(width: 1)
-            detail
-                .padding(.top, 28)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .opacity(state.isSessionOpen ? 0 : 1)
+            .allowsHitTesting(!state.isSessionOpen)
+            .accessibilityHidden(state.isSessionOpen || state.search.isOpen || state.guide != nil)
+            if let review = state.review {
+                // No fade: the session is there in the first frame, as each page of the window is.
+                ReviewView(model: review, state: state, transcriptSearchFocused: $transcriptFocused)
+                    .accessibilityHidden(state.search.isOpen || state.guide != nil)
+            }
+            if state.search.isOpen {
+                SearchPanel(model: state.search, focused: $searchFocused) { state.closeSearch() }
+                    .transition(.opacity)
+                    .onAppear { searchFocused = true }
+            }
         }
-        .background(BrandTokens.ground)
-        .ignoresSafeArea()
-        .preferredColorScheme(.dark)
-        .task(id: "\(state.library.selection ?? "")#\(state.library.seekToken)") { await state.open(state.library.selectedEntry) }
+        .overlay(alignment: .bottom) { ToastView(state: state) }
+        .overlay(alignment: .topTrailing) { NoticeToasts(state: state) }
+        .overlay { if let guide = state.guide { GuideView(guide: guide, state: state) } }
+        .background(Palette.ground, ignoresSafeAreaEdges: [])
+        .tint(Palette.coral)
+        .foregroundStyle(Palette.text)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: state.search.isOpen)
+        .sheet(item: $state.sheet) { _ in AgentsSheet(state: state) { state.sheet = nil } }
+        .sheet(item: $state.consent) { ConsentSheet(request: $0, state: state) }
+        .confirmationDialog("Remove the demo?", isPresented: $state.confirmRemoveDemo) {
+            Button("Move to Trash", role: .destructive) { state.removeDemo() }
+        } message: {
+            Text("The demo meeting goes to the Trash, with the words it added to the dictionary. You can add it again at any time.")
+        }
         .onChange(of: state.focus) { _, f in
-            libraryFocused = f == .library
+            searchFocused = f == .search
             transcriptFocused = f == .transcript
         }
-        .onChange(of: libraryFocused) { _, on in if on { state.focus = .library } else if state.focus == .library { state.focus = nil } }
         .onChange(of: transcriptFocused) { _, on in if on { state.focus = .transcript } else if state.focus == .transcript { state.focus = nil } }
     }
 
-    @ViewBuilder private var detail: some View {
-        if state.mode == .calendar {
-            CalendarWeekView(model: state.calendar) { state.openFromCalendar($0) }
-        } else if state.mode == .storage {
-            StorageView(model: state.storage) { state.openFromCalendar($0) }
-        } else if let review = state.review {
-            ReviewView(model: review, insights: state.insights, storage: state.storage, transcriptSearchFocused: $transcriptFocused)
-                .id(review.entry.id)
+}
+
+/// A short message at the bottom, with Undo when the step can go back.
+struct ToastView: View {
+    let state: SessionsState
+
+    var body: some View {
+        ZStack {
+            if let toast = state.toast {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.others)
+                    Text(toast.text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
+                    if !toast.undo.isEmpty { Button("Undo") { state.putBack(toast.undo) }.buttonStyle(QuietButton()) }
+                }
+                .padding(.leading, 14).padding(.trailing, toast.undo.isEmpty ? 16 : 8).frame(height: 44)
+                .floating(radius: 12, line: Palette.stroke, shadow: 0.2, blur: 16)
+                .padding(.bottom, 24)
                 .transition(.opacity)
-        } else if state.loadingId != nil {
-            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            VStack(spacing: 8) {
-                Image(systemName: "rectangle.stack").font(.system(size: 30)).foregroundStyle(BrandTokens.textTertiary)
-                Text(state.library.loaded ? "Pick a session" : "Loading sessions…")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(BrandTokens.textSecondary)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .animation(.easeOut(duration: 0.12), value: state.toast)
     }
 }

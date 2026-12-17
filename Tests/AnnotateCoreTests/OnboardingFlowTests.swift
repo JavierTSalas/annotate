@@ -2,20 +2,24 @@ import XCTest
 @testable import AnnotateCore
 
 final class OnboardingFlowTests: XCTestCase {
-    func testEightStepsWithDrawingFirst() {
-        XCTAssertEqual(OnboardingStep.count, 8)
+    func testTwelveStepsWithDrawingFirst() {
+        XCTAssertEqual(OnboardingStep.count, 12)
         XCTAssertEqual(OnboardingStep.allCases.first, .draw)
         XCTAssertEqual(OnboardingStep.systemAudio.number, 5)
         XCTAssertEqual(OnboardingStep.systemAudio.rawValue, "system_audio")
-        XCTAssertEqual(OnboardingStep.context.number, 6)
-        XCTAssertEqual(OnboardingStep.meetTip.number, 8)
+        XCTAssertEqual(OnboardingStep.speech.number, 6)
+        XCTAssertTrue(OnboardingStep.speech.isOptional)
+        XCTAssertEqual(OnboardingStep.context.number, 7)
+        // The demo of the agents is the last one, so that its button can open it.
+        XCTAssertEqual(OnboardingStep.allCases.suffix(5), [.drive, .searchable, .notices, .meetTip, .agent])
+        XCTAssertEqual(OnboardingStep.allCases.filter { !$0.isOptional }, [.draw, .hotkey, .meetTip])
         XCTAssertTrue(OnboardingStep.context.isOptional)
         XCTAssertTrue(OnboardingStep.systemAudio.isOptional)
     }
 
     func testReadyBrowsersPassOverTheContextStep() {
         var flow = OnboardingFlow(start: .microphone,
-                                  facts: .init(microphoneGranted: false, browsersReady: true, systemAudioReady: true))
+                                  facts: .init(microphoneGranted: false, browsersReady: true, systemAudioReady: true, speechReady: true))
         flow.advance()
         XCTAssertEqual(flow.step, .drive)
         flow.back()
@@ -28,18 +32,32 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertEqual(flow.step, .systemAudio)
         // "Not Now" moves on without the proof.
         flow.advance()
-        XCTAssertEqual(flow.step, .context)
+        XCTAssertEqual(flow.step, .speech)
         flow.back()
         XCTAssertEqual(flow.step, .systemAudio)
         // A heard sound on the step moves the flow on.
         flow.update(.init(systemAudioReady: true))
+        XCTAssertEqual(flow.step, .speech)
+    }
+
+    func testTheSpeechModelIsOfferedOnceAndPassedOverWhenItIsThere() {
+        var flow = OnboardingFlow(start: .speech)
+        // "Not Now" is a full answer.
+        flow.advance()
+        XCTAssertEqual(flow.step, .context)
+        // A download that ends on a later step changes nothing there.
+        flow.update(.init(speechReady: true))
+        XCTAssertEqual(flow.step, .context)
+        flow.back()
+        XCTAssertEqual(flow.step, .systemAudio)
+        flow.advance()
         XCTAssertEqual(flow.step, .context)
     }
 
     func testSystemAudioIsPassedOverWhenItIsOffOrHeard() {
         var flow = OnboardingFlow(start: .microphone, facts: .init(systemAudioReady: true))
         flow.advance()
-        XCTAssertEqual(flow.step, .context)
+        XCTAssertEqual(flow.step, .speech)
     }
 
     func testDrawingIsNeededBeforeNext() {
@@ -54,7 +72,7 @@ final class OnboardingFlowTests: XCTestCase {
 
     func testGrantedStepsArePassedOver() {
         var flow = OnboardingFlow(start: .hotkey, facts: .init(screenRecordingGranted: true, microphoneGranted: true,
-                                                               systemAudioReady: true))
+                                                               systemAudioReady: true, speechReady: true))
         flow.advance()
         XCTAssertEqual(flow.step, .context)
         flow.back()
@@ -67,8 +85,16 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertEqual(flow.step, .systemAudio)
     }
 
+    func testBannersAreNotAskedForTwice() {
+        var flow = OnboardingFlow(start: .searchable, facts: .init(noticesAnswered: true))
+        flow.advance()
+        XCTAssertEqual(flow.step, .meetTip)
+        flow.back()
+        XCTAssertEqual(flow.step, .searchable)
+    }
+
     func testTheLastStepFinishes() {
-        var flow = OnboardingFlow(start: .meetTip)
+        var flow = OnboardingFlow(start: .agent)
         XCTAssertFalse(flow.advance())
         XCTAssertTrue(flow.finished)
         var settings = AnnotateSettings()
