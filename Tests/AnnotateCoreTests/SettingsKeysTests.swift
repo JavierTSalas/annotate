@@ -92,6 +92,9 @@ final class SettingsKeysTests: XCTestCase {
         s.onboardingStep = .drive
         s.onboardingCompleted = true
         s.inkColor = "#123456"
+        s.aiProvider = .openAICompatible
+        s.aiModel = "llama"
+        s.aiEndpoint = "http://localhost:11434/v1"
         return s
     }
 }

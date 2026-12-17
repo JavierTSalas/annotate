@@ -5,6 +5,7 @@ import Foundation
 import FoundationNetworking
 #endif
 #if os(macOS)
+import AnnotateDrive
 import AnnotateMeetings
 #endif
 
@@ -15,8 +16,17 @@ struct Meetings: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "meetings",
         abstract: "Detect meeting calls and read their title, code and invitees.",
-        subcommands: [Providers.self, Parse.self, Detect.self, Watch.self, Replay.self, Calendar.self]
+        subcommands: subcommandList
     )
+
+    /// `agenda` needs the Google sign-in of the Drive target, which is macOS only.
+    static var subcommandList: [any ParsableCommand.Type] {
+        var list: [any ParsableCommand.Type] = [Providers.self, Parse.self, Detect.self, Watch.self, Replay.self, Calendar.self]
+        #if os(macOS)
+        list.append(Agenda.self)
+        #endif
+        return list
+    }
 
     struct Providers: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "List the meeting providers.")
@@ -163,6 +173,46 @@ struct Meetings: AsyncParsableCommand {
         }
     }
 }
+
+#if os(macOS)
+extension Meetings {
+    /// The calendar invites around today, with the sessions that recorded them.
+    struct Agenda: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "List calendar invites by date, with the sessions that recorded them.",
+            discussion: "Reads Google Calendar with the Google sign-in of Annotate. Changes nothing.")
+        @Option(help: "Days before today.") var back = 14
+        @Option(help: "Days after today.") var ahead = 7
+        @Flag(help: "Print JSON.") var json = false
+        @OptionGroup var root: AgentRootOption
+
+        func run() async throws {
+            let auth = GoogleAuth(client: DriveSettings.load().oauthClient, store: TokenStores.standard())
+            let token: String
+            do { token = try await auth.validAccessToken(requiring: GoogleOAuth.calendarScope) } catch {
+                throw AgentCLIError("Google Calendar is not connected: \(error)")
+            }
+            let today = Foundation.Calendar.current.startOfDay(for: Date())
+            let from = UTCStamp(date: today.addingTimeInterval(-Double(back) * 86_400))
+            let to = UTCStamp(date: today.addingTimeInterval(Double(ahead + 1) * 86_400))
+            let events = try await MeetingCalendar.events(from: from, to: to, accessToken: token) { request in
+                let (data, response) = try await URLSession.shared.data(for: request)
+                return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+            }
+            let library = SessionLibrary(root: root.url)
+            let sessions = library.refresh().filter { $0.startedAt >= from && $0.startedAt < to }
+            let items = MeetingCalendar.join(events: events, sessions: sessions).filter { $0.eventId != nil }
+            if json { return try printJSON(items) }
+            if items.isEmpty { print("No invites between \(from.rfc3339) and \(to.rfc3339).") }
+            for i in items {
+                let when = i.start.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+                let who = i.people.isEmpty ? "no guests" : "\(i.people.count) invited"
+                print("\(when)  \(i.title)  (\(who))" + (i.isRecorded ? "  recorded: \(i.sessionIds.joined(separator: ", "))" : ""))
+            }
+        }
+    }
+}
+#endif
 
 func printEventLine(_ event: MeetingEvent) throws {
     print(String(decoding: try AnnotateJSON.encoder(pretty: false).encode(event), as: UTF8.self))

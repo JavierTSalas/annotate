@@ -8,12 +8,15 @@ on:
     # another thread's branch must not take a macOS runner for this.
     branches:
       - claude/project-thread-qc7tvt
+      - claude/project-thread-b5y76w
       - "claude/onboarding-**"
       - claude/project-thread-6q9s1f
     paths:
       - "Sources/AnnotateApp/Onboarding/**"
       - "Sources/AnnotateApp/Settings/**"
       - "Sources/AnnotateApp/Permissions/**"
+      - "Sources/AnnotateApp/Notices/**"
+      - "Sources/AnnotateApp/Cues/**"
       - "Tests/AnnotateOnboardingTests/**"
       - ".github/workflows/onboarding-snapshots.yml"
   workflow_dispatch:

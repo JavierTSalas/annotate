@@ -27,6 +27,27 @@ public enum Speaker: String, Codable, Sendable {
     case others
 }
 
+/// One correction of a transcript line: a misheard word and what was meant.
+public struct TranscriptFix: Codable, Sendable, Equatable {
+    /// The words that the recognizer wrote.
+    public var from: String
+    /// The words that were meant.
+    public var to: String
+    /// The dictionary term behind the fix, when there is one.
+    public var term: String?
+    /// Who fixed it: `me`, `dictionary`, or the name of an agent.
+    public var by: String?
+    public var at: UTCStamp
+
+    public init(from: String, to: String, term: String? = nil, by: String? = nil, at: UTCStamp) {
+        self.from = from
+        self.to = to
+        self.term = term
+        self.by = by
+        self.at = at
+    }
+}
+
 public struct TranscriptSegment: Codable, Sendable, Equatable {
     public var speaker: Speaker
     public var startedAt: UTCStamp
@@ -34,14 +55,25 @@ public struct TranscriptSegment: Codable, Sendable, Equatable {
     /// Milliseconds from the start of the recording.
     public var offsetMs: Int64
     public var text: String
+    /// The text as the recognizer wrote it. Present only when the line has a fix,
+    /// so that every fix can be undone.
+    public var originalText: String?
+    /// The fixes of this line, oldest first.
+    public var fixes: [TranscriptFix]?
 
-    public init(speaker: Speaker, startedAt: UTCStamp, endedAt: UTCStamp, offsetMs: Int64, text: String) {
+    public init(speaker: Speaker, startedAt: UTCStamp, endedAt: UTCStamp, offsetMs: Int64, text: String,
+                originalText: String? = nil, fixes: [TranscriptFix]? = nil) {
         self.speaker = speaker
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.offsetMs = offsetMs
         self.text = text
+        self.originalText = originalText
+        self.fixes = fixes
     }
+
+    /// True when a person, the dictionary or an agent corrected a word of the line.
+    public var isFixed: Bool { !(fixes ?? []).isEmpty }
 }
 
 public struct AudioTrack: Codable, Sendable, Equatable {
@@ -230,6 +262,9 @@ public struct SessionManifest: Codable, Sendable, Equatable {
     /// The meeting that the session recorded: provider, title, code,
     /// invitees. Absent when no meeting was detected.
     public var meeting: MeetingInfo?
+    /// True for the agent demo. A demo never syncs, never counts in storage and
+    /// teaches the dictionary only through its agent. Absent in every real session.
+    public var demo: Bool?
 
     public init(schemaVersion: Int = AnnotateVersion.schema, id: String, title: String? = nil,
                 startedAt: UTCStamp, endedAt: UTCStamp? = nil, app: AppInfo = .current,

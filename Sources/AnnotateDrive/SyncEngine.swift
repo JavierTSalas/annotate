@@ -65,6 +65,8 @@ public actor SyncEngine {
 
     @discardableResult
     public func enqueue(folder: URL, destination: SyncDestination) throws -> String {
+        // The agent demo is a made-up meeting. It stays on this Mac.
+        if DemoSession.isDemo(folder: folder) { throw SyncFailure(.permanent, "The agent demo never syncs.") }
         let now = clock()
         return try store.update { $0.enqueue(folder: folder, destination: destination, now: now) }
     }

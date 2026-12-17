@@ -81,14 +81,15 @@ public final class SessionStore {
     private var activeRecording: Int?
     private let fm = FileManager.default
 
-    /// Creates the session folder inside `root`.
+    /// Creates the session folder inside `root`. `demo` is true only for the agent demo.
     public init(root: URL, anchor: ClockAnchor, title: String? = nil, app: AppInfo = .current,
-                config: AnnotationEngine.Config = .init()) throws {
+                config: AnnotationEngine.Config = .init(), demo: Bool = false) throws {
         let id = SessionManifest.folderName(startedAt: anchor.utc, title: title)
         self.anchor = anchor
         self.folder = root.appendingPathComponent(id, isDirectory: true)
         self.manifest = SessionManifest(id: id, title: title, startedAt: anchor.utc, app: app,
                                         expiryMs: config.expiryMs, momentGapMs: config.momentGapMs)
+        if demo { manifest.demo = true }
         try fm.createDirectory(at: pendingDir, withIntermediateDirectories: true)
         try append(SessionEvent(type: .sessionStarted, at: anchor.utc, session: manifest))
         try writeManifest()
@@ -332,6 +333,17 @@ public final class SessionStore {
             _ = try handle.seekToEnd()
             try handle.write(contentsOf: data)
         }
+        try write(manifest, transcript: (try? loadTranscript(folder: folder)) ?? [], to: folder)
+        return manifest
+    }
+
+    /// Gives a finished session the name that a person typed. It wins over every other name.
+    @discardableResult
+    public static func rename(folder: URL, to title: String) throws -> SessionManifest {
+        var manifest = try load(folder: folder)
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        manifest.title = name.isEmpty ? nil : String(name.prefix(200))
+        if manifest.meeting != nil { manifest.meeting?.title = manifest.title }
         try write(manifest, transcript: (try? loadTranscript(folder: folder)) ?? [], to: folder)
         return manifest
     }

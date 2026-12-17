@@ -33,8 +33,15 @@ final class SettingsStore {
         if let env = ProcessInfo.processInfo.environment["ANNOTATE_SETTINGS_FILE"], !env.isEmpty {
             return URL(fileURLWithPath: (env as NSString).expandingTildeInPath)
         }
+        // `shared` is made once, by the first test that touches it. A test run never gets the real file.
+        if isTesting {
+            return FileManager.default.temporaryDirectory
+                .appendingPathComponent("annotate-tests-\(ProcessInfo.processInfo.processIdentifier)/settings.json")
+        }
         return AnnotateSettings.defaultURL
     }
+
+    private static let isTesting = NSClassFromString("XCTestCase") != nil
 
     init(url: URL = SettingsStore.defaultURL) {
         self.url = url

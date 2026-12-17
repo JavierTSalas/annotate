@@ -13,33 +13,31 @@ struct StorageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            HeaderRow(line: false) {
+                WindowButtonsSpace()
+                Spacer()
+                if model.status == .loading { ProgressView().controlSize(.small) }
+            }
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Storage").font(BrandTokens.title).foregroundStyle(BrandTokens.text)
-                    Spacer()
-                    if model.status == .loading { ProgressView().controlSize(.small) }
-                }
+                PageTitle("Storage", detail: "What your sessions take on this Mac, and what is in Google Drive.")
                 summary
                 policy
                 if let notice = model.notice {
                     Label(notice, systemImage: "info.circle").font(.system(size: 12))
-                        .foregroundStyle(BrandTokens.textSecondary)
+                        .foregroundStyle(Palette.textSecondary)
                 }
                 if case .failed(let message) = model.status {
                     Label(message, systemImage: "exclamationmark.triangle").font(.system(size: 12))
-                        .foregroundStyle(BrandTokens.coralHover)
+                        .foregroundStyle(Palette.coralText)
                 }
-                Picker("Show", selection: $filter) {
-                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 460)
+                SegmentedSwitch(options: Filter.allCases.map { ($0, $0.rawValue, nil, nil) }, selection: $filter)
             }
-            .padding(20)
-            Rectangle().fill(BrandTokens.hairline).frame(height: 1)
+            .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 16)
+            Rectangle().fill(Palette.hairline).frame(height: 1)
             list
         }
-        .background(BrandTokens.ground)
-        .task { await model.load() }
+        .background(Palette.ground, ignoresSafeAreaEdges: [])
+        .whileShown { await model.load() }
     }
 
     // MARK: Summary
@@ -61,17 +59,17 @@ struct StorageView: View {
                 stat("On this Mac", StorageModel.bytes(local), SessionsStyle.me)
                 stat("Can free now", StorageModel.bytes(free), BrandTokens.coral)
                 stat("In Drive only", StorageModel.bytes(drive), SessionsStyle.others)
-                if let disk = model.freeDiskBytes { stat("Free on disk", StorageModel.bytes(disk), BrandTokens.textTertiary) }
+                if let disk = model.freeDiskBytes { stat("Free on disk", StorageModel.bytes(disk), Palette.textTertiary) }
                 Spacer()
                 Button { model.syncAll() } label: {
                     Label(model.unsynced.isEmpty ? "Sync now" : "Sync \(model.unsynced.count) now", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .buttonStyle(QuietSmallButton())
+                .buttonStyle(QuietButton())
                 .disabled(model.busy["sync"] != nil)
                 Button { model.freeUpAll() } label: {
                     Label(free > 0 ? "Free up \(StorageModel.bytes(free))" : "Free up space", systemImage: "icloud.and.arrow.up")
                 }
-                .buttonStyle(CoralSmallButton())
+                .buttonStyle(CoralButton())
                 .disabled(free == 0 || model.busy["*"] != nil)
                 .help("Moves recordings and large files of synced sessions older than \(model.keepDays) days to Drive. Text, transcripts and screenshots stay.")
             }
@@ -82,24 +80,22 @@ struct StorageView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 Circle().fill(color).frame(width: 7, height: 7)
-                Text(label.uppercased()).font(BrandTokens.label).tracking(1.2).foregroundStyle(BrandTokens.textTertiary)
+                Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.textTertiary)
             }
-            Text(value).font(.system(size: 20, weight: .semibold)).foregroundStyle(BrandTokens.text).monospacedDigit()
+            Text(value).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text).monospacedDigit()
         }
     }
 
     private var policy: some View {
         HStack(spacing: 10) {
-            Text("Keep recordings on this Mac for").foregroundStyle(BrandTokens.textSecondary)
-            Picker("Days", selection: Binding(get: { model.keepDays }, set: { model.setKeepDays($0) })) {
+            Text("Keep recordings on this Mac for").foregroundStyle(Palette.textSecondary)
+            ChoiceMenu("Keep recordings on this Mac for", selection: Binding(get: { model.keepDays }, set: { model.setKeepDays($0) })) {
                 ForEach(StorageModel.keepChoices, id: \.self) { d in Text(d == 365 ? "1 year" : "\(d) days").tag(d) }
                 if !StorageModel.keepChoices.contains(model.keepDays) { Text("\(model.keepDays) days").tag(model.keepDays) }
             }
-            .labelsHidden().fixedSize()
             Toggle("Move older ones to Drive automatically", isOn: Binding(get: { model.autoOffload },
                                                                             set: { model.setAutoOffload($0) }))
-                .toggleStyle(.switch).controlSize(.small)
-                .foregroundStyle(BrandTokens.textSecondary)
+                .toggleStyle(InlineToggleStyle()).foregroundStyle(Palette.textSecondary).padding(.leading, 8)
             Spacer()
         }
         .font(.system(size: 13))
@@ -122,7 +118,7 @@ struct StorageView: View {
             LazyVStack(spacing: 2) {
                 if rows.isEmpty, model.status == .ready {
                     Text(filter == .all ? "No sessions yet." : "Nothing here.")
-                        .font(.system(size: 13)).foregroundStyle(BrandTokens.textSecondary).padding(30)
+                        .font(.system(size: 13)).foregroundStyle(Palette.textSecondary).padding(30)
                 }
                 ForEach(rows, id: \.sessionId) { s in
                     StorageRow(storage: s, keepDays: model.keepDays, progress: model.busy[s.sessionId],
@@ -134,6 +130,7 @@ struct StorageView: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
+        .fills()
     }
 }
 
@@ -152,7 +149,7 @@ struct StorageRow: View {
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(s.title ?? s.sessionId).font(.system(size: 13, weight: .semibold)).foregroundStyle(BrandTokens.text).lineLimit(1)
+                Text(s.title ?? s.sessionId).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
                 HStack(spacing: 6) {
                     Text(s.startedAt.date.formatted(.dateTime.month(.abbreviated).day().year()))
                     Text("·")
@@ -160,7 +157,7 @@ struct StorageRow: View {
                     if s.isOld { Chip(text: "Over \(keepDays) days", strong: false).fixedSize() }
                 }
                 .lineLimit(1)
-                .font(.system(size: 11)).foregroundStyle(BrandTokens.textSecondary)
+                .font(.system(size: 11)).foregroundStyle(Palette.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -169,7 +166,7 @@ struct StorageRow: View {
             syncBadge.frame(width: 120, alignment: .leading)
             VStack(alignment: .trailing, spacing: 1) {
                 Text(StorageModel.bytes(s.localBytes)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(BrandTokens.text)
+                    .foregroundStyle(Palette.text)
                 if s.offloadedBytes > 0 {
                     Text("+ \(StorageModel.bytes(s.offloadedBytes)) in Drive").font(.system(size: 11)).foregroundStyle(SessionsStyle.others)
                 }
@@ -178,7 +175,7 @@ struct StorageRow: View {
             actions.frame(width: 150, alignment: .trailing)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? BrandTokens.surface : .clear))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Palette.surface : .clear))
         .onHover { hover = $0 }
         .contextMenu {
             Button("Open session", action: onOpen)
@@ -194,7 +191,7 @@ struct StorageRow: View {
             ForEach(StoredFile.Kind.allCases, id: \.self) { k in
                 if let n = byKind[k], n > 0 {
                     Label(StorageModel.bytes(n), systemImage: Self.symbol(k))
-                        .font(.system(size: 11)).foregroundStyle(BrandTokens.textTertiary).lineLimit(1)
+                        .font(.system(size: 11)).foregroundStyle(Palette.textTertiary).lineLimit(1)
                         .help(Self.name(k))
                 }
             }
@@ -205,11 +202,11 @@ struct StorageRow: View {
         let (text, symbol, color): (String, String, Color) = {
             switch s.syncState {
             case .done?: return ("Synced", "checkmark.icloud", SessionsStyle.others)
-            case .running?: return ("Syncing", "arrow.triangle.2.circlepath.icloud", BrandTokens.textSecondary)
-            case .queued?, .retrying?, .waitingForNetwork?, .waitingForSignIn?: return ("Waiting", "icloud.slash", BrandTokens.textSecondary)
-            case .waitingForKeychain?: return ("Needs Keychain access", "key.icloud", BrandTokens.coralHover)
-            case .failed?: return ("Sync failed", "exclamationmark.icloud", BrandTokens.coralHover)
-            case nil: return ("Not synced", "internaldrive", BrandTokens.textTertiary)
+            case .running?: return ("Syncing", "arrow.triangle.2.circlepath.icloud", Palette.textSecondary)
+            case .queued?, .retrying?, .waitingForNetwork?, .waitingForSignIn?: return ("Waiting", "icloud.slash", Palette.textSecondary)
+            case .waitingForKeychain?: return ("Needs Keychain access", "key.icloud", Palette.coralText)
+            case .failed?: return ("Sync failed", "exclamationmark.icloud", Palette.coralText)
+            case nil: return ("Not synced", "internaldrive", Palette.textTertiary)
             }
         }()
         Label(text, systemImage: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(color)
@@ -221,17 +218,17 @@ struct StorageRow: View {
                 if progress >= 0 {
                     ProgressView(value: progress).frame(width: 80)
                     Button(action: onCancel) { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
-                        .foregroundStyle(BrandTokens.textTertiary).help("Stop the download")
+                        .foregroundStyle(Palette.textTertiary).help("Stop the download")
                 } else {
                     ProgressView().controlSize(.small)
                 }
             }
         } else if s.offloadedBytes > 0 {
-            Button("Download", action: onDownload).buttonStyle(QuietSmallButton())
+            Button("Download", action: onDownload).buttonStyle(QuietButton())
                 .help("Bring \(StorageModel.bytes(s.offloadedBytes)) back from Drive")
         } else if s.syncState == .done && s.files.contains(where: { $0.kind == .recording || $0.kind == .large }) {
             Button(s.reclaimableBytes > 0 ? "Free \(StorageModel.bytes(s.reclaimableBytes))" : "Free up", action: onFree)
-                .buttonStyle(QuietSmallButton())
+                .buttonStyle(QuietButton())
                 .help(s.isOld ? "Move the recording to Drive" : "Move the recording to Drive now, before \(keepDays) days")
         }
     }
@@ -252,34 +249,5 @@ struct StorageRow: View {
         case .screenshot: return "Screenshots"
         case .text: return "Text and transcript"
         }
-    }
-}
-
-struct QuietSmallButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            .padding(.horizontal, 10).frame(height: 28)
-            .foregroundStyle(BrandTokens.text)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(configuration.isPressed ? BrandTokens.raised : BrandTokens.surface))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
-            .opacity(enabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed ? BrandTokens.pressScale : 1)
-            .animation(.easeOut(duration: BrandTokens.pressDuration), value: configuration.isPressed)
-    }
-}
-
-struct CoralSmallButton: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            .padding(.horizontal, 12).frame(height: 28)
-            .foregroundStyle(BrandTokens.onCoral)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(configuration.isPressed ? BrandTokens.coralPress : BrandTokens.coral))
-            .opacity(enabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed ? BrandTokens.pressScale : 1)
-            .animation(.easeOut(duration: BrandTokens.pressDuration), value: configuration.isPressed)
     }
 }

@@ -84,10 +84,19 @@ struct QuietButtonStyle: ButtonStyle {
     }
 }
 
-/// The brand mark: a caret drawn as one stroke, with a fading tail.
+/// The brand mark: the "A" drawn as one stroke. A gradient runs from the
+/// bottom-left foot over the apex and stops halfway down the right leg:
+/// rose, coral, orange, amber. The rest of the right leg holds the amber.
 struct AnnotateMark: View {
-    var color: Color = BrandTokens.coral
     var lineWidth: CGFloat = 2.5
+
+    /// The stops of `Brand/icon/annotate-icon.svg`.
+    static let gradient = Gradient(stops: [
+        .init(color: Color(.sRGB, red: 1, green: 0x3D / 255, blue: 0x6E / 255), location: 0),
+        .init(color: BrandTokens.coral, location: 0.42),
+        .init(color: Color(.sRGB, red: 1, green: 0x8A / 255, blue: 0x3D / 255), location: 0.68),
+        .init(color: Color(.sRGB, red: 1, green: 0xC2 / 255, blue: 0x4B / 255), location: 1),
+    ])
 
     var body: some View {
         Canvas { context, size in
@@ -96,9 +105,9 @@ struct AnnotateMark: View {
             path.move(to: CGPoint(x: w * 0.16, y: h * 0.82))
             path.addLine(to: CGPoint(x: w * 0.5, y: h * 0.18))
             path.addLine(to: CGPoint(x: w * 0.84, y: h * 0.82))
-            context.stroke(path, with: .linearGradient(
-                Gradient(colors: [color, color, color.opacity(0.15)]),
-                startPoint: CGPoint(x: w * 0.16, y: h * 0.5), endPoint: CGPoint(x: w * 0.84, y: h * 0.82)),
+            // From the foot to the middle of the right leg, along x.
+            context.stroke(path, with: .linearGradient(Self.gradient,
+                startPoint: CGPoint(x: w * 0.12, y: h * 0.5), endPoint: CGPoint(x: w * 0.67, y: h * 0.5)),
                 style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
         }
         .accessibilityHidden(true)

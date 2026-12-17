@@ -1,5 +1,6 @@
 import AnnotateCore
 import AnnotateDrive
+import AnnotateInsights
 import AnnotateSpeech
 import Foundation
 
@@ -18,13 +19,18 @@ final class PostSession {
         AppHooks.launchHandlers.append { model in
             let post = PostSession()
             shared = post
-            model.session.onSessionEnded = { [weak post] folder in post?.sessionEnded(folder) }
+            model.session.onSessionEnded = { [weak post] folder in
+                NoticeCenter.shared.recordingEnded(folder)
+                post?.sessionEnded(folder)
+            }
+            model.session.beforeCapture = { await CuePlayer.shared.playStart() }
+            model.session.afterCapture = { CuePlayer.shared.playStop() }
             // The speech model takes seconds to load. Load it while the recording runs.
-            model.session.onRecordingStarted = {
+            model.session.onRecordingStarted = { [weak session = model.session] in
+                NoticeCenter.shared.recordingStarted(session?.folder)
                 let settings = SettingsStore.shared.settings
                 guard settings.transcribeAfterRecording else { return }
-                let locale = settings.transcriptLocale
-                Task.detached(priority: .utility) { await AppleSpeechRecognizer.prewarm(locale: locale) }
+                Task.detached(priority: .utility) { await SpeechEngines.prewarm(settings.speechEngine, locale: settings.transcriptLocale) }
             }
             // Raw audio is large. It goes after 7 days, with or without a transcript.
             let root = model.session.root
@@ -38,6 +44,8 @@ final class PostSession {
         /// Transcript lines. Nil when no transcript ran.
         var transcriptSegments: Int?
         var transcriptError: String?
+        /// Words that are new in the dictionary after this session.
+        var newWords: [String] = []
         var synced = false
         var syncLink: URL?
         var syncError: String?
@@ -62,6 +70,7 @@ final class PostSession {
             await previous?.value
             let outcome = await PostSession.run(folder: folder, settings: settings, sync: sync)
             self?.lastOutcome = outcome
+            NoticeCenter.shared.workDone(outcome)
             self?.pending.removeAll { $0 == folder }
             if outcome.needsKeychain, let drive = self?.driveSync(for: settings) {
                 await KeychainAccessPrompt.ask(sync: drive)
@@ -93,19 +102,27 @@ final class PostSession {
         var outcome = Outcome(folder: folder)
         let name = folder.lastPathComponent
         let hasRecording = (try? SessionStore.load(folder: folder))?.recordings.isEmpty == false
-        if settings.transcribeAfterRecording, hasRecording, AppleSpeechRecognizer.isAvailable {
+        let dictionary = DictionaryStore()
+        let wordsBefore = dictionary.load()
+        let speech = SpeechEngines.choose(settings.speechEngine, locale: settings.transcriptLocale, dictionary: dictionary.load()) { error in
+            log("Parakeet did not run, so Apple's recognizer did: \(error)")
+            Task { @MainActor in SpeechModelCenter.shared.fellBack(error) }
+        }
+        if settings.transcribeAfterRecording, hasRecording, speech.engine == .parakeet || AppleSpeechRecognizer.isAvailable {
             do {
-                let transcriber = OnDeviceTranscriber(recognizer: AppleSpeechRecognizer(),
-                                                      extractor: AVAudioExtractor(),
-                                                      locale: settings.transcriptLocale)
+                let transcriber = OnDeviceTranscriber(recognizer: speech.recognizer, extractor: AVAudioExtractor(),
+                                                      locale: settings.transcriptLocale, dictionary: dictionary)
                 let report = try await transcriber.transcribeSession(folder: folder)
                 outcome.transcriptSegments = report.segments
-                log("transcript of \(name): \(report.segments) lines.")
+                log("transcript of \(name) by \(speech.engine.rawValue): \(report.segments) lines, \(report.fixes ?? 0) words put right.")
             } catch {
                 outcome.transcriptError = "\(error)"
                 log("the transcript of \(name) failed: \(error)")
             }
         }
+        learnWords(folder: folder, dictionary: dictionary)
+        // The people, titles and screenshot text of the session count as new words too.
+        if outcome.transcriptSegments != nil { outcome.newWords = DictionaryNews.newWords(before: wordsBefore, after: dictionary.load()) }
         if let sync {
             do {
                 outcome.syncLink = try await sync.sync(sessionFolder: folder) { _ in }
@@ -121,6 +138,21 @@ final class PostSession {
             }
         }
         return outcome
+    }
+
+    /// Feeds the dictionary from what the session showed, all on this Mac: the people of the
+    /// meeting (active at once), window titles and the text of moment screenshots (candidates
+    /// until a second session or source shows them). The words of agents come in when they write.
+    private nonisolated static func learnWords(folder: URL, dictionary: DictionaryStore) {
+        guard let s = try? AgentSession(folder: folder), s.manifest.demo != true else { return }
+        let learned = (try? DictionaryLearner.learnFromSession(s, in: dictionary)) ?? []
+        // At most 40 screenshots: Vision takes about 0.1 s for each.
+        let text = s.manifest.moments.compactMap(\.screenshot).prefix(40)
+            .compactMap { ScreenReader.text(ofImageAt: folder.appendingPathComponent($0)) }
+            .joined(separator: "\n")
+        let seen = text.isEmpty ? [] : (try? DictionaryLearner.learnFromScreenText(text, session: s, in: dictionary,
+                                                                                    isKnownWord: { EnglishWords.contains($0) })) ?? []
+        if !learned.isEmpty || !seen.isEmpty { log("the dictionary learned \(learned.count + seen.count) words from \(folder.lastPathComponent).") }
     }
 
     /// A session title can hold a percent sign, so the text is not the format.

@@ -33,6 +33,10 @@ extension TokenStoring {
 /// the person's OK in a system dialog. A sync must never wait for that
 /// dialog, so `load()` reads without UI and throws a `.keychain` error;
 /// the app then asks on a visible path with `load(allowUI: true)`.
+///
+/// A test process never gets near it: there is no sign-in to read, and a write fails. A test
+/// that draws a settings page would otherwise read the real sign-in of the person, and macOS
+/// would ask them for it.
 public struct KeychainTokenStore: TokenStoring {
     public var service: String
     public var account: String
@@ -45,6 +49,12 @@ public struct KeychainTokenStore: TokenStoring {
         self.service = service
         self.account = account
         self.timeoutSeconds = timeoutSeconds
+    }
+
+    static let isTesting = NSClassFromString("XCTestCase") != nil
+
+    private func refuseInTests() throws {
+        if Self.isTesting { throw DriveError(message: "A test must not change the Keychain.", kind: .auth) }
     }
 
     private var query: [String: Any] {
@@ -63,6 +73,7 @@ public struct KeychainTokenStore: TokenStoring {
     public func load() throws -> OAuthTokens? { try load(allowUI: false) }
 
     public func load(allowUI: Bool) throws -> OAuthTokens? {
+        if Self.isTesting { return nil }
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -75,6 +86,7 @@ public struct KeychainTokenStore: TokenStoring {
     }
 
     public func hasTokens() -> Bool {
+        if Self.isTesting { return false }
         var q = query
         q[kSecReturnAttributes as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -84,6 +96,7 @@ public struct KeychainTokenStore: TokenStoring {
     }
 
     public func save(_ tokens: OAuthTokens) throws {
+        try refuseInTests()
         let data = try AnnotateJSON.encoder(pretty: false).encode(tokens)
         var match = query
         match[Self.authUIKey] = Self.authUIFail
@@ -97,6 +110,7 @@ public struct KeychainTokenStore: TokenStoring {
     /// Deletes the item and adds it again, so this program created it and
     /// reads it later without a dialog. Call it after `load(allowUI: true)`.
     public func takeOwnership(_ tokens: OAuthTokens) throws {
+        try refuseInTests()
         let data = try AnnotateJSON.encoder(pretty: false).encode(tokens)
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status, "replace") }
@@ -113,6 +127,7 @@ public struct KeychainTokenStore: TokenStoring {
     }
 
     public func delete() throws {
+        try refuseInTests()
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status, "delete") }
     }

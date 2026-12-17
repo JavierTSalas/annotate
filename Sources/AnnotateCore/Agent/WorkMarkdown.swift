@@ -151,7 +151,7 @@ public enum AgentTimeline {
                 out.append("- Moment \(mo.number) at \(mo.clock): \(mo.shapes.isEmpty ? mo.ink : "\(mo.shapes), \(mo.ink)")")
                 if let shot = mo.screenshot { out.append("  ![Moment \(mo.number)](\(shot))") }
             }
-            for l in b.said { out.append("- [\(l.clock)] \(l.speaker.rawValue): \(l.text)") }
+            for l in b.said { out.append("- [\(l.clock)] \(l.speaker.rawValue): \(l.text)\(l.mark)") }
             for i in b.items {
                 out.append("- \(WorkMarkdown.box[i.status]!) \(i.id) \(i.title)\(i.screen.map { " · \($0)" } ?? "")\(i.themes.isEmpty ? "" : " · " + i.themes.map { "#\($0)" }.joined(separator: " "))")
             }

@@ -40,6 +40,42 @@ final class OnboardingSnapshotTests: XCTestCase {
         }
     }
 
+    /// "Make it searchable": on this Mac by default, then a provider that leaves the Mac shows its
+    /// facts beside its button. Rendering sends nothing and changes no setting.
+    func testSearchableStepShowsTheFactsBeforeAnythingIsSent() throws {
+        let model = OnboardingModel(flow: OnboardingFlow(start: .searchable))
+        let before = model.store.settings
+        let number = OnboardingStep.searchable.number
+        for (name, choice) in [("device", nil), ("codex", AIProviderID.codex), ("openrouter", .openRouter)] as [(String, AIProviderID?)] {
+            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                let view = SearchableStep(model: model, choice: choice, found: [.claudeCode, .codex])
+                try keep(render(view, size: Self.design, appearance: appearance), name: "onboarding-\(number)-searchable-\(name)-\(look).png")
+            }
+        }
+        XCTAssertEqual(model.store.settings, before)
+        XCTAssertTrue(SearchableCopy.note(nil, found: true).contains("Nothing leaves"))
+        let warning = SearchableCopy.note(.codex, found: true)
+        XCTAssertTrue(warning.hasPrefix("This sends text off your Mac"))
+        XCTAssertTrue(warning.contains("OpenAI through Codex"))
+        XCTAssertTrue(warning.contains("Never audio, video or screenshots"))
+        XCTAssertTrue(SearchableCopy.note(.claudeCode, found: true).contains("Anthropic through Claude Code"))
+        XCTAssertEqual(SearchableCopy.button(.codex), "Send to Codex and Turn On")
+    }
+
+    /// The choice in the step is one tap: well under the 200 ms budget.
+    func testAPickInTheSearchableStepIsFast() throws {
+        let model = OnboardingModel(flow: OnboardingFlow(start: .searchable))
+        let host = NSHostingView(rootView: SearchableStep(model: model, choice: .codex, found: [.codex]))
+        host.frame = NSRect(x: 0, y: 0, width: 560, height: 520)
+        host.layoutSubtreeIfNeeded()
+        let start = Date()
+        host.rootView = SearchableStep(model: model, choice: .claudeCode, found: [.codex])
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let ms = Date().timeIntervalSince(start) * 1000
+        XCTAssertLessThan(ms, 200, "a pick took \(Int(ms)) ms")
+    }
+
     func testAStepChangeIsFast() throws {
         let model = OnboardingModel(flow: OnboardingFlow(start: .hotkey))
         let host = NSHostingView(rootView: OnboardingView(model: model))
@@ -234,7 +270,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         // "Not Now" and Next never wait for the proof.
         center.showSystemAudio(.unknown)
         model.next()
-        XCTAssertEqual(model.step, .context)
+        XCTAssertEqual(model.step, .speech)
     }
 
     func testSystemAudioIsPassedOverWhenRecordingItIsOff() {
@@ -288,7 +324,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertEqual(model.driveOption, .localOnly)
         try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-local.png")
         model.connectDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .off)
 
         // 2. Google Drive for desktop is installed.
@@ -315,7 +351,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertEqual(model.driveOption, .connected(email: "you@example.com"))
         try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(OnboardingStep.drive.number)-drive-connected.png")
         model.connectDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)
     }
 
@@ -335,7 +371,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertTrue(model.connectingDrive)
         XCTAssertNotNil(model.driveStatus)
         for _ in 0..<100 where model.step == .drive { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertFalse(model.connectingDrive)
         XCTAssertEqual(model.driveAccount, GoogleConnect.Account(email: "you@example.com"))
         XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)
@@ -348,8 +384,30 @@ final class OnboardingSnapshotTests: XCTestCase {
         SettingsStore.shared.update { $0.syncMode = .off }
         let model = OnboardingModel(flow: OnboardingFlow(start: .drive))
         model.skipDrive()
-        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.step, .searchable)
         XCTAssertEqual(model.store.settings.syncMode, .off)
+    }
+
+    // MARK: Notices step
+
+    /// Renders the step and presses Turn On. In a test, macOS is not asked and no sound plays.
+    func testTheNoticesStepAsksNothingAndPlaysNothingInATest() async throws {
+        XCTAssertNotNil(CuePlayer.shared.silencedBecause, "a test must never play a sound")
+        XCTAssertEqual(NoticeCenter.shared.permission, .unavailable)
+        XCTAssertFalse(NoticeCenter.shared.isAnswered)
+        let model = OnboardingModel(flow: OnboardingFlow(start: .notices))
+        XCTAssertEqual(model.step, .notices)
+        try keep(render(OnboardingView(model: model), size: Self.design),
+                 name: "onboarding-\(OnboardingStep.notices.number)-notices.png")
+        NoticesButtons.turnOn(model)
+        for _ in 0..<40 where model.step == .notices { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(model.step, .meetTip)
+    }
+
+    func testTheNoticesPaneRendersInLightAndDark() throws {
+        let view = SettingsPaneView(pane: .notices, store: SettingsStore.shared)
+        try keep(render(view, size: nil, appearance: .aqua), name: "settings-notices-light.png")
+        try keep(render(view, size: nil, appearance: .darkAqua), name: "settings-notices-dark.png")
     }
 
     // MARK: Helpers

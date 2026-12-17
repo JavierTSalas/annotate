@@ -114,6 +114,9 @@ enum SystemAudioState: Equatable, Sendable {
 final class PermissionCenter {
     static let shared = PermissionCenter()
 
+    /// A recording would miss the screen or the voice: Settings shows a dot.
+    var needsAttention: Bool { screenRecording != .granted || microphone != .granted }
+
     private(set) var screenRecording: PermissionStatus = .notAsked
     private(set) var microphone: PermissionStatus = .notAsked
     /// System Audio Recording. See `SystemAudioState`.
@@ -150,7 +153,9 @@ final class PermissionCenter {
                                microphoneGranted: microphone == .granted,
                                driveConnected: settings.syncMode != .off,
                                browsersReady: !settings.recordScreenContext || BrowserAutomation.shared.primaryGranted,
-                               systemAudioReady: !settings.recordSystemAudio || systemAudio == .heard)
+                               systemAudioReady: !settings.recordSystemAudio || systemAudio == .heard,
+                               speechReady: SpeechModelCenter.shared.isReady || !SpeechModelCenter.shared.canRun(locale: settings.transcriptLocale),
+                               noticesAnswered: NoticeCenter.shared.isAnswered)
     }
 
     func refresh() {

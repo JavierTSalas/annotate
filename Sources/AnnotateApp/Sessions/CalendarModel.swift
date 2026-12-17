@@ -33,6 +33,12 @@ struct GoogleCalendarAccess: CalendarAccess {
     }
 }
 
+/// The events of the library's time range, kept on this Mac so that meetings show at once and offline.
+struct AgendaCache: Codable {
+    var fetchedAt: Date
+    var events: [GoogleCalendar.Event]
+}
+
 /// One week of meetings: Google Calendar events joined with the sessions.
 /// Without a calendar connection, it shows the recorded sessions alone.
 @MainActor
@@ -60,6 +66,12 @@ final class CalendarModel {
     @ObservationIgnored private var cache: [Date: [GoogleCalendar.Event]] = [:]
     @ObservationIgnored private var generation = 0
     @ObservationIgnored let calendar: Calendar
+    /// The state of the meetings in the library: connected, offline, or not set up.
+    private(set) var agendaStatus: Status = .idle
+    private(set) var agendaDate: Date?
+    @ObservationIgnored private var agendaEvents: [GoogleCalendar.Event] = []
+    @ObservationIgnored private var agendaTask: Task<Void, Never>?
+    @ObservationIgnored private let agendaURL: URL?
     /// Sends one request. Tests replace it.
     @ObservationIgnored var fetch: @Sendable (URLRequest) async throws -> (Data, Int) = { request in
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -67,7 +79,8 @@ final class CalendarModel {
     }
 
     init(library: LibraryModel, access: (any CalendarAccess)? = GoogleCalendarAccess(), now: Date = Date(),
-         calendar: Calendar = .current) {
+         calendar: Calendar = .current, agendaURL: URL? = nil) {
+        self.agendaURL = agendaURL
         self.library = library
         self.access = access
         self.calendar = calendar
@@ -120,19 +133,95 @@ final class CalendarModel {
         let end = calendar.date(byAdding: .day, value: 7, to: start) ?? start
         let sessions = library.library.entries.filter { $0.startedAt.date >= start && $0.startedAt.date < end }
         items = MeetingCalendar.join(events: cache[start] ?? [], sessions: sessions)
+        if agendaDate != nil { joinAgenda() }
+    }
+
+    // MARK: Meetings of the library
+
+    static let agendaBack: TimeInterval = 60 * 86_400, agendaAhead: TimeInterval = 14 * 86_400
+
+    /// Shows the saved meetings at once, then reads the calendar when the copy is older than five minutes.
+    func loadAgenda(force: Bool = false) {
+        if agendaDate == nil, let agendaURL, let data = try? Data(contentsOf: agendaURL),
+           let cache = try? JSONDecoder().decode(AgendaCache.self, from: data) {
+            agendaEvents = cache.events
+            agendaDate = cache.fetchedAt
+            joinAgenda()
+        }
+        guard let access, agendaTask == nil else { return }
+        if !force, let agendaDate, Date().timeIntervalSince(agendaDate) < 300, agendaStatus == .ready { return }
+        if agendaEvents.isEmpty { agendaStatus = .loading }
+        agendaTask = Task { [weak self] in
+            await self?.fetchAgenda(access)
+            self?.agendaTask = nil
+        }
+    }
+
+    /// The tests wait on this.
+    func agendaLoaded() async { await agendaTask?.value }
+
+    private func fetchAgenda(_ access: any CalendarAccess) async {
+        do {
+            let token = try await access.token()
+            let now = Date()
+            let events = try await MeetingCalendar.events(from: UTCStamp(date: now.addingTimeInterval(-Self.agendaBack)),
+                                                          to: UTCStamp(date: now.addingTimeInterval(Self.agendaAhead)),
+                                                          accessToken: token, fetch: fetch)
+            agendaEvents = events
+            agendaDate = now
+            agendaStatus = .ready
+            if let agendaURL, let data = try? JSONEncoder().encode(AgendaCache(fetchedAt: now, events: events)) {
+                try? FileManager.default.createDirectory(at: agendaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: agendaURL, options: .atomic)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: agendaURL.path)
+            }
+            joinAgenda()
+            await nameRecordedCalls()
+        } catch Problem.noClient {
+            agendaStatus = .noClient
+        } catch Problem.notConnected {
+            agendaStatus = .notConnected
+        } catch {
+            // Offline: the saved meetings stay. Say so only when there is nothing to show.
+            agendaStatus = agendaEvents.isEmpty ? .failed("The calendar did not answer. Annotate tries again when you are online.") : .ready
+        }
+    }
+
+    private func joinAgenda() {
+        let a = MeetingCalendar.agenda(events: agendaEvents, sessions: library.library.entries, now: .now())
+        library.setAgenda(upcoming: a.upcoming, missed: a.missed)
+    }
+
+    /// Writes the title, the times and the invitees of a sure match into the session.
+    private func nameRecordedCalls() async {
+        let found = library.library.entries.compactMap { e in
+            MeetingCalendar.event(for: e, in: agendaEvents).map { (e.folder, $0) }
+        }
+        guard !found.isEmpty else { return }
+        await Task.detached(priority: .utility) {
+            for (folder, event) in found {
+                guard let meeting = try? SessionStore.load(folder: folder).meeting else { continue }
+                _ = try? SessionStore.attachMeeting(GoogleCalendar.enrich(meeting, with: event), folder: folder)
+            }
+        }.value
+        await library.refresh()
     }
 
     func connect() {
         guard let access else { return }
+        agendaStatus = .loading
         status = .loading
         Task {
             do {
                 try await access.connect()
                 await load(force: true)
+                loadAgenda(force: true)
             } catch Problem.noClient {
                 status = .noClient
+                agendaStatus = .noClient
             } catch {
                 status = .failed("\(error)")
+                agendaStatus = .notConnected
             }
         }
     }

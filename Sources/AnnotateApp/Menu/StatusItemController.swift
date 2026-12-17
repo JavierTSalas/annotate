@@ -1,8 +1,8 @@
 import AnnotateCore
 import AppKit
 
-/// The menu bar item: the caret mark, outline or filled for the pen, and a
-/// red dot with the elapsed time while recording. One glance shows both switches.
+/// The menu bar item: the A of the brand, outline when the pen is off and in its
+/// gradient when the pen is live, with a dot and the elapsed time while recording.
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
     nonisolated static let expiryKey = "expiryMs"
@@ -73,7 +73,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     private func updateButton() {
         guard let button = item.button else { return }
-        let image = MarkIcon.image(filled: controller.penOn)
+        let image = MarkIcon.image(filled: controller.penOn, recording: session.isRecording)
         if button.image !== image { button.image = image }
 
         guard let since = session.recordingSince else {
@@ -82,15 +82,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             return
         }
         let size = NSFont.systemFontSize
-        let title = NSMutableAttributedString(string: " ● ", attributes: [
-            .font: NSFont.systemFont(ofSize: size - 3),
-            .foregroundColor: Theme.recordRed,
-            .baselineOffset: 1,
-        ])
-        title.append(NSAttributedString(string: RecordingClock.text(since: since), attributes: [
+        let title = NSAttributedString(string: " " + RecordingClock.text(since: since), attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular),
             .foregroundColor: NSColor.labelColor,
-        ]))
+        ])
         button.imagePosition = .imageLeading
         button.attributedTitle = title
     }

@@ -11,80 +11,392 @@ import AnnotateDrive
 @MainActor
 final class SessionsWindowTests: XCTestCase {
     private var root: URL!
+    private var defaults: UserDefaults!
+    private var settings: SettingsStore!
 
     override func setUp() async throws {
         root = tempFolder()
         // Keep the real settings file untouched. Smart search stays off.
         setenv("ANNOTATE_SETTINGS_FILE", root.appendingPathComponent("settings.json").path, 1)
-        try SessionsDemo.write(into: root)
+        settings = SettingsStore(url: root.appendingPathComponent("settings.json"))
+        PosterStore.shared = PosterStore(folder: tempFolder())
+        try await SessionsDemo.write(into: root)
+        defaults = UserDefaults(suiteName: "annotate.tests.\(UUID().uuidString)")
     }
 
     override func tearDown() async throws {
+        Self.keptWindows = []
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func openState() async -> SessionsState {
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
-        await library.refresh()
-        await state.open(library.selectedEntry)
+    /// A state with no calendar, a fake Drive and nothing in the background.
+    private func makeState(_ root: URL? = nil, calendar: (any CalendarAccess)? = nil, storage: FakeStorage = FakeStorage()) -> SessionsState {
+        let library = LibraryModel(library: SessionLibrary(root: root ?? self.root, syncQueueURL: nil), defaults: defaults)
+        return SessionsState(library: library, settings: settings, calendarAccess: calendar, storageBackend: storage, background: false)
+    }
+
+    /// The library with its pictures loaded.
+    private func libraryState(_ root: URL? = nil) async -> SessionsState {
+        let state = makeState(root)
+        await state.library.refresh()
+        for hit in state.library.visible.prefix(12) { _ = await PosterStore.shared.image(hit.entry) }
         return state
     }
 
-    func testOpensTheLibraryAndTheNewestSessionWithinBudget() async throws {
+    /// The newest session, open.
+    private func openState() async -> SessionsState {
+        let state = await libraryState()
+        await state.open(state.library.visible.first?.entry)
+        return state
+    }
+
+    func testTheWindowOpensWithinBudget() async throws {
         // The app builds the window once, after launch (SessionsWindow.prewarm), and
-        // reuses it. An open then reads the folder, opens the newest session and draws.
-        let warm = Date()
+        // reuses it. An open then reads the folder and draws the list.
         _ = Self.host(SessionsRootView(state: await openState()))
-        print("Sessions window cold build: \(Int(Date().timeIntervalSince(warm) * 1000)) ms")
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
+        let state = makeState()
         let host = Self.host(SessionsRootView(state: state))
         let start = Date()
-        await library.refresh()
-        await state.open(library.selectedEntry)
+        await state.library.refresh()
         host.layoutSubtreeIfNeeded()
         host.display()
         let ms = Date().timeIntervalSince(start) * 1000
-        print("Sessions window open: \(Int(ms)) ms")
-        XCTAssertLessThan(ms, 300, "library and first review took \(Int(ms)) ms")
+        print("Window open: \(Int(ms)) ms")
+        XCTAssertLessThan(ms, Self.interactionBudgetMs, "the library took \(Int(ms)) ms")
+        XCTAssertEqual(state.library.hits.count, 5)
+        XCTAssertNil(state.review, "no session opens by itself")
+    }
 
-        XCTAssertEqual(state.library.hits.count, 3)
+    /// A read of the folder that a newer read or a search overtakes still brings the counts up to date.
+    func testAnOvertakenRefreshStillBringsTheListUpToDate() async throws {
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
+        for _ in 0..<10 {
+            await library.refresh()
+            let before = library.allEntries.count
+            XCTAssertEqual(library.count(.all), before)
+            let gone = try XCTUnwrap(library.allEntries.last).folder, away = tempFolder().appendingPathComponent(gone.lastPathComponent)
+            try FileManager.default.moveItem(at: gone, to: away)
+            let first = Task { await library.refresh() }, second = Task { await library.refresh() }
+            await first.value
+            XCTAssertEqual(library.count(.all), before - 1, "the first read ended with old counts")
+            XCTAssertEqual(library.hits.count, before - 1)
+            await second.value
+            try FileManager.default.moveItem(at: away, to: gone)
+        }
+    }
+
+    func testAClickShowsOneSessionAndNothingElse() async throws {
+        let state = await libraryState()
+        try snap(state, "library")
+        let first = try XCTUnwrap(state.library.visible.first)
+        await state.open(id: first.entry.id)
         let review = try XCTUnwrap(state.review)
+        XCTAssertTrue(state.isSessionOpen)
         XCTAssertEqual(review.entry.displayTitle, "Q4 forecast review")
         XCTAssertEqual(review.entry.people.count, 3)
         XCTAssertEqual(review.review.markers.count, 4)
-        try keep(Self.png(host), "sessions-window.png")
+        XCTAssertEqual(review.tab, .summary)
+        try await Task.sleep(for: .milliseconds(400))
+        try snap(state, "session-summary")
+        review.tab = .transcript
+        review.seek(toMs: 95_000)
+        try snap(state, "session-transcript")
+        review.tab = .moments
+        try snap(state, "session-moments")
+        state.closeSession()
+        XCTAssertNil(state.review)
+        XCTAssertEqual(state.library.selection, first.entry.id, "Back keeps the place in the list")
     }
 
-    func testPickingAnotherSessionIsFast() async throws {
+    func testNarrowWindowPutsThePanelBelow() async throws {
+        let state = await openState()
+        try await Task.sleep(for: .milliseconds(300))
+        try snap(state, "session-narrow", size: CGSize(width: 840, height: 820))
+        state.closeSession()
+        state.showSidebar = false
+        try snap(state, "library-rail", size: CGSize(width: 1000, height: 720))
+    }
+
+    func testDrawingsWithNoRecordingShowLarge() async throws {
+        let state = await libraryState()
+        let entry = try XCTUnwrap(state.library.library.entries.first { !$0.hasRecording && $0.moments > 0 })
+        XCTAssertTrue(entry.titleSource.isAutomatic)
+        XCTAssertFalse(entry.displayTitle.lowercased().contains("untitled"))
+        await state.open(entry)
+        XCTAssertNil(state.review?.player)
+        XCTAssertEqual(state.review?.tab, .moments)
+        try await Task.sleep(for: .milliseconds(300))
+        try snap(state, "session-drawing-only")
+    }
+
+    func testShortClipsFoldAway() async throws {
+        let state = await libraryState()
+        let library = state.library
+        library.hideShorterThanMs = 60_000
+        XCTAssertEqual(library.short.count, 1)
+        XCTAssertEqual(library.visible.count, 4)
+        XCTAssertFalse(library.rowIds.contains(library.short[0].entry.id))
+        library.showShort = true
+        XCTAssertTrue(library.rowIds.contains(library.short[0].entry.id))
+        try snap(state, "library-short-clips")
+        // A pin takes a clip out of the fold, and so does "show every one".
+        let id = library.short[0].entry.id
+        library.togglePin(id)
+        XCTAssertTrue(library.short.isEmpty)
+        library.togglePin(id)
+        library.hideShorterThanMs = 0
+        XCTAssertEqual(library.visible.count, 5)
+    }
+
+    func testRenameWinsAndIsFast() async throws {
         let state = await openState()
         let host = Self.host(SessionsRootView(state: state))
-        let other = try XCTUnwrap(state.library.hits.last)
-        let start = Date()
-        state.library.select(other)
-        await state.open(state.library.selectedEntry)
-        host.layoutSubtreeIfNeeded()
-        host.display()
-        let ms = Date().timeIntervalSince(start) * 1000
-        XCTAssertEqual(state.review?.entry.id, other.entry.id)
-        XCTAssertLessThan(ms, 300, "switching sessions took \(Int(ms)) ms")
+        let entry = try XCTUnwrap(state.review?.entry)
+        await measure("rename", host) {
+            state.rename(entry, to: "Budget talk with Dana")
+            for _ in 0..<400 where state.review?.entry.displayTitle != "Budget talk with Dana" { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+        XCTAssertEqual(state.review?.entry.displayTitle, "Budget talk with Dana")
+        XCTAssertEqual(state.review?.entry.titleSource, .given)
+        XCTAssertEqual(try SessionStore.load(folder: entry.folder).title, "Budget talk with Dana")
     }
 
-    func testTranscriptHitOpensAtTheLine() async throws {
+    func testScopesSortAndPins() async throws {
+        let state = await libraryState()
+        let library = state.library
+        library.hideShorterThanMs = 60_000
+        XCTAssertEqual(library.count(.pinned), 0)
+
+        // People in the sidebar come from the meetings. A person scope keeps their sessions only.
+        let people = LibraryOrganizer.people(library.allEntries)
+        XCTAssertTrue(people.contains { $0.name == "Dana Ruiz" })
+        XCTAssertTrue(people.contains { $0.name == "Sam" }, "an email alone still reads as a name")
+        library.organizer.scope = .person("Ari Cole")
+        XCTAssertEqual(library.visible.map(\.entry.displayTitle), ["Design crit"])
+        XCTAssertEqual(library.selectedEntry?.displayTitle, "Design crit")
+
+        library.organizer.scope = .all
+        library.organizer.sort = .longest
+        XCTAssertEqual(library.visible.map(\.entry.durationMs), library.visible.map(\.entry.durationMs).sorted { ($0 ?? 0) > ($1 ?? 0) })
+        library.organizer.sort = .title
+
+        // A pin survives a new model on the same defaults.
+        let id = try XCTUnwrap(library.visible.last?.entry.id)
+        library.togglePin(id)
+        XCTAssertEqual(library.count(.pinned), 1)
+        let again = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
+        XCTAssertTrue(again.isPinned(id))
+        library.organizer.scope = .pinned
+        XCTAssertEqual(library.visible.map(\.entry.id), [id])
+    }
+
+    func testMeetingsSwitchShowsCallsAndInvites() async throws {
+        let state = makeState(calendar: FakeCalendarAccess())
+        let library = state.library
+        await library.refresh()
+        let soon = UTCStamp(date: Date().addingTimeInterval(2 * 3600)), past = UTCStamp(date: Date().addingTimeInterval(-30 * 3600))
+        func event(_ id: String, _ title: String, _ start: UTCStamp) -> String {
+            """
+            {"id":"\(id)","summary":"\(title)","start":{"dateTime":"\(start.rfc3339)"},"end":{"dateTime":"\(start.advanced(byMilliseconds: 1_800_000).rfc3339)"},
+             "hangoutLink":"https://meet.google.com/abc-defg-hij","attendees":[{"email":"me@example.com","self":true,"responseStatus":"accepted"},
+             {"email":"kim.ng@example.com","responseStatus":"accepted"},{"email":"jo@example.com","displayName":"Jo Silva","responseStatus":"tentative"}]}
+            """
+        }
+        let json = "{\"items\":[\(event("n1", "Roadmap with Kim", soon)),\(event("p1", "Vendor intro", past))]}"
+        state.calendar.fetch = { _ in (Data(json.utf8), 200) }
+        state.calendar.loadAgenda(force: true)
+        await state.calendar.agendaLoaded()
+        XCTAssertEqual(library.upcoming.map(\.title), ["Roadmap with Kim"])
+        XCTAssertEqual(library.missed.map(\.title), ["Vendor intro"])
+        XCTAssertEqual(library.comingUp.count, 1, "the next meeting shows in the whole library too")
+        XCTAssertFalse(library.groups.flatMap(\.items).contains { if case .invite = $0 { return true } else { return false } })
+
+        library.meetingsOnly = true
+        XCTAssertTrue(library.visible.allSatisfy(\.entry.isMeeting))
+        XCTAssertTrue(library.groups.flatMap(\.items).contains { if case .invite(let i) = $0 { return i.title == "Vendor intro" } else { return false } })
+        for hit in library.visible { _ = await PosterStore.shared.image(hit.entry) }
+        try snap(state, "meetings")
+        // Meetings search by the people who were invited.
+        library.query = "kim"
+        await library.pendingSearch?.value
+        XCTAssertEqual(library.comingUp.map(\.title), ["Roadmap with Kim"])
+        library.query = ""
+        await library.pendingSearch?.value
+
+        let invite = try XCTUnwrap(library.upcoming.first)
+        await state.open(id: invite.id)
+        XCTAssertEqual(state.invite?.title, "Roadmap with Kim")
+        XCTAssertTrue(MeetingCalendar.inviteText(invite).contains("With Kim Ng, Jo Silva"))
+        try keep(Self.png(Self.host(InviteCard(item: invite, state: state), size: CGSize(width: 340, height: 260), appearance: .aqua)), "invite-light.png")
+    }
+
+    func testGlobalSearchFindsEverything() async throws {
+        let state = await libraryState()
+        let search = state.search
+        state.openSearch()
+        XCTAssertTrue(search.isOpen)
+        XCTAssertEqual(search.groups.map(\.title), ["Recent", "Actions"])
+        try snap(state, "search-empty")
+
+        search.text = "dana"
+        await search.pending?.value
+        XCTAssertEqual(search.groups.first?.title, "People")
+        XCTAssertTrue(search.groups.contains { $0.title == "Sessions" })
+        try snap(state, "search-person")
+
+        search.text = "hosting costs doubled"
+        await search.pending?.value
+        let said = try XCTUnwrap(search.groups.first { $0.title == "Said" })
+        XCTAssertEqual(said.rows.first?.title, "Hosting costs doubled since October.")
+        try snap(state, "search-said")
+
+        search.text = "dark"
+        await search.pending?.value
+        XCTAssertEqual(Set(search.groups.map(\.title)), ["Settings", "Actions"])
+        try snap(state, "search-settings")
+
+        search.text = "xylophone"
+        await search.pending?.value
+        XCTAssertTrue(search.groups.isEmpty)
+        XCTAssertEqual(search.announcement, "No results")
+        try snap(state, "search-nothing")
+
+        // Return opens the line in its session, at its time.
+        search.text = "hosting costs doubled"
+        await search.pending?.value
+        search.selected = search.groups.first { $0.title == "Said" }?.rows.first?.id
+        search.choose()
+        for _ in 0..<200 where state.review == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let review = try XCTUnwrap(state.review)
+        XCTAssertFalse(search.isOpen)
+        XCTAssertEqual(review.activeLine.map { review.review.transcript[$0].text }, "Hosting costs doubled since October.")
+    }
+
+    func testSettingsArePagesOfTheWindow() async throws {
+        let state = await libraryState()
+        for pane in SettingsWindow.Pane.allCases {
+            state.show(.settings(pane))
+            XCTAssertEqual(state.page, .settings(pane))
+            try snap(state, "settings-\(pane.rawValue)")
+        }
+        // Every entry of the search index names a pane that exists, and has a title once.
+        XCTAssertEqual(Set(SettingsIndex.entries.map(\.title)).count, SettingsIndex.entries.count)
+        XCTAssertEqual(Set(SettingsIndex.entries.map(\.pane)), Set(SettingsWindow.Pane.allCases))
+    }
+
+    func testGuideCardsAndHighlights() async throws {
+        let state = await libraryState()
+        for step in Guide.Step.allCases {
+            state.guide = Guide(step: step)
+            try snap(state, "guide-\(step.rawValue + 1)-\(step)")
+        }
+        let guide = Guide()
+        guide.back()
+        XCTAssertEqual(guide.step, .record)
+        var steps = 1
+        while guide.next() { steps += 1 }
+        XCTAssertEqual(steps, Guide.Step.allCases.count)
+    }
+
+    func testShareAndAgentPanels() async throws {
         let state = await openState()
+        let entry = try XCTUnwrap(state.review?.entry)
+        for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            try keep(Self.png(Self.host(SharePanel(entry: entry, onConnect: {}, onClose: {}), size: CGSize(width: 316, height: 430), appearance: look)), "share-\(name).png")
+            let codex = LocalAgentProvider(.codex)
+            let ask = ConsentSheet(request: ConsentRequest(provider: .codex, destination: codex.destination, privacyLine: codex.privacyLine), state: state)
+            try keep(Self.png(Self.host(ask, size: CGSize(width: 540, height: 520), appearance: look)), "consent-\(name).png")
+            let once = ConsentSheet(request: ConsentRequest(provider: .codex, destination: codex.destination, privacyLine: codex.privacyLine, only: entry), state: state)
+            try keep(Self.png(Self.host(once, size: CGSize(width: 540, height: 480), appearance: look)), "consent-once-\(name).png")
+        }
+        SessionActions.copyPath(entry)
+        XCTAssertEqual(Clipboard.board.string(forType: .string), entry.folder.path)
+        let notes = SessionActions.notes(entry)
+        XCTAssertTrue(notes.hasPrefix("Q4 forecast review\n"))
+        XCTAssertTrue(notes.contains("With Dana Ruiz, Lee Park, Sam"))
+    }
+
+    func testKeysWorkWithoutAMouse() async throws {
+        let window = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+        await window.library.refresh()
+        let state = window.state
+        let first = try XCTUnwrap(window.library.selection)
+        XCTAssertTrue(window.handle(Self.key(125, "\u{F701}")))   // down
+        XCTAssertNotEqual(window.library.selection, first)
+        XCTAssertTrue(window.handle(Self.key(126, "\u{F700}")))   // up
+        XCTAssertTrue(window.handle(Self.key(126, "\u{F700}")))   // up at the top stays
+        XCTAssertEqual(window.library.selection, first)
+
+        XCTAssertTrue(window.handle(Self.key(40, "k", [.command])))
+        XCTAssertTrue(state.search.isOpen)
+        let row = state.search.selected
+        XCTAssertTrue(window.handle(Self.key(125, "\u{F701}")))
+        XCTAssertNotEqual(state.search.selected, row)
+        XCTAssertTrue(window.handle(Self.key(19, "2", [.command])))   // second group
+        XCTAssertEqual(state.search.selected, state.search.groups[1].rows.first?.id)
+        XCTAssertTrue(window.handle(Self.key(53, "\u{1B}")))
+        XCTAssertFalse(state.search.isOpen)
+
+        XCTAssertTrue(window.handle(Self.key(36, "\r")))             // Return opens
+        for _ in 0..<200 where state.review == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let review = try XCTUnwrap(state.review)
+        XCTAssertTrue(window.handle(Self.key(124, "\u{F703}")))      // right arrow
+        XCTAssertEqual(review.currentMs, 5_000)
+        XCTAssertTrue(window.handle(Self.key(123, "\u{F702}")))      // left arrow
+        XCTAssertEqual(review.currentMs, 0)
+        XCTAssertTrue(window.handle(Self.key(8, "c")))
+        XCTAssertTrue(review.showCaptions)
+        XCTAssertTrue(window.handle(Self.key(3, "f", [.command])))
+        XCTAssertEqual(state.focus, .transcript)
+        XCTAssertEqual(review.tab, .transcript)
+        XCTAssertTrue(window.handle(Self.key(53, "\u{1B}")))         // Esc leaves the field, then the session
+        XCTAssertNil(state.focus)
+        XCTAssertTrue(window.handle(Self.key(8, "c", [.command, .option])))
+        XCTAssertEqual(Clipboard.board.string(forType: .string), review.entry.folder.path)
+        XCTAssertTrue(window.handle(Self.key(53, "\u{1B}")))
+        XCTAssertFalse(state.isSessionOpen)
+        XCTAssertFalse(window.handle(Self.key(0, "a")))
+        window.close()
+    }
+
+    func testTheWindowButtonsSitInTheHeaderRow() throws {
+        let window = try XCTUnwrap(SessionsWindow(root: root, syncQueueURL: nil, live: false).window)
+        func check(_ when: String) throws {
+            let frame = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview?.superview?.superview)
+            for (i, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated() {
+                let button = try XCTUnwrap(window.standardWindowButton(kind))
+                let r = button.convert(button.bounds, to: frame)
+                XCTAssertEqual(frame.bounds.height - r.midY, SessionsMetrics.header / 2, accuracy: 1, when)
+                XCTAssertEqual(r.minX, WindowButtons.left + CGFloat(i) * WindowButtons.step, accuracy: 1, when)
+                XCTAssertLessThan(r.maxX, SessionsMetrics.windowButtons)
+            }
+        }
+        try check("at the start")
+        window.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 640), display: true)
+        window.layoutIfNeeded()
+        try check("after a resize")
+        window.close()
+    }
+
+    func testAppIconRenders() throws {
+        let image = try XCTUnwrap(AppIconArt.image(size: 256))
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+        try keep(try XCTUnwrap(rep.representation(using: .png, properties: [:])), "app-icon.png")
+    }
+
+    func testListSearchOpensAtTheLine() async throws {
+        let state = await libraryState()
         state.library.query = "hosting doubled"
-        // The search runs off the main thread.
-        for _ in 0..<100 where state.library.hits.count != 1 { try await Task.sleep(for: .milliseconds(10)) }
-        let hit = try XCTUnwrap(state.library.hits.first)
+        await state.library.pendingSearch?.value
+        let hit = try XCTUnwrap(state.library.visible.first)
+        XCTAssertEqual(state.library.visible.count, 1)
         XCTAssertEqual(hit.place, .transcript)
-        state.library.select(hit)
-        await state.open(state.library.selectedEntry)
+        try snap(state, "library-search")
+        await state.open(id: hit.entry.id, atMs: hit.offsetMs)
         let review = try XCTUnwrap(state.review)
         XCTAssertEqual(review.currentMs, hit.offsetMs)
         XCTAssertEqual(review.activeLine.map { review.review.transcript[$0].text }, "Hosting costs doubled since October.")
-        let host = Self.host(SessionsRootView(state: state))
-        try keep(Self.png(host), "sessions-search.png")
     }
 
     func testFollowAndTranscriptSearch() async throws {
@@ -100,45 +412,25 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(review.currentMs, review.review.transcript[line].offsetMs)
     }
 
-    func testKeysDrivePlayback() async throws {
-        let window = SessionsWindow(root: root, syncQueueURL: nil)
-        await window.library.refresh()
-        await window.state.open(window.library.selectedEntry)
-        let review = try XCTUnwrap(window.state.review)
-        XCTAssertTrue(window.handle(Self.key(124, "\u{F703}")))   // right arrow
-        XCTAssertEqual(review.currentMs, 5_000)
-        XCTAssertTrue(window.handle(Self.key(123, "\u{F702}")))   // left arrow
-        XCTAssertEqual(review.currentMs, 0)
-        XCTAssertTrue(window.handle(Self.key(3, "f", [.command])))
-        XCTAssertEqual(window.state.focus, .library)
-        XCTAssertTrue(window.handle(Self.key(53, "\u{1B}")))
-        XCTAssertNil(window.state.focus)
-        XCTAssertFalse(window.handle(Self.key(0, "a")))
-        window.close()
-    }
-
     func testMomentAndAgentCopy() async throws {
         let state = await openState()
         let review = try XCTUnwrap(state.review)
         review.copyMoment(review.review.markers[0])
-        let text = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+        let text = try XCTUnwrap(Clipboard.board.string(forType: .string))
         XCTAssertTrue(text.contains("moment 1"))
         XCTAssertTrue(text.contains(".png"))
     }
 
     func testEmptyLibraryRenders() async throws {
-        let empty = tempFolder()
-        let library = LibraryModel(library: SessionLibrary(root: empty, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
-        await library.refresh()
-        XCTAssertTrue(library.hits.isEmpty)
-        XCTAssertNil(state.review)
-        try keep(Self.png(Self.host(SessionsRootView(state: state))), "sessions-empty.png")
+        let state = makeState(tempFolder())
+        await state.library.refresh()
+        XCTAssertTrue(state.library.hits.isEmpty)
+        try snap(state, "library-empty")
     }
 
     func testCalendarJoinsEventsWithSessions() async throws {
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess(), storageBackend: FakeStorage())
+        let state = makeState(calendar: FakeCalendarAccess())
+        let library = state.library
         await library.refresh()
         let q4 = try XCTUnwrap(library.library.entries.first { $0.title == "Q4 forecast review" })
         // One event at the time of the newest session, one not recorded an hour later.
@@ -160,36 +452,38 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(recorded.sessionIds, [q4.id])
         XCTAssertEqual(state.calendar.items.first { $0.eventId == "e2" }?.isRecorded, false)
 
-        state.mode = .calendar
-        let host = Self.host(SessionsRootView(state: state))
-        try keep(Self.png(host), "sessions-calendar.png")
-
+        state.show(.calendar)
+        try snap(state, "calendar")
         state.openFromCalendar(q4.id)
-        XCTAssertEqual(state.mode, .sessions)
-        XCTAssertEqual(library.selection, q4.id)
+        for _ in 0..<200 where state.review == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(state.review?.entry.id, q4.id)
+        state.closeSession()
+        XCTAssertEqual(state.page, .calendar, "Back returns to the calendar")
     }
 
     func testCalendarWithoutConnectionShowsSessions() async throws {
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
-        let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess(connected: false), storageBackend: FakeStorage())
-        await library.refresh()
+        let state = makeState(calendar: FakeCalendarAccess(connected: false))
+        await state.library.refresh()
         await state.calendar.load()
         XCTAssertEqual(state.calendar.status, .notConnected)
         XCTAssertTrue(state.calendar.items.allSatisfy { $0.eventId == nil && $0.isRecorded })
+        state.calendar.loadAgenda(force: true)
+        await state.calendar.agendaLoaded()
+        XCTAssertEqual(state.calendar.agendaStatus, .notConnected)
+        state.library.meetingsOnly = true
+        try snap(state, "meetings-not-connected")
     }
 
     func testStoragePage() async throws {
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
         let fake = FakeStorage()
-        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: fake)
-        await library.refresh()
+        let state = makeState(storage: fake)
+        await state.library.refresh()
         await state.storage.load()
         let report = try XCTUnwrap(state.storage.report)
         XCTAssertEqual(report.sessions.count, 3)
         XCTAssertEqual(state.storage.unsynced.map(\.sessionId), ["c"])
-        state.mode = .storage
-        let host = Self.host(SessionsRootView(state: state))
-        try keep(Self.png(host), "sessions-storage.png")
+        state.show(.storage)
+        try snap(state, "storage")
 
         state.storage.freeUpAll()
         for _ in 0..<100 where state.storage.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -198,30 +492,305 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(calls, ["auto"])
     }
 
-    func testOffloadedRecordingShowsDrivePlaceholder() async throws {
-        let state = await openState()
-        let review = try XCTUnwrap(state.review)
-        XCTAssertNil(review.offloadedRecording)
-        let folder = review.review.folder
-        let file = try XCTUnwrap(review.review.recording?.file)
-        try FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+    /// Moves the recording of the newest session "to Drive".
+    private func offloadNewest(_ state: SessionsState) throws -> LibraryEntry {
+        let entry = try XCTUnwrap(state.library.visible.first?.entry)
+        let file = try XCTUnwrap(SessionStore.load(folder: entry.folder).recordings.first?.file)
+        try FileManager.default.removeItem(at: entry.folder.appendingPathComponent(file))
         let manifest = #"{"files":{"\#(file)":{"fingerprint":{"size":1200000000,"modified_ms":0},"destination":"google","offloaded_at":"2026-12-17T06:00:00.000Z"}}}"#
-        try Data(manifest.utf8).write(to: folder.appendingPathComponent(OffloadManifest.fileName))
-        let reopened = SessionsState(library: state.library, calendarAccess: nil, storageBackend: FakeStorage())
-        await reopened.open(state.library.selectedEntry)
-        let r = try XCTUnwrap(reopened.review)
+        try Data(manifest.utf8).write(to: entry.folder.appendingPathComponent(OffloadManifest.fileName))
+        return entry
+    }
+
+    func testARecordingInDriveOffersADownloadWhenItCannotStream() async throws {
+        let state = await libraryState()
+        let entry = try offloadNewest(state)
+        await state.open(entry)
+        let r = try XCTUnwrap(state.review)
         XCTAssertNil(r.player)
         XCTAssertEqual(r.offloadedRecording?.size, 1_200_000_000)
-        try keep(Self.png(Self.host(SessionsRootView(state: reopened))), "sessions-in-drive.png")
+        r.tab = .summary
+        try snap(state, "session-in-drive")
+    }
+
+    func testARecordingInDrivePlaysInParts() async throws {
+        let video = try await SessionsDemo.video()
+        let bytes = try Data(contentsOf: video), log = CallLog()
+        let cache = RangeCache(name: "t", size: Int64(bytes.count), folder: tempFolder()) { range in
+            await log.add("\(range.lowerBound)")
+            return bytes.subdata(in: Int(range.lowerBound)..<Int(range.upperBound))
+        }
+        let state = makeState(storage: FakeStorage(cache: cache))
+        await state.library.refresh()
+        let entry = try offloadNewest(state)
+        await state.open(entry)
+        let r = try XCTUnwrap(state.review)
+        XCTAssertTrue(r.isStreaming)
+        let item = try XCTUnwrap(r.player?.currentItem)
+        for _ in 0..<400 where item.status == .unknown { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(item.status, .readyToPlay, "\(String(describing: item.error))")
+        XCTAssertNil(r.problem)
+        // Each part comes once. A second read needs no network.
+        let calls = await log.value
+        XCTAssertEqual(calls.count, Set(calls).count)
+        _ = try await cache.read(offset: 0, length: 100)
+        let after = await log.value
+        XCTAssertEqual(after.count, calls.count)
+    }
+
+    func testOfflineSaysWhatWorks() async throws {
+        let cache = RangeCache(name: "t", size: 5_000_000, folder: tempFolder()) { _ in throw URLError(.notConnectedToInternet) }
+        let state = makeState(storage: FakeStorage(cache: cache))
+        await state.library.refresh()
+        await state.open(try offloadNewest(state))
+        let r = try XCTUnwrap(state.review)
+        for _ in 0..<400 where r.problem == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(r.problem?.contains("offline"), true, r.problem ?? "no message")
+        try snap(state, "session-offline")
+    }
+
+    func testUndoPutsASessionBack() async throws {
+        let state = await libraryState()
+        let entry = try XCTUnwrap(state.library.visible.last?.entry)
+        state.moveToTrash([entry])
+        for _ in 0..<400 where state.toast == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: entry.folder.path))
+        let undo = try XCTUnwrap(state.toast?.undo)
+        XCTAssertEqual(undo.count, 1)
+        try snap(state, "library-toast")
+        state.putBack(undo)
+        for _ in 0..<400 where !FileManager.default.fileExists(atPath: entry.folder.path) { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: entry.folder.path))
+    }
+
+    // MARK: Colors
+
+    /// Every text color reaches 4.5:1 on every surface it sits on, in both looks.
+    func testTextContrast() throws {
+        let texts: [(String, Color)] = [("text", Palette.text), ("secondary", Palette.textSecondary), ("tertiary", Palette.textTertiary),
+                                        ("coral", Palette.coralText), ("me", Palette.me), ("others", Palette.others)]
+        let grounds: [(String, Color)] = [("ground", Palette.ground), ("sidebar", Palette.sidebar), ("surface", Palette.surface), ("raised", Palette.raised)]
+        for look in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try XCTUnwrap(NSAppearance(named: look))
+            for (tn, t) in texts {
+                for (gn, g) in grounds where !(gn == "raised" && ["me", "others"].contains(tn)) {
+                    let ratio = Self.contrast(t, g, appearance)
+                    XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(tn) on \(gn) in \(look.rawValue): \(ratio)")
+                }
+            }
+            XCTAssertGreaterThanOrEqual(Self.contrast(BrandTokens.onCoral, BrandTokens.coral, appearance), 4.5)
+        }
+    }
+
+    private static func contrast(_ a: Color, _ b: Color, _ appearance: NSAppearance) -> Double {
+        func luminance(_ c: Color) -> Double {
+            var out = 0.0
+            appearance.performAsCurrentDrawingAppearance {
+                let n = NSColor(c).usingColorSpace(.sRGB)!
+                let f = { (x: CGFloat) -> Double in x <= 0.04045 ? Double(x) / 12.92 : pow((Double(x) + 0.055) / 1.055, 2.4) }
+                out = 0.2126 * f(n.redComponent) + 0.7152 * f(n.greenComponent) + 0.0722 * f(n.blueComponent)
+            }
+            return out
+        }
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    // MARK: Interaction budgets
+
+    /// Every interaction of the window, from the change to the drawn frame, stays under 200 ms.
+    static let interactionBudgetMs = 200.0
+
+    /// A window over a library of 200 sessions, drawn once.
+    private func bigLibrary(size: CGSize = CGSize(width: 1320, height: 820)) async throws
+        -> (SessionsState, NSHostingView<SessionsRootView>, NSWindow) {
+        let big = tempFolder()
+        try SessionsDemo.writeMany(into: big, count: 200)
+        let state = await libraryState(big)
+        XCTAssertEqual(state.library.visible.count, 200)
+        // The app does this after launch.
+        await SessionsWindow.warmUp(state, pause: .zero)
+        let host = Self.host(SessionsRootView(state: state), size: size)
+        return (state, host, try XCTUnwrap(host.window))
+    }
+
+    /// Lets the window go idle, as between two actions of a person, then runs the
+    /// change, lays out and draws, and checks the time against the budget.
+    @discardableResult
+    private func measure(_ name: String, _ host: NSView, _ change: () async throws -> Void) async rethrows -> Double {
+        try? await Task.sleep(for: .milliseconds(250))
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let start = Date()
+        try await change()
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let ms = Date().timeIntervalSince(start) * 1000
+        print(String(format: "Interaction %@: %.1f ms", name, ms))
+        XCTAssertLessThan(ms, Self.interactionBudgetMs, "\(name) took \(Int(ms)) ms")
+        return ms
+    }
+
+    func testPagesStayBuiltAndOnlyTheOneThatShowsWorks() async throws {
+        let state = await libraryState()
+        let host = Self.host(SessionsRootView(state: state))
+        XCTAssertEqual(state.pages.pages, [.library])
+        await SessionsWindow.warmUp(state, pause: .zero) { host.layoutSubtreeIfNeeded() }
+        XCTAssertEqual(Set(state.pages.pages), Set(SessionsState.Page.all))
+        XCTAssertEqual(state.page, .library, "building a page does not show it")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(state.storage.report, "a hidden page reads nothing")
+        let shown = { SessionsState.Page.all.filter { state.pages.place(of: $0)?.isShown == true } }
+        XCTAssertEqual(shown(), [.library])
+
+        state.show(.storage)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(shown(), [.storage])
+        XCTAssertNotNil(state.storage.report, "the page that shows does its work")
+        XCTAssertEqual(state.pages.pages.count, SessionsState.Page.all.count, "no page is built twice")
+
+        // The room for the window buttons follows the sidebar on the page that shows.
+        state.showSidebar = false
+        XCTAssertEqual(state.pages.place(of: .storage)?.isBesideRail, true)
+        XCTAssertEqual(state.pages.place(of: .library)?.isBesideRail, false)
+        state.show(.library)
+        XCTAssertEqual(state.pages.place(of: .library)?.isBesideRail, true)
+    }
+
+    func testAPageThatWasHiddenDrawsInTheNewLook() async throws {
+        let state = await libraryState()
+        let host = Self.host(SessionsRootView(state: state))
+        let window = try XCTUnwrap(host.window)
+        state.show(.storage); host.layoutSubtreeIfNeeded(); host.display()
+        window.appearance = NSAppearance(named: .aqua)
+        host.layoutSubtreeIfNeeded(); host.display()
+        state.show(.library); host.layoutSubtreeIfNeeded(); host.display()
+        try await Task.sleep(for: .milliseconds(200))
+        let after = try Self.png(host)
+        let fresh = try Self.png(Self.host(SessionsRootView(state: state), appearance: .aqua))
+        XCTAssertLessThan(try Self.difference(after, fresh), 0.01, "the library kept the dark look")
+        try keep(after, "library-after-a-change-of-look.png")
+    }
+
+    /// The player view stays from one session to the next: the picture must be the one of the new session.
+    func testTheNextSessionStartsFresh() async throws {
+        let state = await openState()
+        let host = Self.host(SessionsRootView(state: state))
+        let first = try XCTUnwrap(state.review)
+        first.tab = .transcript
+        host.layoutSubtreeIfNeeded()
+        let other = try XCTUnwrap(state.library.library.entries.first { $0.hasRecording && $0.id != first.entry.id })
+        await state.open(other)
+        host.layoutSubtreeIfNeeded(); host.display()
+        try await Task.sleep(for: .milliseconds(500))
+        let stepped = try Self.png(host)
+        let fresh = try await { () async throws -> Data in
+            let h = Self.host(SessionsRootView(state: state)); try await Task.sleep(for: .milliseconds(500)); return try Self.png(h)
+        }()
+        XCTAssertLessThan(try Self.difference(stepped, fresh), 0.01, "something of the session before stayed")
+        try keep(stepped, "session-next.png")
+        // Open and close many times: each view stops its watch before it goes.
+        for _ in 0..<3 { await state.open(first.entry); host.layoutSubtreeIfNeeded(); state.closeSession(); host.layoutSubtreeIfNeeded() }
+    }
+
+    func testAnotherListOpensAtItsTop() async throws {
+        let (state, _, _) = try await bigLibrary()
+        let library = state.library
+        library.selection = library.visible[40].entry.id
+        let before = library.listNumber
+        library.organizer.scope = .person("Dana Ruiz")
+        XCTAssertEqual(library.selection, library.rowIds.first)
+        XCTAssertEqual(library.listNumber, before + 1)
+        library.move(by: 1)
+        XCTAssertEqual(library.selection, library.rowIds[1])
+        XCTAssertEqual(library.listNumber, before + 1, "the arrow keys stay in the list")
+    }
+
+    func testInteractionsOnALargeLibraryStayUnderBudget() async throws {
+        let (state, host, window) = try await bigLibrary()
+        let library = state.library
+
+        let one = try XCTUnwrap(library.visible.dropFirst(3).first?.entry.id), other = try XCTUnwrap(library.visible.dropFirst(40).first?.entry.id)
+        await measure("open a session", host) { await state.open(id: one) }
+        XCTAssertEqual(state.review?.entry.id, one)
+        await measure("next session", host) { await state.open(id: other) }
+        for tab in [ReviewTab.transcript, .moments, .summary] { await measure("tab \(tab.rawValue)", host) { state.review?.tab = tab } }
+        await measure("hide the side panel", host) { state.showTranscript = false }
+        await measure("show the side panel", host) { state.showTranscript = true }
+        await measure("back to the library", host) { state.closeSession() }
+        await measure("arrow down", host) { library.move(by: 1) }
+
+        await measure("scope person", host) { library.organizer.scope = .person("Dana Ruiz") }
+        XCTAssertTrue(library.visible.allSatisfy { $0.entry.people.contains { $0.label == "Dana Ruiz" } })
+        await measure("scope moments", host) { library.organizer.scope = .moments }
+        await measure("scope all", host) { library.organizer.scope = .all }
+        await measure("meetings only", host) { library.meetingsOnly = true }
+        await measure("everything", host) { library.meetingsOnly = false }
+        for sort in LibraryOrganizer.Sort.allCases.reversed() { await measure("sort \(sort.rawValue)", host) { library.organizer.sort = sort } }
+        await measure("hide short clips", host) { library.hideShorterThanMs = 20 * 60_000; library.hideShorterThanMs = 0 }
+
+        // The search panel: open, each key, the arrows, close.
+        await measure("open search", host) { state.openSearch() }
+        for n in 1..."migration".count {
+            await measure("search key \(n)", host) {
+                state.search.text = String("migration".prefix(n))
+                await state.search.pending?.value
+            }
+        }
+        XCTAssertTrue(state.search.groups.contains { $0.title == "Said" })
+        await measure("search arrow", host) { state.search.move(1) }
+        await measure("close search", host) { state.closeSearch() }
+
+        await measure("filter the list", host) {
+            library.query = "migration slipped"
+            await library.pendingSearch?.value
+        }
+        XCTAssertEqual(library.hits.count, 1)
+        await measure("clear the filter", host) {
+            library.query = ""
+            await library.pendingSearch?.value
+        }
+        XCTAssertEqual(library.hits.count, 200)
+
+        await measure("fold the sidebar", host) { state.showSidebar = false }
+        await measure("unfold the sidebar", host) { state.showSidebar = true }
+        await measure("light appearance", host) { window.appearance = NSAppearance(named: .aqua) }
+        await measure("dark appearance", host) { window.appearance = NSAppearance(named: .darkAqua) }
+
+        for pane in SettingsWindow.Pane.allCases { await measure("settings \(pane.title)", host) { state.show(.settings(pane)) } }
+        await measure("settings to library", host) { state.show(.library) }
+        await measure("calendar", host) { state.show(.calendar) }
+        await measure("storage", host) { state.show(.storage) }
+        await measure("library", host) { state.show(.library) }
+        await measure("open the guide", host) { state.guide = Guide() }
+        await measure("next guide card", host) { state.guide?.next() }
+        await measure("close the guide", host) { state.guide = nil }
+    }
+
+    func testOpeningTheShortClipsIsFast() async throws {
+        let (state, host, _) = try await bigLibrary()
+        state.library.hideShorterThanMs = 30 * 60_000
+        XCTAssertTrue(state.library.short.isEmpty, "a meeting is never a short clip")
+        let state2 = await libraryState()
+        let host2 = Self.host(SessionsRootView(state: state2))
+        state2.library.hideShorterThanMs = 60_000
+        await measure("open short clips", host2) { state2.library.showShort = true }
+        _ = host
     }
 
     // MARK: Helpers
 
-    static func host<V: View>(_ view: V, size: CGSize = CGSize(width: 1280, height: 820)) -> NSHostingView<V> {
-        let host = NSHostingView(rootView: view)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+    /// Offscreen windows live until the test ends.
+    private static var keptWindows: [NSWindow] = []
+
+    static func host<V: View>(_ view: V, size: CGSize = CGSize(width: 1320, height: 820),
+                              appearance: NSAppearance.Name = .darkAqua) -> NSHostingView<V> {
+        // The real window style and the real content view.
+        let host = SessionsWindow.makeContent(view)
+        let window = SessionsWindow.makeWindow(size: size)
+        window.appearance = NSAppearance(named: appearance)
+        keptWindows.append(window)
         window.contentView = host
         host.frame = NSRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
@@ -239,6 +808,44 @@ final class SessionsWindowTests: XCTestCase {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: 0, windowNumber: 0,
                          context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false,
                          keyCode: code)!
+    }
+
+    /// Draws the window in both looks, and checks that no part stays blank.
+    private func snap(_ state: SessionsState, _ name: String, size: CGSize = CGSize(width: 1320, height: 820)) throws {
+        for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            let png = try Self.png(Self.host(SessionsRootView(state: state), size: size, appearance: appearance))
+            let holes = try Self.holes(png)
+            XCTAssertLessThan(holes, 0.02, "\(name)-\(look): \(Int(holes * 100)) % of the window drew nothing")
+            try keep(png, "\(name)-\(look).png")
+        }
+    }
+
+    /// The part of two pictures of the same size that is not the same.
+    static func difference(_ a: Data, _ b: Data) throws -> Double {
+        let x = try XCTUnwrap(NSBitmapImageRep(data: a)), y = try XCTUnwrap(NSBitmapImageRep(data: b))
+        guard x.pixelsWide == y.pixelsWide, x.pixelsHigh == y.pixelsHigh else { return 1 }
+        var other = 0, total = 0
+        for i in stride(from: 4, to: x.pixelsWide, by: 16) {
+            for j in stride(from: 4, to: x.pixelsHigh, by: 16) {
+                total += 1
+                guard let p = x.colorAt(x: i, y: j), let q = y.colorAt(x: i, y: j) else { continue }
+                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent) + abs(p.blueComponent - q.blueComponent) > 0.1 { other += 1 }
+            }
+        }
+        return Double(other) / Double(max(total, 1))
+    }
+
+    /// The part of a picture with no pixel: a view that did not draw.
+    static func holes(_ png: Data) throws -> Double {
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: png))
+        var clear = 0, total = 0
+        for x in stride(from: 4, to: rep.pixelsWide, by: 40) {
+            for y in stride(from: 4, to: rep.pixelsHigh, by: 40) {
+                total += 1
+                if (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) < 0.5 { clear += 1 }
+            }
+        }
+        return Double(clear) / Double(max(total, 1))
     }
 
     private func keep(_ png: Data, _ name: String) throws {
@@ -267,6 +874,10 @@ actor CallLog {
 /// A Storage backend with a fixed report.
 struct FakeStorage: StorageBackend {
     let calls = CallLog()
+    /// Plays an offloaded recording when set.
+    var cache: RangeCache?
+
+    func stream(session: URL, path: String) -> RangeCache? { cache }
 
     func report() async throws -> StorageReport {
         let json = """

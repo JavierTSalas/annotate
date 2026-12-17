@@ -1,35 +1,59 @@
 import Foundation
 
-/// A read-only Model Context Protocol server over stdio.
+/// A Model Context Protocol server over stdio.
 ///
 /// Transport: one JSON-RPC 2.0 message per line on stdin and stdout.
-/// Nothing else is printed on stdout. The server never writes to a session.
+/// Nothing else is printed on stdout.
 ///
 /// Read tools: `list_sessions`, `read_session`, `list_moments`, `read_moment`
 /// (with the screenshot as an image), `read_transcript`, `read_timeline`,
-/// `read_frame` (macOS), `read_work`, `list_action_items`.
+/// `read_frame` (macOS), `read_work`, `list_action_items`, `read_dictionary`.
 ///
 /// Work tools write only `work.json` and `WORK.md` in a session folder:
 /// `add_action_item`, `update_action_item`, `log_work`, `set_summary`.
-/// Pass `readOnly` to leave them out.
+///
+/// Dictionary tools, when the server has a dictionary: `add_dictionary_term`
+/// and `update_dictionary_term` write `dictionary.json`. `correct_transcript`
+/// fixes one place of a transcript, keeps the original text, and teaches the
+/// dictionary the pair. What an agent writes with the work tools teaches the
+/// dictionary too.
+///
+/// Pass `readOnly` to leave every writing tool out.
 public final class MCPServer: Sendable {
     public static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     public let root: URL
+
+    /// The one session that this server serves, when it serves one only.
+
+    let only: String?
     public let scaler: ImageScaling
     public let maxImageEdge: Int
     public let readOnly: Bool
     public let frames: FrameExtracting?
+    /// The smart dictionary. Nil: no dictionary tools, and work teaches nothing.
+    public let dictionary: DictionaryStore?
+    /// Where the server notes which agent read or wrote which session. Nil: no notes.
+    public let activity: AgentActivityLog?
+    /// A lexicon for the words of agent text, for example the spelling checker of macOS.
+    public let isKnownWord: (@Sendable (String) -> Bool)?
     /// The client name from `initialize`, recorded as the author of work entries.
     private let client = ClientName()
 
+    /// - Parameter only: the folder name of the one session that this server serves. Nil: each session of `root`.
+    ///   The demo run of the agent guide uses it, so that the agent sees the demo and no real session.
     public init(root: URL, scaler: ImageScaling = NoImageScaling(), maxImageEdge: Int = 1568,
-                readOnly: Bool = false, frames: FrameExtracting? = nil) {
+                readOnly: Bool = false, frames: FrameExtracting? = nil, dictionary: DictionaryStore? = nil,
+                activity: AgentActivityLog? = nil, isKnownWord: (@Sendable (String) -> Bool)? = nil, only: String? = nil) {
+        self.only = only
         self.root = root
         self.scaler = scaler
         self.maxImageEdge = maxImageEdge
         self.readOnly = readOnly
         self.frames = frames
+        self.dictionary = dictionary
+        self.activity = activity
+        self.isKnownWord = isKnownWord
     }
 
     private final class ClientName: @unchecked Sendable {
@@ -41,7 +65,21 @@ public final class MCPServer: Sendable {
 
     /// The tools this server offers.
     public var tools: [JSONValue] {
-        Self.readTools + (readOnly ? [] : Self.writeTools)
+        var list = Self.readTools
+        if dictionary != nil { list += Self.dictionaryReadTools }
+        if !readOnly {
+            list += Self.writeTools
+            if dictionary != nil { list += Self.dictionaryWriteTools }
+        }
+        return list
+    }
+
+    /// What `initialize` tells the agent, for the tools this server has.
+    var instructionText: String {
+        var parts = [Self.instructions, TranscriptFixer.caution]
+        if !readOnly { parts.append(Self.workInstructions) }
+        if dictionary != nil { parts.append(readOnly ? Self.dictionaryReadInstructions : Self.dictionaryInstructions) }
+        return parts.joined(separator: "\n")
     }
 
     /// Reads lines until end of input. Each reply is one line, flushed at once.
@@ -85,7 +123,7 @@ public final class MCPServer: Sendable {
                 "protocolVersion": .string(version),
                 "capabilities": ["tools": ["listChanged": false]],
                 "serverInfo": ["name": "annotate", "title": "Annotate", "version": .string(AnnotateVersion.current)],
-                "instructions": .string(readOnly ? Self.instructions : Self.instructions + "\n" + Self.workInstructions),
+                "instructions": .string(instructionText),
             ])
         case "ping":
             return result(id: id, [:])
@@ -135,6 +173,22 @@ public final class MCPServer: Sendable {
     4. log_work for each piece of work (worked_on, fix with a link, note). \
     5. set_summary at the end: what was covered, what was done, what is left. \
     read_work and list_action_items (group_by screen, theme, status or minute) show the state for the next agent.
+    """
+
+    static let dictionaryReadInstructions = """
+    read_dictionary lists the names and technical words that Annotate knows for this person, with what the \
+    recognizer wrote for them (sounds_like). Use it to read a transcript right.
+    """
+
+    static let dictionaryInstructions = """
+    Annotate keeps a dictionary of this person's names and technical words. You help it grow. \
+    When a screenshot, a window title or a URL shows a word that the transcript spells another way, call \
+    correct_transcript for that line: it fixes the line, keeps the original, and teaches the pair. \
+    Call add_dictionary_term for a name, product or technical word that the meetings will use again, with \
+    sounds_like when you see what the recognizer wrote for it. read_dictionary lists what is known. \
+    What you write in action items, notes and the summary also teaches the dictionary, so spell names as the \
+    screen shows them, and put code in backticks. You cannot change a term that the person pinned or typed, \
+    and you cannot bring back a term that the person ignored.
     """
 
     static func tool(_ name: String, _ title: String, _ description: String, _ properties: [String: JSONValue],
@@ -250,6 +304,51 @@ public final class MCPServer: Sendable {
              required: ["session", "text"], writes: true),
     ]
 
+    static let kindProp: JSONValue = ["type": "string", "enum": ["person", "product", "acronym", "code", "other"],
+                                      "description": "What the word is. Default other."]
+
+    static let dictionaryReadTools: [JSONValue] = [
+        tool("read_dictionary", "Read the dictionary",
+             "List the names and technical words that Annotate knows for this person: each term, what the recognizer wrote for it (sounds_like), where it came from and how often it was used. Read it before you trust the spelling of a name in a transcript.",
+             ["state": ["type": "string", "enum": ["active", "suggested", "ignored"], "description": "Only terms in this state. Default: active and suggested."],
+              "kind": ["type": "string", "enum": ["person", "product", "acronym", "code", "other"], "description": "Only terms of this kind."],
+              "text": ["type": "string", "description": "Only terms that have this text, in the term or in a sounds_like form."],
+              "limit": ["type": "integer", "description": "The most terms to return. Default 200."]]),
+    ]
+
+    static let dictionaryWriteTools: [JSONValue] = [
+        tool("add_dictionary_term", "Add a dictionary term",
+             "Add a name, a product or a technical word to the dictionary, spelled as the screen shows it. It is active at once: the recognizer and search use it. Call it when a screenshot shows a word that the meetings will use again, above all one that the transcript spells differently. For a term that exists, this adds the sounds_like forms and the evidence.",
+             ["text": ["type": "string", "description": "The word as it must be written, for example kubectl or Dana Ruiz."],
+              "kind": kindProp,
+              "sounds_like": ["type": "array", "items": ["type": "string"], "description": "What the recognizer wrote for it, for example cube cuddle. Only forms you saw in a transcript."],
+              "session": ["type": "string", "description": "The session where you saw it. The same spellings as the other tools."],
+              "moment": ["type": "string", "description": "The moment where you saw it: id, number or time."],
+              "note": ["type": "string", "description": "Where you saw it, in a few words, for example: on the terminal screenshot."]],
+             required: ["text"], writes: true),
+        tool("update_dictionary_term", "Update a dictionary term",
+             "Change a term: rename it, set the kind, add or remove sounds_like forms, or set it to ignored when it is wrong. On a term that the person pinned or typed you can only add sounds_like forms. You cannot bring back a term that the person ignored.",
+             ["text": ["type": "string", "description": "The term to change."],
+              "rename": ["type": "string", "description": "The right spelling."],
+              "kind": ["type": "string", "enum": ["person", "product", "acronym", "code", "other"]],
+              "add_sounds_like": ["type": "array", "items": ["type": "string"], "description": "More forms that the recognizer wrote for it."],
+              "remove_sounds_like": ["type": "array", "items": ["type": "string"], "description": "Forms that are wrong."],
+              "state": ["type": "string", "enum": ["active", "suggested", "ignored"]],
+              "session": ["type": "string", "description": "The session that shows why."],
+              "note": ["type": "string", "description": "Why, in a few words."]],
+             required: ["text"], writes: true),
+        tool("correct_transcript", "Correct the transcript",
+             "Fix one place where the transcript has the wrong words, for example cube cuddle where the screen shows kubectl. The line keeps its original text, so the person can undo the fix. The pair also goes to the dictionary, so the next transcript gets it right. This is the only way to change transcript text. It rewrites transcript.json, transcript.md, SESSION.md and session.json of the session.",
+             ["session": sessionArg,
+              "from": ["type": "string", "description": "The wrong words, as the transcript has them."],
+              "to": ["type": "string", "description": "The right words."],
+              "line": ["type": "integer", "description": "The line number in the transcript, from 1. Leave it out when only one line has the words."],
+              "at": ["type": "string", "description": .string("A time near the line, in place of line. \(timeArg)")],
+              "term": ["type": "string", "description": "The dictionary term behind the fix, when it is not the same as to."],
+              "kind": kindProp],
+             required: ["session", "from", "to"], writes: true),
+    ]
+
     func call(_ name: String, _ args: JSONValue) -> JSONValue {
         do {
             switch name {
@@ -266,6 +365,10 @@ public final class MCPServer: Sendable {
             case "update_action_item": return try updateItem(args)
             case "log_work": return try logWork(args)
             case "set_summary": return try setSummary(args)
+            case "read_dictionary": return try readDictionary(args)
+            case "add_dictionary_term": return try addTerm(args)
+            case "update_dictionary_term": return try updateTerm(args)
+            case "correct_transcript": return try correctTranscript(args)
             default: return toolError("Unknown tool: \(name)")
             }
         } catch {
@@ -295,7 +398,66 @@ public final class MCPServer: Sendable {
 
     private func session(_ args: JSONValue) throws -> AgentSession {
         guard let ref = args["session"]?.stringValue, !ref.isEmpty else { throw MissingArgument(name: "session") }
-        return try AgentSession.open(ref, root: root)
+        return try open(ref)
+    }
+
+    /// The person marked the session: no AI service gets its text. An agent is one.
+    private struct KeptFromAI: Error, CustomStringConvertible {
+        var description: String {
+            "The person keeps this session away from AI services, so Annotate does not give it to an agent. "
+                + "Only the person can change that: the menu of the session in Annotate, Keep Away from AI Services."
+        }
+    }
+
+    /// This server serves one session, and the client asked for another.
+    private struct NotServed: Error, CustomStringConvertible {
+        let only: String
+        var description: String { "This server serves one session only: \(only). Use it as the session." }
+    }
+
+    /// Opens a session for a tool. A session with the mark of `SessionPrivacy` does not open.
+    /// A server for one session opens that session and no other, also not by a path.
+    private func open(_ ref: String) throws -> AgentSession {
+        var s: AgentSession
+        if let only {
+            let folder = root.appendingPathComponent(only, isDirectory: true)
+            if ref.trimmingCharacters(in: .whitespaces) == "latest" {
+                s = try AgentSession(folder: folder)
+            } else {
+                s = try AgentSession.open(ref, root: root)
+                guard s.folder.standardizedFileURL.path == folder.standardizedFileURL.path else { throw NotServed(only: only) }
+            }
+        } else {
+            s = try AgentSession.open(ref, root: root)
+        }
+        guard !SessionPrivacy.isMarked(folder: s.folder) else { throw KeptFromAI() }
+        return s
+    }
+
+    /// Notes that the client read or wrote the session, for the app ("Claude Code is reading…").
+    private func note(_ s: AgentSession, _ tool: String, wrote: Bool = false, image: String? = nil, hint: String? = nil) {
+        activity?.note(session: s.manifest.id, tool: tool, client: client.get(), wrote: wrote, image: image, hint: hint)
+    }
+
+    /// The dictionary terms of some lines, as one line of text and as JSON. Nil when there are none.
+    private func terms(in texts: [String]) -> (text: String, json: JSONValue)? {
+        guard let dictionary, !texts.isEmpty else { return nil }
+        let found = dictionary.load().terms(in: texts.joined(separator: "\n"))
+        guard !found.isEmpty else { return nil }
+        let text = "Dictionary terms in these lines: " + found.map { t in
+            t.soundsLike.isEmpty ? t.text : "\(t.text) (heard as: \(t.soundsLike.joined(separator: ", ")))"
+        }.joined(separator: "; ")
+        return (text, .array(found.map { ["text": .string($0.text), "kind": .string($0.kind.rawValue),
+                                          "sounds_like": .array($0.soundsLike.map { .string($0) })] }))
+    }
+
+    /// Teaches the dictionary what the agent wrote. Returns a line for the reply, or nothing.
+    private func learn(_ s: AgentSession) -> String {
+        guard let dictionary, let learned = try? DictionaryLearner.learnFromWork(s, in: dictionary, isKnownWord: isKnownWord),
+              !learned.isEmpty else { return "" }
+        return " Dictionary: " + learned.map { t in
+            t.soundsLike.isEmpty ? t.text : "\(t.text) (heard as \(t.soundsLike.joined(separator: ", ")))"
+        }.joined(separator: ", ") + "."
     }
 
     private func time(_ args: JSONValue, _ key: String, _ s: AgentSession) throws -> UTCStamp? {
@@ -304,11 +466,17 @@ public final class MCPServer: Sendable {
     }
 
     private func listSessions() throws -> JSONValue {
-        let rows = AgentSession.list(root: root)
-        let text = rows.isEmpty ? "No sessions in \(root.path)." : rows.map {
+        // A session that the person keeps away from AI services is not listed, not even by name.
+        let all = AgentSession.list(root: root).filter { only == nil || $0.id == only }
+        let rows = all.filter { !SessionPrivacy.isMarked(folder: URL(fileURLWithPath: $0.path, isDirectory: true)) }
+        var text = rows.isEmpty ? "No sessions in \(root.path)." : rows.map {
             "\($0.id) · \($0.moments) moments · \($0.recordings) recordings · transcript \($0.transcript ? "yes" : "no")"
         }.joined(separator: "\n")
-        return ok(text, structured: ["sessions": try JSONValue.encode(rows)])
+        let kept = all.count - rows.count
+        if kept > 0 {
+            text += "\n\(kept) \(kept == 1 ? "session is" : "sessions are") kept away from AI services by the person and not listed."
+        }
+        return ok(text, structured: ["sessions": try JSONValue.encode(rows), "kept_from_ai": .number(Double(kept))])
     }
 
     private func readSession(_ args: JSONValue) throws -> JSONValue {
@@ -316,6 +484,7 @@ public final class MCPServer: Sendable {
         var o = AgentExport.Options()
         o.includeTranscript = args["include_transcript"]?.boolValue ?? true
         let b = try AgentExport.bundle(s, options: o)
+        note(s, "read_session")
         return ok(AgentExport.markdown(b), structured: try JSONValue.encode(b))
     }
 
@@ -342,6 +511,7 @@ public final class MCPServer: Sendable {
         o.from = m.startedAt
         o.to = m.endedAt
         let entry = try AgentExport.bundle(s, options: o).moments.first { $0.id == m.id }!
+        note(s, "read_moment", hint: "\(entry.number)")
         var lines = ["Moment \(entry.number) of \(s.manifest.moments.count) in \(s.manifest.id)",
                      "Drawn \(entry.startedAt.rfc3339) to \(entry.endedAt.rfc3339) (\(entry.mode.rawValue) mode)"]
         if let v = entry.videoClock, let r = entry.recording { lines.append("Video: \(v) into \(r)") }
@@ -352,13 +522,15 @@ public final class MCPServer: Sendable {
         if entry.saidAround.isEmpty {
             lines.append(s.transcript.isEmpty ? "No transcript yet." : "Nothing was said around this moment.")
         } else {
-            lines.append("Said around it:")
-            lines += entry.saidAround.map { "[\($0.clock)] \($0.speaker.rawValue): \($0.text)" }
+            lines.append("Said around it (\(TranscriptFixer.caution)):")
+            lines += entry.saidAround.map { "[\($0.clock)] \($0.speaker.rawValue): \($0.text)\($0.mark)" }
+            if let known = terms(in: entry.saidAround.map(\.text)) { lines.append(known.text) }
         }
         var extra: [JSONValue] = []
         if args["include_image"]?.boolValue ?? true, let url = s.screenshotURL(m), let data = try? Data(contentsOf: url) {
             let png = scaler.scale(png: data, maxLongEdge: maxImageEdge) ?? data
             extra.append(["type": "image", "data": .string(png.base64EncodedString()), "mimeType": "image/png"])
+            note(s, "read_moment", image: m.id, hint: "\(entry.number)")
         }
         return ok(lines.joined(separator: "\n"), structured: try JSONValue.encode(entry), extra: extra)
     }
@@ -372,12 +544,29 @@ public final class MCPServer: Sendable {
             from = center.advanced(byMilliseconds: -w)
             to = center.advanced(byMilliseconds: w)
         }
-        let lines = s.transcript(from: from, to: to).map(AgentExport.line)
+        let window = s.transcript(from: from, to: to)
+        let lines = window.map(AgentExport.line)
+        note(s, "read_transcript")
+        var structured: [String: JSONValue] = ["lines": try JSONValue.encode(lines)]
         let text: String
         if s.transcript.isEmpty { text = "This session has no transcript yet." }
         else if lines.isEmpty { text = "No transcript lines in that window." }
-        else { text = lines.map { "[\($0.clock) +\(SessionMarkdown.clock($0.offsetMs))] \($0.speaker.rawValue): \($0.text)" }.joined(separator: "\n") }
-        return ok(text, structured: ["lines": try JSONValue.encode(lines)])
+        else {
+            // The line number is the place in the whole transcript, for correct_transcript.
+            let numbers = window.map { seg in (s.transcript.firstIndex(of: seg) ?? 0) + 1 }
+            var out = [TranscriptFixer.caution]
+            out += zip(numbers, lines).map { n, l in
+                "\(n). [\(l.clock) +\(SessionMarkdown.clock(l.offsetMs))] \(l.speaker.rawValue): \(l.text)\(l.mark)"
+            }
+            structured["line_numbers"] = .array(numbers.map { .number(Double($0)) })
+            structured["caution"] = .string(TranscriptFixer.caution)
+            if let known = terms(in: lines.map(\.text)) {
+                out.append(known.text)
+                structured["dictionary_terms"] = known.json
+            }
+            text = out.joined(separator: "\n")
+        }
+        return ok(text, structured: .object(structured))
     }
 
     // MARK: Timeline and work
@@ -410,12 +599,20 @@ public final class MCPServer: Sendable {
                                           bucketMs: Int64(max(1, args["bucket_minutes"]?.intValue ?? 1)) * 60_000,
                                           from: try time(args, "from", s), to: try time(args, "to", s),
                                           includeEmpty: args["include_empty"]?.boolValue ?? false)
-        return ok(AgentTimeline.markdown(buckets), structured: ["minutes": try JSONValue.encode(buckets)])
+        note(s, "read_timeline")
+        var text = AgentTimeline.markdown(buckets)
+        let said = buckets.flatMap { $0.said.map(\.text) }
+        if !said.isEmpty {
+            text = TranscriptFixer.caution + "\n\n" + text
+            if let known = terms(in: said) { text += "\n" + known.text + "\n" }
+        }
+        return ok(text, structured: ["minutes": try JSONValue.encode(buckets)])
     }
 
     private func readFrame(_ args: JSONValue) throws -> JSONValue {
         let s = try session(args)
         guard let at = try time(args, "at", s) else { throw MissingArgument(name: "at") }
+        note(s, "read_frame")
         let problem: String
         if let pos = s.videoPosition(of: at) {
             let file = s.folder.appendingPathComponent(pos.file)
@@ -427,6 +624,7 @@ public final class MCPServer: Sendable {
             } else if let frames {
                 do {
                     let png = try frames.frame(video: file, offsetMs: pos.offsetMs, maxLongEdge: maxImageEdge)
+                    if let m = s.nearestMoment(to: at, toleranceMs: 5_000) { note(s, "read_frame", image: m.id) }
                     return ok("Frame at \(at.rfc3339), video \(SessionMarkdown.clock(pos.offsetMs, milliseconds: true)) in \(pos.file)",
                               structured: ["at": .string(at.rfc3339), "recording": .string(pos.file),
                                            "video_offset_ms": .number(Double(pos.offsetMs)), "source": "video"],
@@ -443,6 +641,7 @@ public final class MCPServer: Sendable {
         // Fall back to the screenshot of a moment at that time (within 5 s).
         if let m = s.nearestMoment(to: at, toleranceMs: 5_000), let url = s.screenshotURL(m), let data = try? Data(contentsOf: url) {
             let png = scaler.scale(png: data, maxLongEdge: maxImageEdge) ?? data
+            note(s, "read_frame", image: m.id)
             return ok("\(problem) Showing the screenshot of moment \(s.number(of: m)) at \(m.endedAt.rfc3339) instead.",
                       structured: ["at": .string(m.endedAt.rfc3339), "moment": .string(m.id), "source": "moment"],
                       extra: [image(png)])
@@ -457,6 +656,7 @@ public final class MCPServer: Sendable {
     private func readWork(_ args: JSONValue) throws -> JSONValue {
         let s = try session(args)
         let w = WorkStore.load(s)
+        note(s, "read_work")
         return ok(WorkMarkdown.render(w, session: s), structured: try JSONValue.encode(w))
     }
 
@@ -503,7 +703,8 @@ public final class MCPServer: Sendable {
         n.owner = args["owner"]?.stringValue
         n.by = client.get()
         let item = try WorkStore.add(n, to: s)
-        return ok("Added \(item.id): " + WorkMarkdown.itemLine(item), structured: try JSONValue.encode(item))
+        note(s, "add_action_item", wrote: true)
+        return ok("Added \(item.id): " + WorkMarkdown.itemLine(item) + learn(s), structured: try JSONValue.encode(item))
     }
 
     private func updateItem(_ args: JSONValue) throws -> JSONValue {
@@ -521,7 +722,8 @@ public final class MCPServer: Sendable {
         c.note = args["note"]?.stringValue
         c.by = client.get()
         let item = try WorkStore.change(id, c, in: s)
-        return ok("Updated \(item.id): " + WorkMarkdown.itemLine(item), structured: try JSONValue.encode(item))
+        note(s, "update_action_item", wrote: true)
+        return ok("Updated \(item.id): " + WorkMarkdown.itemLine(item) + learn(s), structured: try JSONValue.encode(item))
     }
 
     private func logWork(_ args: JSONValue) throws -> JSONValue {
@@ -531,12 +733,114 @@ public final class MCPServer: Sendable {
         }
         let e = try WorkStore.log(kind, args["text"]?.stringValue ?? "", items: strings(args["items"]) ?? [],
                                   link: args["link"]?.stringValue, by: client.get(), in: s)
-        return ok("Logged \(e.kind.rawValue) at \(e.at.rfc3339).", structured: try JSONValue.encode(e))
+        note(s, "log_work", wrote: true)
+        return ok("Logged \(e.kind.rawValue) at \(e.at.rfc3339)." + learn(s), structured: try JSONValue.encode(e))
     }
 
     private func setSummary(_ args: JSONValue) throws -> JSONValue {
         let s = try session(args)
         let sum = try WorkStore.setSummary(args["text"]?.stringValue ?? "", by: client.get(), in: s)
-        return ok("Summary saved at \(sum.updatedAt.rfc3339).", structured: try JSONValue.encode(sum))
+        note(s, "set_summary", wrote: true)
+        return ok("Summary saved at \(sum.updatedAt.rfc3339)." + learn(s), structured: try JSONValue.encode(sum))
+    }
+
+    // MARK: Dictionary
+
+    private func store() throws -> DictionaryStore {
+        guard let dictionary else { throw BadArgument(text: "This server has no dictionary.") }
+        return dictionary
+    }
+
+    private func kind(_ v: JSONValue?) throws -> DictionaryTerm.Kind? {
+        guard let raw = v?.stringValue, !raw.isEmpty else { return nil }
+        guard let k = DictionaryTerm.Kind(rawValue: raw) else {
+            throw BadArgument(text: "kind must be one of person, product, acronym, code, other.")
+        }
+        return k
+    }
+
+    private func termState(_ v: JSONValue?) throws -> DictionaryTerm.State? {
+        guard let raw = v?.stringValue, !raw.isEmpty else { return nil }
+        guard let st = DictionaryTerm.State(rawValue: raw) else {
+            throw BadArgument(text: "state must be one of active, suggested, ignored.")
+        }
+        return st
+    }
+
+    static func termLine(_ t: DictionaryTerm) -> String { t.line }
+
+    private func readDictionary(_ args: JSONValue) throws -> JSONValue {
+        let d = try store().load()
+        let state = try termState(args["state"])
+        var list = d.filter(state: state, kind: try kind(args["kind"]), text: args["text"]?.stringValue)
+        if state == nil { list.removeAll { $0.state == .ignored } }
+        let limit = max(1, args["limit"]?.intValue ?? 200)
+        let shown = Array(list.prefix(limit))
+        var lines = ["\(list.count) terms" + (list.count > shown.count ? ", the first \(shown.count) shown" : "") + "."]
+        lines += shown.map(Self.termLine)
+        return ok(lines.joined(separator: "\n"), structured: ["count": .number(Double(list.count)), "terms": try JSONValue.encode(shown)])
+    }
+
+    /// The place a term was seen, from the session and moment arguments.
+    private func evidence(_ args: JSONValue) throws -> (DictionaryTerm.Evidence?, AgentSession?) {
+        guard let ref = args["session"]?.stringValue, !ref.isEmpty else {
+            let note = args["note"]?.stringValue
+            return (note.map { .init(note: $0) }, nil)
+        }
+        let s = try open(ref)
+        let moment = try args["moment"]?.stringValue.flatMap { $0.isEmpty ? nil : try s.moment($0) }
+        return (.init(session: s.manifest.id, moment: moment?.id, at: moment?.endedAt, note: args["note"]?.stringValue), s)
+    }
+
+    private func addTerm(_ args: JSONValue) throws -> JSONValue {
+        guard let text = args["text"]?.stringValue else { throw MissingArgument(name: "text") }
+        let (proof, s) = try evidence(args)
+        let k = try kind(args["kind"])
+        let actor = DictionaryActor.agent(client.get())
+        let term = try store().update {
+            try $0.add(text, kind: k, soundsLike: strings(args["sounds_like"]) ?? [], evidence: proof, by: actor,
+                       demo: s?.manifest.demo == true, now: .now())
+        }
+        if let s { note(s, "add_dictionary_term", wrote: true) }
+        return ok("In the dictionary: " + Self.termLine(term), structured: try JSONValue.encode(term))
+    }
+
+    private func updateTerm(_ args: JSONValue) throws -> JSONValue {
+        guard let text = args["text"]?.stringValue else { throw MissingArgument(name: "text") }
+        let (proof, s) = try evidence(args)
+        var u = SmartDictionary.TermUpdate()
+        u.rename = args["rename"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        u.kind = try kind(args["kind"])
+        u.addSoundsLike = strings(args["add_sounds_like"]) ?? []
+        u.removeSoundsLike = strings(args["remove_sounds_like"]) ?? []
+        u.state = try termState(args["state"])
+        u.evidence = proof
+        let actor = DictionaryActor.agent(client.get())
+        let term = try store().update { try $0.update(text, u, by: actor, now: .now()) }
+        if let s { note(s, "update_dictionary_term", wrote: true) }
+        return ok("Updated: " + Self.termLine(term), structured: try JSONValue.encode(term))
+    }
+
+    private func correctTranscript(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        guard let from = args["from"]?.stringValue, !from.isEmpty else { throw MissingArgument(name: "from") }
+        guard let to = args["to"]?.stringValue, !to.isEmpty else { throw MissingArgument(name: "to") }
+        guard !s.transcript.isEmpty else { throw BadArgument(text: "This session has no transcript yet.") }
+        let done = try TranscriptCorrection.apply(
+            s, from: from, to: to, line: args["line"]?.intValue, at: try time(args, "at", s),
+            term: args["term"]?.stringValue, kind: try kind(args["kind"]), by: .agent(client.get()), store: try store(),
+            isKnownWord: isKnownWord)
+        note(s, "correct_transcript", wrote: true)
+
+        var text = "Fixed line \(done.line): \(done.fix.from) → \(done.fix.to). It now reads: \(done.text)"
+        var structured: [String: JSONValue] = ["line": .number(Double(done.line)), "fix": try JSONValue.encode(done.fix),
+                                               "text": .string(done.text)]
+        if let term = done.term {
+            text += "\nDictionary: " + Self.termLine(term)
+            structured["term"] = try JSONValue.encode(term)
+        } else if let refusal = done.refusal {
+            text += "\nThe line is fixed. The dictionary did not take the word: \(refusal)"
+        }
+        return ok(text, structured: .object(structured))
     }
 }

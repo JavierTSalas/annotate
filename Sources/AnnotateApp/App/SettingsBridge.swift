@@ -25,11 +25,16 @@ extension HotkeyCenter.Combo {
 extension AppModel {
     /// Wires onboarding, the settings window and live settings changes.
     func connectSettings() {
+        AppAppearance.apply(SettingsStore.shared.settings.appearance)
         AppHooks.openSettings = { SettingsWindow.show() }
         AppHooks.showOnboardingIfNeeded = { Onboarding.showIfNeeded() }
         AppHooks.openSessions = { SessionsWindow.show(root: $0) }
         // A recording that cannot start for a missing permission shows how to allow it.
-        session.onRecordingRefused = { _ in _ = PermissionCenter.shared.recordingWasRefused() }
+        session.onRecordingRefused = { _ in
+            CuePlayer.shared.play(.error)
+            _ = PermissionCenter.shared.recordingWasRefused()
+        }
+        SessionsWindow.isBusy = { [weak self] in self.map { $0.controller.penOn || $0.session.isRecording } ?? false }
         let root = session.root
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
@@ -50,6 +55,7 @@ extension AppModel {
                 NSLog("Annotate: another app holds \(new.hotkey).")
             }
         }
+        if old.appearance != new.appearance { AppAppearance.apply(new.appearance) }
         statusItem?.refresh()
     }
 }

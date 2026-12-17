@@ -228,12 +228,13 @@ public final class ScreenRecorder: @unchecked Sendable {
         _ = append(retimed, to: track)
     }
 
-    /// Writes `frames` of silence at the end of a track.
-    private func insertSilence(_ track: AudioWriterTrack, frames: Int64) {
+    /// Writes `frames` of silence at the end of a track. `asGap`: the source made a break here,
+    /// so the report lists it. False for the padding at the stop, which is no break of the source.
+    private func insertSilence(_ track: AudioWriterTrack, frames: Int64, asGap: Bool = true) {
         let rate = settings.audioSampleRate
         guard frames > 0, let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
                                                      channels: track.channels, interleaved: false) else { return }
-        if frames >= Int64(rate * 0.1), track.report.gapsAt.count < 50 {
+        if asGap, frames >= Int64(rate * 0.1), track.report.gapsAt.count < 50 {
             track.report.gapsAt.append((Double(track.report.frames) / rate * 1000).rounded() / 1000)
         }
         var left = frames
@@ -459,7 +460,7 @@ public final class ScreenRecorder: @unchecked Sendable {
         let total = Int64((CMTimeGetSeconds(end - startPts) * settings.audioSampleRate).rounded())
         for track in audioTracks {
             if track.report.frames == 0 { track.report.silenceFilled = true }
-            insertSilence(track, frames: total - track.report.frames)
+            insertSilence(track, frames: total - track.report.frames, asGap: false)
             try? track.raw?.pad(to: total)
             track.raw?.close()
         }
