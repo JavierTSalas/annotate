@@ -4,6 +4,12 @@ name: Sessions window snapshots
 # build artifact, so the UI can be reviewed without a Mac. Workstream L.
 on:
   push:
+    # Only the owner's branches and the base. A merge of the base into
+    # another thread's branch must not take a macOS runner for this.
+    branches:
+      - claude/project-thread-x7luko
+      - "claude/sessions-**"
+      - claude/project-thread-6q9s1f
     paths:
       - "Sources/AnnotateApp/Sessions/**"
       - "Sources/AnnotateCore/Library/**"
@@ -11,6 +17,10 @@ on:
       - "Tests/AnnotateAppTests/SessionsDemo.swift"
       - ".github/workflows/sessions-snapshots.yml"
   workflow_dispatch:
+
+concurrency:
+  group: sessions-snapshots-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   snapshots:
