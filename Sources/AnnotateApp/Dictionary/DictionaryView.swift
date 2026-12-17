@@ -229,23 +229,32 @@ enum DictionaryRows {
         }
     }
 
-    static func sourceTitle(_ s: DictionarySource) -> String {
+    /// Where a word came from, as a person says it. The count stands where it means something:
+    /// how many times the word was seen or heard.
+    static func origin(_ s: DictionarySource, count: Int) -> String {
+        let times = count > 1 ? " \(count) times" : ""
         switch s {
-        case .user: return "you"
-        case .people: return "meeting people"
-        case .screen: return "window titles"
-        case .onScreen: return "screenshots"
-        case .spoken: return "speech"
-        case .correction: return "fixes"
-        case .agent: return "agents"
-        case .ai: return "AI pass"
+        case .user: return "Added by you"
+        case .people: return "From your meetings"
+        case .screen: return "Seen in window titles" + times
+        case .onScreen: return "Seen in screenshots" + times
+        case .spoken: return "Heard in recordings" + times
+        case .correction: return "From your correction"
+        case .agent: return "Added by an agent"
+        case .ai: return "Found by AI"
         }
     }
 
-    /// `agents 2 · screenshots 1`, the strongest first.
-    static func sources(_ t: DictionaryTerm) -> String {
-        t.sources.sorted { $0.count != $1.count ? $0.count > $1.count : $0.source.rawValue < $1.source.rawValue }
-            .map { "\(sourceTitle($0.source)) \($0.count)" }.joined(separator: " · ")
+    /// The line under a word: where it came from, the strongest first, how often it was used, and the day.
+    /// The name line says which agent added it, so this line does not say it again.
+    static func facts(_ t: DictionaryTerm, day: String? = nil) -> String {
+        let named = t.addedBy.map { $0 != DictionaryActor.personName } ?? false
+        var parts = t.sources.sorted { $0.count != $1.count ? $0.count > $1.count : $0.source.rawValue < $1.source.rawValue }
+            .filter { !(named && $0.source == .agent) }
+            .map { origin($0.source, count: $0.count) }
+        if t.uses > 0 { parts.append(t.uses == 1 ? "Used once" : "Used \(t.uses) times") }
+        if let day { parts.append(day) }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -312,30 +321,31 @@ private struct TermRow: View {
                 Text(term.text).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
                     .textSelection(.enabled)
             }
-            Chip(text: DictionaryRows.kindTitle(term.kind), strong: false)
+            // "Other" says nothing about a word.
+            if term.kind != .other { Chip(text: DictionaryRows.kindTitle(term.kind), strong: false) }
             if term.pinned {
                 Image(systemName: "pin.fill").font(.system(size: 10.5)).foregroundStyle(Palette.coralText)
                     .accessibilityLabel("Pinned")
             }
             if let by = term.addedBy, by != DictionaryActor.personName {
-                Text("added by \(by)").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
+                Text("Added by \(by)").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
             }
         }
     }
 
     private var heardLine: String {
         let forms: [String] = term.soundsLike.prefix(4).map { (form: String) -> String in "“\(form)”" }
-        return "heard as " + forms.joined(separator: ", ")
+        return "Heard as " + forms.joined(separator: ", ")
     }
 
     private var detailLine: some View {
-        let sources: String = DictionaryRows.sources(term)
-        let day: String = SessionsStyle.day(term.lastSeen)
-        return HStack(spacing: 6) {
-            if !term.soundsLike.isEmpty { Text(heardLine).foregroundStyle(Palette.textSecondary) }
-            if !sources.isEmpty { Text("from \(sources)").foregroundStyle(Palette.textTertiary) }
-            if term.uses > 0 { Text("· used \(term.uses)").foregroundStyle(Palette.textTertiary) }
-            Text("· \(day)").foregroundStyle(Palette.textTertiary)
+        let facts: String = DictionaryRows.facts(term, day: SessionsStyle.day(term.lastSeen))
+        return HStack(spacing: 5) {
+            if !term.soundsLike.isEmpty {
+                Text(heardLine).foregroundStyle(Palette.textSecondary)
+                Text("·").foregroundStyle(Palette.textTertiary)
+            }
+            Text(facts).foregroundStyle(Palette.textTertiary)
         }
     }
 
@@ -389,11 +399,13 @@ private struct TermRow: View {
     }
 
     private var accessibilityText: String {
-        var parts = [term.text, DictionaryRows.kindTitle(term.kind)]
+        var parts = [term.text]
+        if term.kind != .other { parts.append(DictionaryRows.kindTitle(term.kind)) }
+        if let by = term.addedBy, by != DictionaryActor.personName { parts.append("added by \(by)") }
         if term.pinned { parts.append("pinned") }
         if !term.soundsLike.isEmpty { parts.append("heard as " + term.soundsLike.joined(separator: ", ")) }
-        let sources = DictionaryRows.sources(term)
-        if !sources.isEmpty { parts.append("from " + sources) }
+        let facts = DictionaryRows.facts(term)
+        if !facts.isEmpty { parts.append(facts) }
         return parts.joined(separator: ", ")
     }
 }

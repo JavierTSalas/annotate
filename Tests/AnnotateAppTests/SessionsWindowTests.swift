@@ -323,6 +323,33 @@ final class SessionsWindowTests: XCTestCase {
         try snap(state, "dictionary-agents")
     }
 
+    func testTheLineOfAWordSaysWhereItCameFrom() throws {
+        let now = try XCTUnwrap(UTCStamp("2026-12-17T05:00:00.000Z"))
+        var d = SmartDictionary()
+        _ = try d.add("kubectl", kind: .code, by: .person, now: now)
+        _ = try d.add("Rummage", kind: .product, by: .agent("Claude Code"), now: now)
+        for s in ["s1", "s2"] { _ = d.observe(.init(text: "OpenRouter", kind: .product, source: .screen, session: s), now: now) }
+        func line(_ word: String) throws -> String {
+            DictionaryRows.facts(try XCTUnwrap(d.terms.first { $0.text == word }), day: "Yesterday")
+        }
+        XCTAssertEqual(try line("kubectl"), "Added by you · Yesterday")
+        XCTAssertEqual(try line("Rummage"), "Yesterday", "the name line says which agent added it")
+        XCTAssertEqual(try line("OpenRouter"), "Seen in window titles 2 times · Yesterday")
+        XCTAssertEqual(DictionaryRows.origin(.screen, count: 1), "Seen in window titles")
+    }
+
+    /// The text for agents has the exact place of a drawing. The window says it in words.
+    func testTheWindowSaysWhereADrawingIsWithoutNumbers() async throws {
+        let state = await openState()
+        let review = try XCTUnwrap(state.review).review
+        let strokes = try XCTUnwrap(review.markers.first { !$0.moment.strokes.isEmpty }).moment.strokes
+        XCTAssertTrue(SessionMarkdown.describeInk(strokes).contains("%"), "agents keep the numbers")
+        let words = SessionsStyle.drawing(strokes)
+        XCTAssertTrue(words.contains("stroke") && words.contains(" in the "), words)
+        XCTAssertFalse(words.contains("%") || words.contains("(") || words.hasSuffix(" "), words)
+        XCTAssertEqual(SessionsStyle.drawing([]), "No drawing")
+    }
+
     /// The sidebar is longer than a small window. The row of the page that shows is in view,
     /// also when the search or a key opened the page.
     func testTheSidebarKeepsTheSelectedRowInView() async throws {

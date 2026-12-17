@@ -45,6 +45,12 @@ enum SessionsStyle {
         return days <= 0 ? "today" : days == 1 ? "yesterday" : "\(days) days ago"
     }
 
+    /// Where the drawing of a moment is, for a person: `3 strokes in the top right`.
+    /// The text for agents has the exact place too.
+    static func drawing(_ strokes: [Stroke]) -> String {
+        strokes.isEmpty ? "No drawing" : String(SessionMarkdown.describeInk(strokes).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)
+    }
+
     static func time(_ stamp: UTCStamp) -> String {
         stamp.date.formatted(date: .omitted, time: .shortened)
     }
