@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for Annotate.app and the bundled annotate CLI.
+  The app is not sandboxed. It runs with the hardened runtime.
+  Screen Recording needs no entitlement: the user grants it in System Settings.
+-->
+<plist version="1.0">
+<dict>
+	<!-- Hardened runtime: allow the microphone. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>
