@@ -202,7 +202,7 @@ struct Sync: AsyncParsableCommand {
             print("Mode:      \(out.mode)")
             print("Google:    \(out.signedIn ? "signed in\(out.account.map { " as \($0)" } ?? "")" : "not signed in")\(out.clientConfigured ? "" : " (no client id)")")
             if report.keychain == .needsAccess {
-                print("Keychain:  needs your OK. Open Annotate, or run: annotate sync unlock")
+                print("Keychain:  \(out.source == "app" ? "needs your OK. Run: annotate sync unlock" : "start Annotate to sync, or run: annotate sync unlock")")
             }
             print("Drive app: \(out.driveFolder ?? "not found")")
             if out.jobs.isEmpty { print("Queue:     empty") }
@@ -221,7 +221,8 @@ struct Sync: AsyncParsableCommand {
             abstract: "Allow Annotate to read its Google sign-in in the Keychain.",
             discussion: """
             macOS asks for your login password once. With the app running, the app asks
-            and keeps access. Without it, this command asks for this run only.
+            and keeps access. Without it, this command asks for this run only, then
+            syncs the waiting jobs. No other CLI command reads the sign-in by itself.
             """)
         func run() async throws {
             if let report = try Sync.viaApp("unlock", timeoutMs: 300_000) {
@@ -234,7 +235,15 @@ struct Sync: AsyncParsableCommand {
                 print("No Google sign-in is stored. Run: annotate sync login")
                 return
             }
-            print("Annotate can read its sign-in for this run. Waiting jobs are queued again.")
+            say("Annotate can read its sign-in for this run. Syncing the waiting jobs.")
+            try await context.engine.networkAvailable()
+            let jobs = try await context.engine.drain { id, fraction in
+                say("\(id.split(separator: "|").first ?? ""): \(Int(fraction * 100))%")
+            }
+            for job in jobs {
+                print("\(job.state.rawValue): \(job.sessionId)\(job.link.map { ": \($0)" } ?? "")")
+            }
+            if jobs.contains(where: { $0.state != .done }) { throw ExitCode(1) }
         }
     }
 
@@ -282,6 +291,8 @@ struct Sync: AsyncParsableCommand {
             let context = try SyncContext()
             try await context.engine.recoverAfterLaunch()
             try await context.engine.networkAvailable()
+            // Reads no secret unless this program owns the item.
+            if try await context.sync.syncReport().keychain == .ok { try await context.engine.keychainUnlocked() }
             if let folder {
                 try await context.engine.enqueue(folder: folder, destination: try context.destination(destination))
             }

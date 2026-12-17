@@ -22,28 +22,35 @@ extension TokenStoring {
     public func load(allowUI: Bool) throws -> OAuthTokens? { try load() }
     public func hasTokens() -> Bool { ((try? load()) ?? nil) != nil }
     /// Makes the caller the owner of the stored item, so it reads it later
-    /// without a dialog. Nothing to do for most stores.
-    public func takeOwnership(_ tokens: OAuthTokens) throws {}
+    /// without a dialog. Most stores just save.
+    public func takeOwnership(_ tokens: OAuthTokens) throws { try save(tokens) }
 }
 
 /// The login Keychain. One generic password item holds the tokens as JSON.
 ///
-/// The item lives in the file-based login keychain, whose access list names
-/// the program that created it. Another program, or a rebuilt one, needs
-/// the person's OK in a system dialog. A sync must never wait for that
-/// dialog, so `load()` reads without UI and throws a `.keychain` error;
-/// the app then asks on a visible path with `load(allowUI: true)`.
+/// The item lives in the file-based login keychain. Its access list names
+/// the program that created it; any other program that reads the secret
+/// gets a macOS dialog, and no query flag stops that dialog (the old
+/// no-UI switch covers only the unlock dialog). Reading attributes needs no
+/// OK. So the item carries its writer's tag in `kSecAttrGeneric`, and
+/// `load()` reads the secret only when that tag is this program's own
+/// team signature. Otherwise it throws a `.keychain` error and reads nothing.
+/// Only `load(allowUI: true)`, on a path the person chose, reads anyway.
 public struct KeychainTokenStore: TokenStoring {
     public var service: String
     public var account: String
-    /// Longest wait for a read without UI. A read that still blocks (the
-    /// system shows a dialog anyway) counts as "needs Keychain access".
+    /// This program's tag, from `KeychainTokenStore.signingTag()`. Nil for an
+    /// ad hoc build: such a program never reads the secret by itself.
+    public var writer: String?
+    /// Longest wait for one query. A query that still blocks counts as
+    /// "needs Keychain access"; the whole `load()` stays under 3 s.
     public var timeoutSeconds: Double
 
     public init(service: String = "app.annotate.google-drive", account: String = "default",
-                timeoutSeconds: Double = 3) {
+                writer: String? = KeychainTokenStore.signingTag(), timeoutSeconds: Double = 1.2) {
         self.service = service
         self.account = account
+        self.writer = writer
         self.timeoutSeconds = timeoutSeconds
     }
 
@@ -53,54 +60,98 @@ public struct KeychainTokenStore: TokenStoring {
          kSecAttrAccount as String: account]
     }
 
-    /// Keys of `kSecUseAuthenticationUI` and `kSecUseAuthenticationUIFail`.
-    /// Spelled out because the constants are deprecated; the behavior is not:
-    /// the file-based keychain returns `errSecInteractionNotAllowed` instead
-    /// of showing its access dialog.
+    /// `kSecUseAuthenticationUI` = `kSecUseAuthenticationUIFail`, spelled out
+    /// because the constants are deprecated. Kept as a second guard only.
     static let authUIKey = "u_AuthUI"
     static let authUIFail = "u_AuthUIF"
+
+    /// "teamid:XXXXXXXXXX" when this program has a Developer ID or Apple
+    /// Development signature. The item's access list trusts every program of
+    /// that team, so a rebuild reads the item without a dialog.
+    public static func signingTag() -> String? {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: UInt32(kSecCSSigningInformation)), &info)
+                == errSecSuccess,
+              let dict = info as? [String: Any],
+              let team = dict[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty
+        else { return nil }
+        return "teamid:\(team)"
+    }
+
+    /// True when a program with tag `writer` may read an item tagged `owner`
+    /// without a dialog.
+    static func trusts(owner: String?, writer: String?) -> Bool {
+        guard let writer, let owner else { return false }
+        return owner == writer
+    }
 
     public func load() throws -> OAuthTokens? { try load(allowUI: false) }
 
     public func load(allowUI: Bool) throws -> OAuthTokens? {
+        if !allowUI {
+            guard let owner = try ownerTag() else { return nil }
+            guard Self.trusts(owner: owner.tag, writer: writer) else { throw Self.keychainAccessError() }
+        }
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         if !allowUI { q[Self.authUIKey] = Self.authUIFail }
-        let (status, data) = allowUI ? Self.copy(q) : try Self.copy(q, timeoutSeconds: timeoutSeconds)
+        let (status, item) = allowUI ? Self.copy(q) : try Self.copy(q, timeoutSeconds: timeoutSeconds)
         if status == errSecItemNotFound { return nil }
         if Self.needsUI(status) { throw Self.keychainAccessError() }
-        guard status == errSecSuccess, let data else { throw Self.error(status, "read") }
+        guard status == errSecSuccess, let data = item as? Data else { throw Self.error(status, "read") }
         return try AnnotateJSON.decoder().decode(OAuthTokens.self, from: data)
     }
 
-    public func hasTokens() -> Bool {
+    struct Owner { var tag: String? }
+
+    /// The item's writer tag. Reads attributes only, never the secret.
+    /// Nil when there is no item.
+    func ownerTag() throws -> Owner? {
         var q = query
         q[kSecReturnAttributes as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         q[Self.authUIKey] = Self.authUIFail
-        var item: CFTypeRef?
-        return SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess
+        let (status, item) = try Self.copy(q, timeoutSeconds: timeoutSeconds)
+        if status == errSecItemNotFound { return nil }
+        if Self.needsUI(status) { throw Self.keychainAccessError() }
+        guard status == errSecSuccess, let attributes = item as? [String: Any] else { throw Self.error(status, "read") }
+        let tag = (attributes[kSecAttrGeneric as String] as? Data).map { String(decoding: $0, as: UTF8.self) }
+        return Owner(tag: tag)
     }
 
+    public func hasTokens() -> Bool { ((try? ownerTag()) ?? nil) != nil }
+
+    /// Updates the item only when this program owns it, so a refresh never
+    /// shows a dialog. Throws a `.keychain` error otherwise.
     public func save(_ tokens: OAuthTokens) throws {
-        let data = try AnnotateJSON.encoder(pretty: false).encode(tokens)
+        guard let owner = try ownerTag() else { return try add(Self.encode(tokens)) }
+        guard Self.trusts(owner: owner.tag, writer: writer) else { throw Self.keychainAccessError() }
         var match = query
         match[Self.authUIKey] = Self.authUIFail
-        let update = SecItemUpdate(match as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        let update = SecItemUpdate(match as CFDictionary, [kSecValueData as String: try Self.encode(tokens)] as CFDictionary)
         if update == errSecSuccess { return }
         if Self.needsUI(update) { throw Self.keychainAccessError() }
         guard update == errSecItemNotFound else { throw Self.error(update, "update") }
-        try add(data)
+        try add(Self.encode(tokens))
     }
 
-    /// Deletes the item and adds it again, so this program created it and
-    /// reads it later without a dialog. Call it after `load(allowUI: true)`.
+    /// Deletes the item and adds it again with this program's tag, so this
+    /// program reads it later without a dialog. For a sign-in, or after
+    /// `load(allowUI: true)`, on a path the person chose.
     public func takeOwnership(_ tokens: OAuthTokens) throws {
-        let data = try AnnotateJSON.encoder(pretty: false).encode(tokens)
+        let data = try Self.encode(tokens)
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.error(status, "replace") }
         try add(data)
+    }
+
+    private static func encode(_ tokens: OAuthTokens) throws -> Data {
+        try AnnotateJSON.encoder(pretty: false).encode(tokens)
     }
 
     private func add(_ data: Data) throws {
@@ -108,6 +159,7 @@ public struct KeychainTokenStore: TokenStoring {
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         add[kSecAttrLabel as String] = "Annotate Google Drive sign-in"
+        if let writer { add[kSecAttrGeneric as String] = Data(writer.utf8) }
         let status = SecItemAdd(add as CFDictionary, nil)
         guard status == errSecSuccess else { throw Self.error(status, "save") }
     }
@@ -124,28 +176,29 @@ public struct KeychainTokenStore: TokenStoring {
 
     static func keychainAccessError() -> DriveError {
         DriveError(reason: "keychain_access",
-                   message: "Annotate needs your OK to read its Google sign-in in the Keychain. Open Annotate and choose Allow Keychain Access, or run: annotate sync unlock",
+                   message: "Annotate needs your OK to read its Google sign-in in the Keychain. Open Annotate, or run: annotate sync unlock",
                    kind: .keychain)
     }
 
-    static func copy(_ query: [String: Any]) -> (OSStatus, Data?) {
+    final class Box: @unchecked Sendable {
+        var result: (OSStatus, CFTypeRef?)?
+    }
+
+    static func copy(_ query: [String: Any]) -> (OSStatus, CFTypeRef?) {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        return (status, item as? Data)
+        return (status, item)
     }
 
-    final class Box: @unchecked Sendable {
-        var result: (OSStatus, Data?)?
-    }
-
-    /// The read on its own thread, with a deadline. If the system blocks
-    /// it on a dialog anyway, the caller gets an error and goes on.
-    static func copy(_ query: [String: Any], timeoutSeconds: Double) throws -> (OSStatus, Data?) {
+    /// The query on its own thread, with a deadline, so a blocked query
+    /// never holds the caller.
+    static func copy(_ query: [String: Any], timeoutSeconds: Double) throws -> (OSStatus, CFTypeRef?) {
         let box = Box()
         let done = DispatchSemaphore(value: 0)
         nonisolated(unsafe) let q = query
         Thread.detachNewThread {
-            box.result = copy(q)
+            let result = copy(q)
+            box.result = result
             done.signal()
         }
         guard done.wait(timeout: .now() + timeoutSeconds) == .success, let result = box.result else {
@@ -267,14 +320,15 @@ public actor GoogleAuth {
         return try await accessToken()
     }
 
+    /// Saves a new sign-in and makes this program the owner of the item.
     public func save(_ tokens: OAuthTokens) throws {
-        try store.save(tokens)
+        try store.takeOwnership(tokens)
         cached = tokens
     }
 
     /// Revokes the grant at Google when possible, and deletes the local tokens.
     public func signOut() async throws {
-        if let current = try tokens() { try? await GoogleOAuth.revoke(current, http: http) }
+        if let current = (try? tokens()) ?? nil { try? await GoogleOAuth.revoke(current, http: http) }
         try store.delete()
         cached = nil
     }

@@ -128,6 +128,7 @@ final class ControlHandler {
             await drive.engine.waitForDrain()
             try await drive.engine.recoverAfterLaunch()
             try await drive.engine.networkAvailable()
+            if try await drive.syncReport().keychain == .ok { try await drive.engine.keychainUnlocked() }
             let jobs = try await Task.detached { try await drive.engine.drain() }.value
             if jobs.contains(where: { $0.state == .waitingForKeychain }) {
                 await KeychainAccessPrompt.ask(sync: drive)

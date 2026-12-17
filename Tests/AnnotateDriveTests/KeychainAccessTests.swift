@@ -178,4 +178,12 @@ final class KeychainAccessTests: XCTestCase {
         #endif
         XCTAssertEqual(KeychainTokenStore.keychainAccessError().kind, .keychain)
     }
+
+    func testOnlyTheSameTeamReadsTheSecretWithoutADialog() {
+        XCTAssertTrue(KeychainTokenStore.trusts(owner: "teamid:A2LAPWN3B9", writer: "teamid:A2LAPWN3B9"))
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: "teamid:A2LAPWN3B9", writer: nil), "ad hoc CLI")
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: nil, writer: "teamid:A2LAPWN3B9"), "item from an older build")
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: "teamid:OTHER", writer: "teamid:A2LAPWN3B9"))
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: nil, writer: nil))
+    }
 }
