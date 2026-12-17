@@ -101,8 +101,12 @@ final class AgentOnboardingAppTests: XCTestCase {
         XCTAssertTrue(state.demo.showGuide)
         XCTAssertTrue(state.demo.exists)
         try await keep(host, "agent-guide-look")
-        // A narrow window: the guide stays beside the stage, above the side panel.
+        // A narrow window: the guide stands beside the side panel, below the stage.
         try await keep(self.host(SessionsRootView(state: state), size: CGSize(width: 860, height: 820)), "agent-guide-look-narrow")
+        // No side panel: the guide stands beside the stage.
+        state.showTranscript = false
+        try await keep(host, "agent-guide-look-no-panel")
+        state.showTranscript = true
 
         // A second click opens the same demo, it does not add another.
         state.closeSession()
@@ -143,6 +147,7 @@ final class AgentOnboardingAppTests: XCTestCase {
         guide = state.demo.guide(state.agentsModel)
         XCTAssertFalse(guide.isComplete)
         XCTAssertTrue(review.work.hasWork)
+        XCTAssertEqual(review.work.working, "Claude Code", "mid-pass, the header says the agent is working")
         try await keep(host, "agent-work-mid-pass")
 
         try ScriptedAgent(root: root, support: support).run(on: folder, from: 7)
@@ -154,6 +159,7 @@ final class AgentOnboardingAppTests: XCTestCase {
         XCTAssertTrue(state.demo.celebrating)
         XCTAssertEqual(review.work.work?.items.count, 4)
         XCTAssertEqual(review.work.sections.count, 4, "one group for each screen")
+        XCTAssertNil(review.work.working, "the summary ends the pass: no \"is working\" beside \"All 5 checks pass\"")
         try await keep(host, "agent-guide-done")
 
         // Reset puts the demo back: no work, the checks off.
@@ -223,6 +229,34 @@ final class AgentOnboardingAppTests: XCTestCase {
         XCTAssertFalse(wentBack, "A3 showed as open again while the save of A2 ended")
         let saved = WorkStore.load(try AgentSession(folder: review.entry.folder))
         XCTAssertEqual(saved.items.filter { $0.status == .done }.map(\.id), ["A2", "A3"])
+    }
+
+    /// The first draw of a session that already has agent work: the Work tab with its four groups,
+    /// the summary and the guide. One click in the library, within the same 200 ms.
+    func testOpeningASessionWithAgentWorkIsWithinBudget() async throws {
+        let state = await makeState()
+        state.startDemo()
+        try await waitFor("the demo opens") { state.review?.entry.isDemo == true }
+        let id = try XCTUnwrap(state.review).entry.id
+        try ScriptedAgent(root: root, support: support).run(on: try XCTUnwrap(state.review).entry.folder)
+        state.closeSession()
+        await state.library.refresh()
+        let host = host(SessionsRootView(state: state))
+        try await settle(host)
+
+        let start = Date()
+        await state.open(id: id)
+        try await waitFor("the session opens") { state.review?.entry.id == id }
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let ms = Date().timeIntervalSince(start) * 1000
+        print(String(format: "Interaction open a session with agent work: %.1f ms", ms))
+        XCTAssertLessThan(ms, 200, "opening a session with agent work took \(Int(ms)) ms")
+
+        let review = try XCTUnwrap(state.review)
+        XCTAssertEqual(review.tab, .work)
+        XCTAssertEqual(review.work.work?.items.count, 4)
+        try await keep(host, "agent-work-reopened")
     }
 
     func testOpenItemsScopeCountsTheDemoWork() async throws {
