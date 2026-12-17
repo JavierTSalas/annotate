@@ -265,7 +265,6 @@ enum SettingsIndex {
         .init(title: "Sessions folder", pane: .sync, words: "location path files"),
         .init(title: "Google Drive", pane: .sync, words: "sync backup upload account sign in"),
         .init(title: "Keep sessions on this Mac", pane: .sync, words: "storage offload days space"),
-        .init(title: "AI provider", pane: .ai, words: "claude codex openrouter ollama model key smart search"),
         .init(title: "Connected agents", pane: .agents, words: "mcp claude codex cursor vs code connect"),
         .init(title: "Screen Recording", pane: .permissions, words: "allow access privacy"),
         .init(title: "Microphone permission", pane: .permissions, words: "allow access"),
