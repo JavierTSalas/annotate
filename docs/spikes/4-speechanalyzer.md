@@ -77,4 +77,5 @@ The person asked to compress recordings but to transcribe the original audio. Ha
 
 - The recorder writes `raw/<recording stem>.<source>.caf` for system, microphone and meeting: 48 kHz float LPCM, channels as captured, sample 0 = first video frame, late starts padded with silence. Sidecars never sync to Drive.
 - The transcriber reads a sidecar in place of the MP4 track when it exists, and deletes `raw/` once the transcript is saved (`RawAudio.release`). The recorder deletes it when transcription is off or failed.
-- The recording is compressed only after the sidecars are released.
+- raw/ is kept after a failed transcription, so a retry uses the original audio. `RawAudio.pruneExpired` deletes raw/ folders older than 7 days (about 2 GB per recorded hour). The app calls it at launch; `annotate transcribe` calls it first.
+- Compression happens in the encoder during recording; nothing waits on raw/.

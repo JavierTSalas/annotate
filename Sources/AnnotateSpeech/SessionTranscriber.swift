@@ -113,6 +113,27 @@ public enum RawAudio {
         if (try? fm.contentsOfDirectory(atPath: dir.path))?.isEmpty == true { try? fm.removeItem(at: dir) }
         return files
     }
+
+    /// Raw audio is about 2 GB per hour. A `raw` folder that is older than
+    /// `maxAge` is deleted even when no transcript succeeded; the recording
+    /// still has its compressed tracks. Returns the session folders that
+    /// were cleaned. The app calls it at launch; the CLI calls it before a
+    /// session is transcribed.
+    @discardableResult
+    public static func pruneExpired(sessionsRoot: URL, maxAge: TimeInterval = 7 * 24 * 3600,
+                                    now: Date = Date()) -> [String] {
+        let fm = FileManager.default
+        let sessions = (try? fm.contentsOfDirectory(at: sessionsRoot, includingPropertiesForKeys: nil)) ?? []
+        var cleaned: [String] = []
+        for session in sessions {
+            let dir = session.appendingPathComponent(folderName, isDirectory: true)
+            guard let attributes = try? fm.attributesOfItem(atPath: dir.path),
+                  let created = attributes[.modificationDate] as? Date,
+                  now.timeIntervalSince(created) > maxAge else { continue }
+            if (try? fm.removeItem(at: dir)) != nil { cleaned.append(session.lastPathComponent) }
+        }
+        return cleaned.sorted()
+    }
 }
 
 /// What one transcription run did.

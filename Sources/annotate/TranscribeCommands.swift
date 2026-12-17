@@ -86,7 +86,9 @@ struct Transcribe: AsyncParsableCommand {
         }
 
         if let session {
-            let report = try await transcriber.transcribeSession(folder: folderURL(session))
+            let folder = folderURL(session)
+            RawAudio.pruneExpired(sessionsRoot: folder.deletingLastPathComponent())
+            let report = try await transcriber.transcribeSession(folder: folder)
             Self.endProgressLine(enabled: !quiet && !json)
             if json { return try printJSON(report) }
             for t in report.tracks {

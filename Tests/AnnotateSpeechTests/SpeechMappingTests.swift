@@ -278,6 +278,20 @@ final class OnDeviceTranscriberTests: XCTestCase {
                        ["From the compressed system track.", "From the original microphone audio."])
     }
 
+    func testRawAudioOlderThanSevenDaysIsPruned() throws {
+        let fm = FileManager.default
+        for name in ["old", "new"] {
+            try fm.createDirectory(at: root.appendingPathComponent("\(name)/raw"), withIntermediateDirectories: true)
+            _ = fm.createFile(atPath: root.appendingPathComponent("\(name)/raw/a.system.caf").path, contents: Data())
+        }
+        let eightDaysAgo = Date().addingTimeInterval(-8 * 24 * 3600)
+        try fm.setAttributes([.creationDate: eightDaysAgo, .modificationDate: eightDaysAgo],
+                             ofItemAtPath: root.appendingPathComponent("old/raw").path)
+        XCTAssertEqual(RawAudio.pruneExpired(sessionsRoot: root), ["old"])
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("old/raw").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("new/raw/a.system.caf").path))
+    }
+
     func testSessionWithoutRecordingFails() async throws {
         let anchor = ClockAnchor(utc: recordingStart, monotonicMs: 0)
         let store = try SessionStore(root: root, anchor: anchor, title: "No video")
