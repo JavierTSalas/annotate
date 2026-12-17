@@ -207,6 +207,7 @@ struct StorageRow: View {
             case .done?: return ("Synced", "checkmark.icloud", SessionsStyle.others)
             case .running?: return ("Syncing", "arrow.triangle.2.circlepath.icloud", BrandTokens.textSecondary)
             case .queued?, .retrying?, .waitingForNetwork?, .waitingForSignIn?: return ("Waiting", "icloud.slash", BrandTokens.textSecondary)
+            case .waitingForKeychain?: return ("Needs Keychain access", "key.icloud", BrandTokens.coralHover)
             case .failed?: return ("Sync failed", "exclamationmark.icloud", BrandTokens.coralHover)
             case nil: return ("Not synced", "internaldrive", BrandTokens.textTertiary)
             }

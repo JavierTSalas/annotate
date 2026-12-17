@@ -42,7 +42,7 @@ extension DriveClient {
             } catch {
                 let driveError = DriveError.from(error)
                 // Sign-in and network problems stop the whole share; the caller retries.
-                if driveError.kind == .auth || driveError.kind == .offline { throw driveError }
+                if driveError.kind == .auth || driveError.kind == .keychain || driveError.kind == .offline { throw driveError }
                 failed[email] = driveError
             }
         }
