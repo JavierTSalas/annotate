@@ -696,6 +696,35 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(calls, ["allow", "allow", "sync 1", "sync 1"])
     }
 
+    /// The pages took their narrow form from their own width, one update later. A wide page is
+    /// never narrower than its content (764 pt for Storage with these numbers), and the narrow form
+    /// began under 760: in the smallest window the page stayed wide and ran out of the window.
+    func testStorageAndTheDictionaryFitTheSmallestWindowInTheFirstFrame() async throws {
+        let state = makeState(storage: FakeStorage(lock: SignInLock(), longNumbers: true))
+        await state.library.refresh()
+        await state.storage.load()
+        XCTAssertEqual(state.storage.signIn, .needsOK)
+        for (name, page) in [("storage", SessionsState.Page.storage), ("dictionary", .dictionary)] {
+            state.show(page)
+            for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+                // A new window at the smallest size: no wait, no second layout.
+                let host = Self.host(SessionsRootView(state: state), size: CGSize(width: 820, height: 560), appearance: appearance)
+                let png = try Self.png(host)
+                try keep(png, "\(name)-smallest-\(look).png")
+                XCTAssertLessThanOrEqual(try Self.cutAtTheRight(png), 6, "\(name), \(look): the page runs out of the window at the right")
+            }
+            // A drag from a wide window: the frame after each step fits too.
+            let host = Self.host(SessionsRootView(state: state))
+            let window = try XCTUnwrap(host.window)
+            for width in stride(from: CGFloat(1100), through: 820, by: -20) {
+                window.setContentSize(NSSize(width: width, height: 560))
+                host.layoutSubtreeIfNeeded()
+                host.display()
+                XCTAssertLessThanOrEqual(try Self.cutAtTheRight(try Self.png(host)), 6, "\(name) at \(width): the page runs out of the window at the right")
+            }
+        }
+    }
+
     func testTheAllowButtonOfStorageSyncsWhatWaited() async throws {
         let lock = SignInLock()
         let fake = FakeStorage(lock: lock)
@@ -1266,6 +1295,19 @@ final class SessionsWindowTests: XCTestCase {
         return Double(other) / Double(max(total, 1))
     }
 
+    /// Rows of pixels where something is drawn 4 pt from the right edge of the window. A page that
+    /// fits keeps its margin there: only a hairline goes to the edge.
+    static func cutAtTheRight(_ png: Data) throws -> Int {
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: png))
+        let x = rep.pixelsWide - 8
+        let ground = try XCTUnwrap(rep.colorAt(x: x, y: 8))
+        return (0..<rep.pixelsHigh).filter { y in
+            guard let c = rep.colorAt(x: x, y: y) else { return false }
+            return abs(c.redComponent - ground.redComponent) + abs(c.greenComponent - ground.greenComponent)
+                + abs(c.blueComponent - ground.blueComponent) > 0.06
+        }.count
+    }
+
     /// The part of a picture with no pixel: a view that did not draw.
     static func holes(_ png: Data) throws -> Double {
         let rep = try XCTUnwrap(NSBitmapImageRep(data: png))
@@ -1329,6 +1371,8 @@ struct FakeStorage: StorageBackend {
     let calls = CallLog()
     /// With a lock, one more session waits for the person's OK, and the page shows Allow.
     var lock: SignInLock?
+    /// Sizes with one more digit, as a real disk has them: the wide form of the page needs more room.
+    var longNumbers = false
     /// Plays an offloaded recording when set.
     var cache: RangeCache?
 
@@ -1361,7 +1405,11 @@ struct FakeStorage: StorageBackend {
            "files":[{"path":"recording.mp4","size":800000000,"kind":"recording","location":"offloaded","reclaimable":false}]}
          ]}
         """
-        return try AnnotateJSON.decoder().decode(StorageReport.self, from: Data(json.utf8))
+        let text = !longNumbers ? json : json
+            .replacingOccurrences(of: #""total_local_bytes":2400000000"#, with: #""total_local_bytes":2460000000"#)
+            .replacingOccurrences(of: #""total_offloaded_bytes":800000000"#, with: #""total_offloaded_bytes":812300000"#)
+            .replacingOccurrences(of: #""reclaimable_bytes":1200000000,\n         "sessions""#, with: #""reclaimable_bytes":1230000000,\n         "sessions""#)
+        return try AnnotateJSON.decoder().decode(StorageReport.self, from: Data(text.utf8))
     }
 
     func offload(session: URL, force: Bool) async throws -> OffloadResult {

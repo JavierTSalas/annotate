@@ -8,11 +8,16 @@ struct StorageView: View {
     let model: StorageModel
     let onOpenSession: (String) -> Void
     @State private var filter: Filter = .all
-    @State private var narrow = false
 
     enum Filter: String, CaseIterable { case all = "All", reclaimable = "Can free", inDrive = "In Drive only", unsynced = "Not synced" }
 
     var body: some View {
+        NarrowPage { narrow in page(narrow) }
+            .background(Palette.ground, ignoresSafeAreaEdges: [])
+            .whileShown { await model.load() }
+    }
+
+    private func page(_ narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderRow(line: false) {
                 WindowButtonsSpace()
@@ -21,8 +26,8 @@ struct StorageView: View {
             }
             VStack(alignment: .leading, spacing: 16) {
                 PageTitle("Storage", detail: "What your sessions take on this Mac, and what is in Google Drive.")
-                summary
-                policy
+                summary(narrow)
+                policy(narrow)
                 if model.signIn == .needsOK { needsOK }
                 if let notice = model.notice {
                     Label(notice, systemImage: "info.circle").font(.system(size: 12))
@@ -37,16 +42,13 @@ struct StorageView: View {
             .padding(.top, 8).padding(.bottom, 16)
             .pageColumn()
             Rectangle().fill(Palette.hairline).frame(height: 1)
-            list
+            list(narrow)
         }
-        .watchNarrow($narrow)
-        .background(Palette.ground, ignoresSafeAreaEdges: [])
-        .whileShown { await model.load() }
     }
 
     // MARK: Summary
 
-    private var summary: some View {
+    private func summary(_ narrow: Bool) -> some View {
         let r = model.report
         let local = r?.totalLocalBytes ?? 0, drive = r?.totalOffloadedBytes ?? 0, free = r?.reclaimableBytes ?? 0
         return VStack(alignment: .leading, spacing: 10) {
@@ -115,7 +117,7 @@ struct StorageView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var policy: some View {
+    private func policy(_ narrow: Bool) -> some View {
         let line = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 18))
         return line {
             HStack(spacing: 10) {
@@ -144,7 +146,7 @@ struct StorageView: View {
         }
     }
 
-    private var list: some View {
+    private func list(_ narrow: Bool) -> some View {
         ScrollView {
             LazyVStack(spacing: 2) {
                 if rows.isEmpty, model.status == .ready {

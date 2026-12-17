@@ -283,9 +283,22 @@ extension View {
             .frame(maxWidth: .infinity)
     }
 
-    /// Tells when the page is too narrow for one row.
-    func watchNarrow(_ narrow: Binding<Bool>) -> some View {
-        onGeometryChange(for: Bool.self) { $0.size.width < SessionsMetrics.narrowPage } action: { narrow.wrappedValue = $0 }
+}
+
+/// Gives a page its narrow form from the width that the page gets, in the same layout pass.
+///
+/// The page's own width does not work for this. A wide page is never narrower than its
+/// content, so it can stay above the limit in a window that is too small for it: then it
+/// keeps the wide form and runs out of the window. A state that is set after the layout
+/// also comes one update late, and the frame between shows the wrong form.
+struct NarrowPage<Content: View>: View {
+    @ViewBuilder var content: (_ narrow: Bool) -> Content
+
+    var body: some View {
+        GeometryReader { g in
+            content(g.size.width < SessionsMetrics.narrowPage)
+                .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+        }
     }
 }
 

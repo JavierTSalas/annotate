@@ -11,11 +11,16 @@ struct DictionaryView: View {
     @Bindable var model: DictionaryModel
     let onOpenSession: (String) -> Void
     @State private var adding = false
-    @State private var narrow = false
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
 
     var body: some View {
+        NarrowPage { narrow in page(narrow) }
+            .background(Palette.ground, ignoresSafeAreaEdges: [])
+            .whileShown { await model.watch() }
+    }
+
+    private func page(_ narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HeaderRow(line: false) {
                 WindowButtonsSpace()
@@ -60,9 +65,6 @@ struct DictionaryView: View {
             .fills(alignment: .top)
             .overlay(alignment: .bottom) { undoBar }
         }
-        .watchNarrow($narrow)
-        .background(Palette.ground, ignoresSafeAreaEdges: [])
-        .whileShown { await model.watch() }
     }
 
     private var detail: String {
