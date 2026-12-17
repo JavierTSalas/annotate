@@ -47,9 +47,12 @@ final class AgentOnboardingAppTests: XCTestCase {
         try? FileManager.default.removeItem(at: base)
     }
 
-    private func makeState() async -> SessionsState {
+    /// The window of a test, with the dictionary of the test folder. `ownDictionary` false gives it none.
+    private func makeState(ownDictionary: Bool = true) async -> SessionsState {
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
-        let state = SessionsState(library: library, settings: settings, calendarAccess: nil, storageBackend: FakeStorage(), background: false)
+        let store = ownDictionary ? DictionaryStore(url: support.appendingPathComponent("dictionary.json")) : nil
+        let state = SessionsState(library: library, settings: settings, calendarAccess: nil, storageBackend: FakeStorage(), background: false,
+                                  dictionaryStore: store)
         // No video in a test: the review shows the screenshots, as it does before the video is ready.
         state.demo.renderVideo = { _ in }
         state.demo.trash = { try FileManager.default.removeItem(at: $0) }
@@ -66,6 +69,11 @@ final class AgentOnboardingAppTests: XCTestCase {
     }
 
     // MARK: The demo
+
+    func testAWindowWithNoStoreGivesTheDemoNoDictionary() async throws {
+        let state = await makeState(ownDictionary: false)
+        XCTAssertNil(state.demo.dictionary, "a test never reads or writes the real dictionary")
+    }
 
     func testTheEmptyLibraryOffersTheDemoAndOneClickOpensItWithinBudget() async throws {
         let state = await makeState()

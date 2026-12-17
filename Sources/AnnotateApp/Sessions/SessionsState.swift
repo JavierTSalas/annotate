@@ -69,7 +69,7 @@ final class SessionsState {
         // Without a store of its own, only the app reads the real dictionary: a test reads nothing.
         dictionary = DictionaryModel(store: dictionaryStore ?? (background ? DictionaryStore() : nil))
         search = GlobalSearch(library: library)
-        demo = DemoCenter(library: library, dictionary: dictionaryStore ?? DictionaryStore())
+        demo = DemoCenter(library: library, dictionary: dictionaryStore ?? (background ? DictionaryStore() : nil))
         agentsModel = AgentsModel()
         library.hideShorterThanMs = Int64(settings.settings.hideShorterThanSeconds) * 1000
         storage.onChange = { [weak self] in self?.filesMoved() }

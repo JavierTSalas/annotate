@@ -37,7 +37,8 @@ final class DemoCenter {
     static let maxRuns = 10
 
     @ObservationIgnored let root: URL
-    @ObservationIgnored let dictionary: DictionaryStore
+    /// Nil in a test with no store of its own: then nothing reads or writes the real dictionary.
+    @ObservationIgnored let dictionary: DictionaryStore?
     @ObservationIgnored let activity: AgentActivityLog
     /// Opens a session by its folder name. The window state sets it.
     @ObservationIgnored var open: (String) async -> Void = { _ in }
@@ -53,7 +54,7 @@ final class DemoCenter {
     /// True until an agent is connected: the sidebar shows a dot beside "Agents".
     private(set) var invites = true
 
-    init(library: LibraryModel, dictionary: DictionaryStore = DictionaryStore(), activity: AgentActivityLog = AgentActivityLog()) {
+    init(library: LibraryModel, dictionary: DictionaryStore?, activity: AgentActivityLog = AgentActivityLog()) {
         root = library.library.root
         self.dictionary = dictionary
         self.activity = activity
@@ -238,7 +239,8 @@ final class DemoCenter {
 
     /// Starts the agent's command line in the controlled context. It sees the demo and nothing else.
     func run(_ agent: LocalAgent, connector: AgentConnector) {
-        guard canRun, let folder else { return }
+        // No dictionary store, no run: the run writes the terms of the demo there.
+        guard canRun, let folder, let dictionary else { return }
         guard let executable = connector.executable(agent == .claudeCode ? .claudeCode : .codex) else {
             runFailure = "\(agent.label) is not on this Mac. Copy the prompt instead."
             return
