@@ -655,6 +655,27 @@ final class SessionsWindowTests: XCTestCase {
         try keep(after, "library-after-a-change-of-look.png")
     }
 
+    /// The player view stays from one session to the next: the picture must be the one of the new session.
+    func testTheNextSessionStartsFresh() async throws {
+        let state = await openState()
+        let host = Self.host(SessionsRootView(state: state))
+        let first = try XCTUnwrap(state.review)
+        first.tab = .transcript
+        host.layoutSubtreeIfNeeded()
+        let other = try XCTUnwrap(state.library.library.entries.first { $0.hasRecording && $0.id != first.entry.id })
+        await state.open(other)
+        host.layoutSubtreeIfNeeded(); host.display()
+        try await Task.sleep(for: .milliseconds(500))
+        let stepped = try Self.png(host)
+        let fresh = try await { () async throws -> Data in
+            let h = Self.host(SessionsRootView(state: state)); try await Task.sleep(for: .milliseconds(500)); return try Self.png(h)
+        }()
+        XCTAssertLessThan(try Self.difference(stepped, fresh), 0.01, "something of the session before stayed")
+        try keep(stepped, "session-next.png")
+        // Open and close many times: each view stops its watch before it goes.
+        for _ in 0..<3 { await state.open(first.entry); host.layoutSubtreeIfNeeded(); state.closeSession(); host.layoutSubtreeIfNeeded() }
+    }
+
     func testAnotherListOpensAtItsTop() async throws {
         let (state, _, _) = try await bigLibrary()
         let library = state.library

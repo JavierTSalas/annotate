@@ -157,7 +157,7 @@ final class GlobalSearch {
         let store = library.library, invites = library.upcoming + library.missed, people = library.people
         let limit = Self.limit
         let found = await Task.detached(priority: .userInitiated) { () -> ([Group], String?) in
-            let result = store.find(text)
+            let result = store.find(text, best: limit)
             let words = result.corrected ?? text
             let query = SearchQuery(words)
             var groups: [Group] = []
@@ -170,13 +170,12 @@ final class GlobalSearch {
                         symbol: "person", person: LibraryPerson(name: $0.name), target: .person($0.name))
                 }, total: names.count))
             }
-            let sessions = result.hits.sorted { $0.score != $1.score ? $0.score > $1.score : $0.entry.startedAt > $1.entry.startedAt }
-            if !sessions.isEmpty {
-                var rows = sessions.prefix(limit).map { Self.row($0, prefix: "session") }
-                if sessions.count > limit {
-                    rows.append(Row(id: "all", title: "Show all \(sessions.count) sessions", symbol: "arrow.right", target: .showAll(words)))
+            if !result.hits.isEmpty {
+                var rows = result.hits.map { Self.row($0, prefix: "session") }
+                if result.total > limit {
+                    rows.append(Row(id: "all", title: "Show all \(result.total) sessions", symbol: "arrow.right", target: .showAll(words)))
                 }
-                groups.append(Group(title: "Sessions", rows: rows, total: sessions.count))
+                groups.append(Group(title: "Sessions", rows: rows, total: result.total))
             }
             let meetings = query.terms.isEmpty ? [] : invites.filter { item in
                 query.matches(allIn: ([item.title] + item.people.map { $0.shortLabel + " " + ($0.email ?? "") }).joined(separator: " "))
@@ -266,6 +265,8 @@ enum SettingsIndex {
 // MARK: The panel
 
 struct SearchPanel: View {
+    /// False for the panel that is built ahead of time, off screen: VoiceOver must not read it.
+    var announces = true
     @Bindable var model: GlobalSearch
     var focused: FocusState<Bool>.Binding
     let onClose: () -> Void
@@ -292,6 +293,7 @@ struct SearchPanel: View {
             .accessibilityAddTraits(.isModal)
         }
         .onChange(of: model.groups) { _, _ in
+            guard announces else { return }
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                                  userInfo: [.announcement: model.announcement, .priority: NSAccessibilityPriorityLevel.low.rawValue])
         }

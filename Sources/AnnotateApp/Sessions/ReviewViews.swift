@@ -160,7 +160,7 @@ struct ReviewStage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 5) {
-                EditableTitle(entry: model.entry) { state.rename(model.entry, to: $0) }
+                EditableTitle(entry: model.entry) { state.rename(model.entry, to: $0) }.id(model.entry.id)
                 SessionFacts(entry: model.entry, durationMs: review.durationMs)
             }
             picture.fills()
@@ -178,7 +178,7 @@ struct ReviewStage: View {
         if model.player != nil {
             PlayerArea(model: model, storage: state.storage)
         } else if !review.markers.isEmpty {
-            MomentStage(model: model)
+            MomentStage(model: model).id(model.entry.id)
         } else if let off = model.offloadedRecording {
             DriveCard(model: model, storage: state.storage, size: off.size)
         } else {
@@ -220,7 +220,9 @@ struct SessionFacts: View {
 struct PlayerArea: View {
     let model: ReviewModel
     let storage: StorageModel
-    @State private var ready = false
+    /// The session whose first frame is there. The player view stays from one session to the next.
+    @State private var readyId: String?
+    private var ready: Bool { readyId == model.entry.id }
 
     private var ratio: CGFloat {
         guard let r = model.review.recording, let w = r.widthPx, let h = r.heightPx, w > 0, h > 0 else { return 16 / 10 }
@@ -233,7 +235,7 @@ struct PlayerArea: View {
             if !ready, let poster = PosterStore.shared.cached(model.entry) {
                 Image(nsImage: poster).resizable().aspectRatio(contentMode: .fit)
             }
-            if let player = model.player { PlayerView(player: player) { ready = true } }
+            if let player = model.player { PlayerView(player: player) { readyId = model.entry.id } }
         }
         .overlay(alignment: .bottom) {
             if let text = model.caption {
@@ -274,7 +276,10 @@ struct PlayerView: NSViewRepresentable {
     let player: AVPlayer
     let onReady: () -> Void
 
-    final class Coordinator { var watch: NSKeyValueObservation? }
+    @MainActor final class Coordinator {
+        var watch: NSKeyValueObservation?
+        var onReady: () -> Void = {}
+    }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> AVPlayerView {
@@ -285,14 +290,24 @@ struct PlayerView: NSViewRepresentable {
         // Clear until the first frame, so that the picture under it shows and nothing flashes.
         v.wantsLayer = true
         v.layer?.backgroundColor = .clear
-        context.coordinator.watch = v.observe(\.isReadyForDisplay, options: [.initial, .new]) { view, _ in
-            Task { @MainActor in if view.isReadyForDisplay { onReady() } }
+        let coordinator = context.coordinator
+        coordinator.onReady = onReady
+        coordinator.watch = v.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak coordinator] view, _ in
+            Task { @MainActor in if view.isReadyForDisplay { coordinator?.onReady() } }
         }
         return v
     }
 
     func updateNSView(_ v: AVPlayerView, context: Context) {
+        context.coordinator.onReady = onReady
         if v.player !== player { v.player = player }
+    }
+
+    /// The watch ends before the view goes. AVKit throws when its layer goes away watched.
+    static func dismantleNSView(_ v: AVPlayerView, coordinator: Coordinator) {
+        coordinator.watch?.invalidate()
+        coordinator.watch = nil
+        v.player = nil
     }
 }
 
@@ -417,7 +432,7 @@ struct PlaybackBar: View {
             } label: {
                 Text("\(Self.text(model.rate))×").font(.system(size: 13, weight: .semibold).monospacedDigit()).foregroundStyle(Palette.textSecondary)
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 44, height: 30)
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().frame(width: 44, height: 30)
             .help("Playback speed").accessibilityLabel("Playback speed, \(Self.text(model.rate)) times")
         }
     }
@@ -651,6 +666,8 @@ struct ReviewPanel: View {
                 case .moments: MomentGrid(model: model)
                 }
             }
+            // Each session starts at the top of its own panel, with no search in it.
+            .id(model.entry.id)
             .fills(alignment: .top)
         }
         .background(Palette.sidebar, ignoresSafeAreaEdges: [])

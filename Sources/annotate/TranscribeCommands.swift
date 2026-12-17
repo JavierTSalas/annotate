@@ -106,10 +106,11 @@ struct Transcribe: AsyncParsableCommand {
                                                           speaker: Speaker(rawValue: speaker) ?? .others,
                                                           recordingStartedAt: start)
             Self.endProgressLine(enabled: !quiet && !json)
-            if json { return try printJSON(result.segments) }
-            print(SessionMarkdown.renderTranscript(result.segments), terminator: "")
+            let lines = transcriber.corrected(result.segments)?.segments ?? result.segments
+            if json { return try printJSON(lines) }
+            print(SessionMarkdown.renderTranscript(lines), terminator: "")
             if result.audio.isSilent { print("The track is silent.") }
-            print(String(format: "%d lines, %.1f s of audio in %.1f s", result.segments.count,
+            print(String(format: "%d lines, %.1f s of audio in %.1f s", lines.count,
                          Double(result.audio.durationMs) / 1000, Self.seconds(since: clock)))
             return
         }

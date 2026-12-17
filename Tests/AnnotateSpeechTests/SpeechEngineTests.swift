@@ -69,6 +69,21 @@ final class SpeechEngineTests: XCTestCase {
         XCTAssertEqual(seen.list, [])
     }
 
+    func testAnOrdinaryWordStaysAndATermGetsItsCapitals() throws {
+        for word in ["react", "Swift", "meeting"] { XCTAssertTrue(EnglishWords.contains(word), word) }
+        for word in ["hubspot", "kubectl", "", "two words", "re.ct"] { XCTAssertFalse(EnglishWords.contains(word), word) }
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-dictionary-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = DictionaryStore(url: file)
+        try store.update { d in for t in ["ReAct", "HubSpot"] { _ = try d.add(t, by: .person, now: .now()) } }
+        let transcriber = OnDeviceTranscriber(recognizer: Fake(), extractor: AVAudioExtractor(), locale: nil, progress: nil, dictionary: store)
+        let line = TranscriptSegment(speaker: .me, startedAt: .now(), endedAt: .now(), offsetMs: 0, text: "The people react when hub spot is down.")
+        let out = try XCTUnwrap(transcriber.corrected([line]))
+        XCTAssertEqual(out.segments.first?.text, "The people react when HubSpot is down.")
+        XCTAssertEqual(out.segments.first?.originalText, line.text, "the words of the recognizer stay")
+    }
+
     func testThePiecesOfAWordStayTogether() {
         let phrases = ParakeetRecognizer.phrases(words([(" kube", 0, 0.1), ("ctl", 0.1, 0.3), (" works", 0.5, 0.8), (".", 0.8, 0.9)]))
         XCTAssertEqual(phrases.count, 1)

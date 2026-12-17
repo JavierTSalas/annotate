@@ -249,6 +249,8 @@ These commands are designed and not built. The names can change.
 | `annotate selftest` | 10 s recording with scripted strokes, then verify |
 | `annotate transcribe <session>` | Transcribe a session on device |
 | `annotate transcribe --audio <file>` | Transcribe any audio file |
+| `annotate transcribe ... --engine parakeet\|apple` | Choose the recognizer. Default: the setting `speech_engine`. Without its model, Parakeet by name is an error; the default falls back to Apple's. |
+| `annotate transcribe --prepare --engine parakeet` | Download the Parakeet model (632 MB, one time) |
 | `annotate sync login\|logout\|status` | Google Drive sign-in and queue state |
 | `annotate sync now <session>` | Upload a session now |
 | `annotate settings show` | Print the settings |

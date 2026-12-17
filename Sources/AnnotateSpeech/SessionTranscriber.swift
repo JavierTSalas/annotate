@@ -284,6 +284,12 @@ public struct OnDeviceTranscriber: AudioTranscribing {
 
     // MARK: Sessions
 
+    /// The replace pass of the dictionary: misheard forms become their term. Each fix can be undone.
+    /// Nil without a dictionary.
+    public func corrected(_ segments: [TranscriptSegment]) -> TranscriptFixer.Result? {
+        dictionary.map { TranscriptFixer.apply($0.load(), to: segments, isKnownWord: { EnglishWords.contains($0) }, now: .now()) }
+    }
+
     /// Transcribes every recording of a session, merges the tracks, and
     /// writes `transcript.json`, `transcript.md`, `session.json` and `SESSION.md`.
     @discardableResult
@@ -325,15 +331,12 @@ public struct OnDeviceTranscriber: AudioTranscribing {
         }
 
         var merged = TranscriptMerger.merge(microphone: mine, system: theirs)
-        var fixes = 0
-        if let dictionary {
+        let fixed = corrected(merged)
+        merged = fixed?.segments ?? merged
+        let fixes = fixed?.fixes ?? 0
+        if let dictionary, let used = fixed?.used, !used.isEmpty {
             let now = UTCStamp.now()
-            let fixed = TranscriptFixer.apply(dictionary.load(), to: merged, now: now)
-            merged = fixed.segments
-            fixes = fixed.fixes
-            if !fixed.used.isEmpty {
-                _ = try? dictionary.update { d in for (term, times) in fixed.used { d.markUsed(term, times: times, now: now) } }
-            }
+            _ = try? dictionary.update { d in for (term, times) in used { d.markUsed(term, times: times, now: now) } }
         }
         try SessionStore.attachTranscript(merged, folder: folder)
         if releaseRawAudio { RawAudio.release(folder: folder, recordings: recordings) }

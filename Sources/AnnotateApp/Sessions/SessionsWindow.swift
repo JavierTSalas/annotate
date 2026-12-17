@@ -57,7 +57,17 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
             state.pages.keep(page)
             layout()
         }
-        // An open session is not a page. Its views are built once here, then dropped.
+        // The search panel and an open session are not pages. Their views are built once here,
+        // with real rows, then dropped.
+        let search = GlobalSearch(library: state.library)
+        search.open()
+        let panel = makeContent(SearchWarmUp(model: search).tint(Palette.coral).foregroundStyle(Palette.text))
+        panel.frame = NSRect(x: 0, y: 0, width: 1080, height: 820)
+        panel.layoutSubtreeIfNeeded()
+        await wait()
+        search.text = String(state.library.visible.first?.entry.displayTitle.prefix(1) ?? "a")
+        await search.pending?.value
+        panel.layoutSubtreeIfNeeded()
         guard let entry = state.library.visible.first(where: { $0.entry.hasRecording && $0.entry.hasTranscript })?.entry ?? state.library.visible.first?.entry
         else { return }
         let folder = entry.folder
@@ -254,6 +264,14 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     }
 }
 
+/// The search panel with a focus of its own, for `warmUp`.
+private struct SearchWarmUp: View {
+    let model: GlobalSearch
+    @FocusState private var focused: Bool
+
+    var body: some View { SearchPanel(announces: false, model: model, focused: $focused) {} }
+}
+
 /// The review with a focus of its own, for `warmUp`.
 private struct ReviewStageWarmUp: View {
     let model: ReviewModel
@@ -297,7 +315,6 @@ struct SessionsRootView: View {
             .accessibilityHidden(state.isSessionOpen || state.search.isOpen || state.guide != nil)
             if let review = state.review {
                 ReviewView(model: review, state: state, transcriptSearchFocused: $transcriptFocused)
-                    .id(review.entry.id)
                     .transition(.opacity)
                     .accessibilityHidden(state.search.isOpen || state.guide != nil)
             }

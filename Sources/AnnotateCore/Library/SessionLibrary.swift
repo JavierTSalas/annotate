@@ -240,10 +240,18 @@ public struct LibraryHit: Sendable, Equatable {
 
 /// The result of one search.
 public struct LibraryResult: Sendable, Equatable {
-    /// Newest first. Sort by `score` for the best match first.
+    /// Newest first. Sort by `score` for the best match first. With `best`, the best match is first.
     public var hits: [LibraryHit]
+    /// How many sessions match, also when `hits` has the best ones only.
+    public var total: Int
     /// Words that were corrected, for example "rummage" for "rumage". Nil when the query ran as typed.
     public var corrected: String?
+
+    public init(hits: [LibraryHit], total: Int? = nil, corrected: String? = nil) {
+        self.hits = hits
+        self.total = total ?? hits.count
+        self.corrected = corrected
+    }
 }
 
 /// The sessions folder as a list: newest first, with search.
@@ -394,7 +402,10 @@ public final class SessionLibrary: @unchecked Sendable {
     public func search(_ query: String) -> [LibraryHit] { find(query).hits }
 
     /// `search`, with the correction of a misspelled word when nothing matches as typed.
-    public func find(_ text: String, isMeeting: (LibraryEntry) -> Bool = { $0.isMeeting }) -> LibraryResult {
+    ///
+    /// - Parameter best: Only this many, the best first. The search panel shows five, and
+    ///   the line that matched costs a query for each session. `total` still counts all.
+    public func find(_ text: String, best: Int? = nil, isMeeting: (LibraryEntry) -> Bool = { $0.isMeeting }) -> LibraryResult {
         let query = SearchQuery(text)
         lock.lock()
         let items = ordered.compactMap { key in cache[key].map { (key, $0.entry) } }
@@ -405,30 +416,37 @@ public final class SessionLibrary: @unchecked Sendable {
         let allowed = items.filter { query.accepts($0.1, isMeeting: isMeeting($0.1)) }
         #if canImport(SQLite3)
         guard let index else { return LibraryResult(hits: []) }
-        func run(_ q: SearchQuery) -> [LibraryHit] {
+        func run(_ q: SearchQuery) -> LibraryResult {
             if q.terms.isEmpty {
                 let out = (try? index.containing(q.excluded)) ?? []
-                return allowed.filter { !out.contains($0.0) }.map { LibraryHit(entry: $0.1, place: .title) }
+                let hits = allowed.filter { !out.contains($0.0) }.map { LibraryHit(entry: $0.1, place: .title) }
+                return LibraryResult(hits: best.map { Array(hits.prefix($0)) } ?? hits, total: hits.count)
             }
             let scores = Dictionary(((try? index.search(q)) ?? []).map { ($0.key, $0.score) }, uniquingKeysWith: { a, _ in a })
-            return allowed.compactMap { key, entry in
-                guard let score = scores[key] else { return nil }
-                return Self.hit(entry, query: q, score: score) { (try? index.bestLine(q, in: key)) ?? nil }
+            var found = allowed.compactMap { key, entry in scores[key].map { (key: key, entry: entry, score: $0) } }
+            let total = found.count
+            if let best {
+                found.sort { $0.score != $1.score ? $0.score > $1.score : $0.entry.startedAt > $1.entry.startedAt }
+                found = Array(found.prefix(best))
+            }
+            return LibraryResult(hits: found.map { f in
+                Self.hit(f.entry, query: q, score: f.score) { (try? index.bestLine(q, in: f.key)) ?? nil }
+            }, total: total)
+        }
+        let result = run(query)
+        if result.hits.isEmpty, let better = (try? index.corrected(query)) ?? nil {
+            var found = run(better)
+            if !found.hits.isEmpty {
+                found.corrected = better.terms.map { $0.words.joined(separator: " ") }.joined(separator: " ")
+                return found
             }
         }
-        let hits = run(query)
-        if hits.isEmpty, let better = (try? index.corrected(query)) ?? nil {
-            let found = run(better)
-            if !found.isEmpty {
-                return LibraryResult(hits: found, corrected: better.terms.map { $0.words.joined(separator: " ") }.joined(separator: " "))
-            }
-        }
-        return LibraryResult(hits: hits)
+        return result
         #else
         lock.lock()
         let documents = self.documents
         lock.unlock()
-        return LibraryResult(hits: allowed.compactMap { key, entry in
+        var hits: [LibraryHit] = allowed.compactMap { key, entry in
             guard let d = documents[key] else { return nil }
             let words = SearchQuery.words(([d.title, d.people, d.topics, d.summary] + d.lines.map(\.text)).joined(separator: "\n"))
             guard query.terms.allSatisfy({ SearchQuery.found($0, in: words) }),
@@ -439,7 +457,13 @@ public final class SessionLibrary: @unchecked Sendable {
                 if let best = all.min(by: { $0.kind.rawValue < $1.kind.rawValue }) { return (best, all.count) }
                 return d.lines.map { ($0, query.score($0.text)) }.filter { $0.1 > 0 }.max { $0.1 < $1.1 }.map { ($0.0, 1) }
             }
-        })
+        }
+        let total = hits.count
+        if let best {
+            hits.sort { $0.score != $1.score ? $0.score > $1.score : $0.entry.startedAt > $1.entry.startedAt }
+            hits = Array(hits.prefix(best))
+        }
+        return LibraryResult(hits: hits, total: total)
         #endif
     }
 
