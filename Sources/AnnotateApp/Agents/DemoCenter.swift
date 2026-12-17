@@ -102,29 +102,36 @@ final class DemoCenter {
         Task {
             defer { adding = false }
             let root = self.root
-            let made = await Task.detached(priority: .userInitiated) { () -> Result<(URL, Bool), Error> in
-                if let found = DemoSession.find(root: root) { return .success((found, false)) }
+            let made = await Task.detached(priority: .userInitiated) { () -> Result<Added, Error> in
+                if let found = DemoSession.find(root: root) { return .success(Added(folder: found, isNew: false)) }
                 return Result {
                     let folder = try DemoSession.add(root: root, screens: { DemoScreenCache.shared.png($0) })
+                    // One read of the manifest for the video and the screenshots.
+                    let manifest = try? SessionStore.load(folder: folder)
+                    let video = manifest?.recordings.first.map { folder.appendingPathComponent($0.file) }
                     // No empty file where the video goes: the review shows the screenshots until it is there.
-                    if let video = DemoSession.recordingURL(folder: folder),
-                       ((try? FileManager.default.attributesOfItem(atPath: video.path))?[.size] as? Int ?? 0) == 0 {
+                    if let video, ((try? FileManager.default.attributesOfItem(atPath: video.path))?[.size] as? Int ?? 0) == 0 {
                         try? FileManager.default.removeItem(at: video)
                     }
-                    return (folder, true)
+                    let shots = manifest?.moments.map { $0.screenshot.map { folder.appendingPathComponent($0) } } ?? []
+                    return Added(folder: folder, isNew: true, video: video, screenshots: shots)
                 }
             }.value
             switch made {
             case .failure(let error):
                 lastError = "The demo could not be added: \(error.localizedDescription)"
-            case .success(let (folder, isNew)):
+            case .success(let added):
+                let folder = added.folder, isNew = added.isNew
                 self.folder = folder
-                if isNew { restartGuide() }
+                if isNew {
+                    restartGuide()
+                    keepPictures(added)
+                }
                 showGuide = true
                 await refreshLibrary()
                 await open(folder.lastPathComponent)
                 startWatching()
-                if isNew, let video = DemoSession.recordingURL(folder: folder) {
+                if isNew, let video = added.video {
                     let render = renderVideo
                     // The render is not isolated: it runs off the main thread. The refresh comes back to it.
                     Task { [weak self] in
@@ -133,6 +140,28 @@ final class DemoCenter {
                     }
                 }
             }
+        }
+    }
+
+    /// What `start` found or wrote.
+    private struct Added: Sendable {
+        var folder: URL
+        var isNew: Bool
+        var video: URL?
+        /// The screenshot of each moment, in the order of the scenes.
+        var screenshots: [URL?] = []
+    }
+
+    /// Puts the pictures of the screens, drawn at launch, in the caches of the review and the
+    /// list. The open then reads no picture from the disk.
+    private func keepPictures(_ added: Added) {
+        let ready = DemoScreenCache.shared.ready()
+        // One moment for each scene. Else the order is not sure, and the files are read as usual.
+        guard added.screenshots.count == DemoMeeting.scenes.count else { return }
+        for (n, url) in added.screenshots.enumerated() {
+            guard let url, let pictures = ready[DemoMeeting.scenes[n].number] else { continue }
+            ThumbnailCache.shared.store(pictures.thumbnail, for: url)
+            if n == 0 { PosterStore.shared.store(pictures.poster, folder: added.folder) }
         }
     }
 
@@ -316,11 +345,18 @@ final class DemoCenter {
     }
 }
 
-/// The PNGs of the four demo screens, drawn once for each launch.
+/// The PNGs of the four demo screens, drawn once for each launch, with the thumbnail and
+/// the poster of each. A new demo opens with its pictures in memory: no read of the files.
 final class DemoScreenCache: @unchecked Sendable {
     static let shared = DemoScreenCache()
     private let lock = NSLock()
     private var pngs: [Int: Data] = [:]
+    private var pictures: [Int: Pictures] = [:]
+
+    struct Pictures: @unchecked Sendable {
+        let thumbnail: CGImage
+        let poster: CGImage
+    }
 
     func png(_ scene: Int) -> Data? {
         lock.lock()
@@ -333,9 +369,25 @@ final class DemoScreenCache: @unchecked Sendable {
         return data
     }
 
-    func warm() { for scene in 1...4 { _ = png(scene) } }
+    /// The thumbnail and the poster of a screen. Made from the PNG once.
+    func pictures(_ scene: Int) -> Pictures? {
+        lock.lock()
+        if let hit = pictures[scene] { lock.unlock(); return hit }
+        lock.unlock()
+        guard let data = png(scene), let thumbnail = ThumbnailCache.thumbnail(data), let poster = PosterStore.poster(data) else { return nil }
+        let made = Pictures(thumbnail: thumbnail, poster: poster)
+        lock.lock()
+        pictures[scene] = made
+        lock.unlock()
+        return made
+    }
 
-    var isWarm: Bool { lock.lock(); defer { lock.unlock() }; return pngs.count == 4 }
+    func warm() { for scene in 1...4 { _ = pictures(scene) } }
+
+    var isWarm: Bool { lock.lock(); defer { lock.unlock() }; return pictures.count == 4 }
+
+    /// The pictures that are ready, by scene. It draws nothing.
+    func ready() -> [Int: Pictures] { lock.lock(); defer { lock.unlock() }; return pictures }
 }
 
 /// The short video of the demo: the four screens, with the ink from the moment the pen comes

@@ -186,6 +186,7 @@ final class AgentOnboardingAppTests: XCTestCase {
         print(String(format: "Interaction change a status: %.1f ms", ms))
         XCTAssertLessThan(ms, 200)
 
+        await review.work.saved()
         let saved = WorkStore.load(try AgentSession(folder: review.entry.folder))
         XCTAssertEqual(saved.items.first { $0.id == "A2" }?.notes.last?.by, "me")
         XCTAssertEqual(WorkBoard.openCount(saved), 3)

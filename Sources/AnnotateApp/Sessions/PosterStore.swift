@@ -27,6 +27,21 @@ final class PosterStore {
         memory.countLimit = 400
     }
 
+    /// Keeps the poster of a session that has moments, made from bytes in memory.
+    func store(_ image: CGImage, folder: URL) {
+        memory.setObject(NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height)),
+                         forKey: "\(folder.lastPathComponent)#1" as NSString)
+    }
+
+    /// The poster of PNG bytes, as a load from the file makes it.
+    nonisolated static func poster(_ data: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
+            kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary)
+    }
+
     /// The picture when it is in memory.
     func cached(_ e: LibraryEntry) -> NSImage? { memory.object(forKey: key(e) as NSString) }
     /// True when the session has nothing to show, so the row draws its own tile for good.
