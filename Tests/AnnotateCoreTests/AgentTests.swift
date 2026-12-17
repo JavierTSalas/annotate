@@ -175,8 +175,13 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(try call(server, 2, "ping")["result"], [:])
         guard case .array(let tools)? = try call(server, 3, "tools/list")["result"]?["tools"] else { return XCTFail() }
         XCTAssertEqual(tools.compactMap { $0["name"]?.stringValue },
-                       ["list_sessions", "read_session", "list_moments", "read_moment", "read_transcript"])
-        for t in tools { XCTAssertEqual(t["annotations"]?["readOnlyHint"], true) }
+                       ["list_sessions", "read_session", "list_moments", "read_moment", "read_transcript",
+                        "read_timeline", "read_work", "list_action_items",
+                        "add_action_item", "update_action_item", "log_work", "set_summary"])
+        let writers = tools.filter { $0["annotations"]?["readOnlyHint"] == false }.compactMap { $0["name"]?.stringValue }
+        XCTAssertEqual(writers, ["add_action_item", "update_action_item", "log_work", "set_summary"])
+        // Read-only mode leaves the work tools out.
+        XCTAssertTrue(MCPServer(root: root, readOnly: true).tools.allSatisfy { $0["annotations"]?["readOnlyHint"] == true })
         XCTAssertEqual(try call(server, 4, "nope")["error"]?["code"], -32601)
         XCTAssertEqual(JSONValue.parse(server.handle("{oops")!)?["error"]?["code"], -32700)
         XCTAssertEqual(try call(server, 5, "tools/call", ["name": "write_file"])["error"]?["code"], -32602)

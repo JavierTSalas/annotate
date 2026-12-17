@@ -9,7 +9,7 @@ import AnnotateDrive
 enum DriveCommands {
     static var all: [any ParsableCommand.Type] {
         #if os(macOS)
-        return [Sync.self]
+        return [Sync.self, Storage.self]
         #else
         return []
         #endif
@@ -47,13 +47,11 @@ struct SyncContext {
     let engine: SyncEngine
 
     init() throws {
-        settings = try AnnotateSettings.load()
-        drive = DriveSettings.load()
-        auth = GoogleAuth(client: drive.oauthClient, store: TokenStores.standard())
-        engine = SyncEngine(store: AnnotateDrive.queueStore(), runners: [
-            .google: GoogleDriveRunner(client: DriveClient(auth: auth), root: .settingsFile()),
-            .driveFolder: DriveFolderRunner(folder: drive.syncFolderURL),
-        ])
+        let sync = DriveSync(settings: try AnnotateSettings.load())
+        settings = sync.settings
+        drive = sync.drive
+        auth = sync.auth
+        engine = sync.engine
     }
 
     func destination(_ option: String?) throws -> SyncDestination {

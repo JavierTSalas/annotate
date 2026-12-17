@@ -35,6 +35,7 @@ header .root { color: var(--text3); font-size: 13px; margin-left: auto; max-widt
 .row:hover { border-color: rgba(255,255,255,.22); }
 .row h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .meta { color: var(--text2); font-size: 13px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.invited { color: var(--text3); }
 .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--text2); }
 .badge.coral { background: rgba(255,91,69,.14); color: var(--coral-hover); }
 .talk { width: 200px; align-self: center; white-space: nowrap; }
@@ -85,7 +86,8 @@ mark { background: rgba(255,210,138,.3); color: inherit; border-radius: 3px; }
     list.innerHTML = "";
     var shown = 0, lineHits = 0;
     L.sessions.forEach(function (s) {
-      var titleHit = words.every(function (w) { return s.title.toLowerCase().indexOf(w) >= 0 || s.id.toLowerCase().indexOf(w) >= 0; });
+      var about = [s.title, s.id, s.meeting || ""].concat(s.invited || []).join(" ").toLowerCase();
+      var titleHit = words.every(function (w) { return about.indexOf(w) >= 0; });
       var hits = words.length ? s.segments.filter(function (g) { var t = g.text.toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); }) : [];
       if (words.length && !titleHit && !hits.length) return;
       shown++; lineHits += hits.length;
@@ -96,6 +98,8 @@ mark { background: rgba(255,210,138,.3); color: inherit; border-radius: 3px; }
       var d = new Date(s.started_at);
       meta.appendChild(el("span", null, isNaN(d) ? s.started_at : d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })));
       if (s.duration_ms) meta.appendChild(el("span", "mono", clock(s.duration_ms)));
+      if (s.meeting) meta.appendChild(el("span", null, s.meeting));
+      if ((s.invited || []).length) { var inv = el("span", "invited"); highlight(inv, "Invited: " + s.invited.slice(0, 5).join(", ") + (s.invited.length > 5 ? " +" + (s.invited.length - 5) : ""), words); meta.appendChild(inv); }
       meta.appendChild(el("span", "badge" + (s.moments ? " coral" : ""), s.moments + (s.moments === 1 ? " moment" : " moments")));
       if (!s.has_recording) meta.appendChild(el("span", "badge", "No recording"));
       if (!s.has_transcript) meta.appendChild(el("span", "badge", "No transcript"));

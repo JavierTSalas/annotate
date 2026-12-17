@@ -1,4 +1,7 @@
 import XCTest
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 @testable import AnnotateCore
 
 final class GoogleMeetProviderTests: XCTestCase {
@@ -344,5 +347,78 @@ final class MeetingJSONTests: XCTestCase {
                                  atMs: 1, windowID: 7)
         let eventData = try AnnotateJSON.encoder().encode(event)
         XCTAssertEqual(try AnnotateJSON.decoder().decode(MeetingEvent.self, from: eventData), event)
+    }
+}
+
+final class MeetingHandoffTests: XCTestCase {
+    let meeting = MeetingInfo(provider: .googleMeet, providerName: "Google Meet", calendarEventId: "evt1", participants: [
+        MeetingParticipant(name: "Ana", email: "ana@acme.com", source: .calendar, organizer: true),
+        MeetingParticipant(email: "me@acme.com", source: .calendar, isSelf: true),
+        MeetingParticipant(email: "Bo@ACME.com", source: .calendar),
+        MeetingParticipant(email: "bo@acme.com", source: .calendar),
+        MeetingParticipant(email: "guest@partner.io", source: .calendar),
+        MeetingParticipant(email: "room@acme.com.resource.calendar.google.com", source: .calendar),
+        MeetingParticipant(name: "No mail", source: .calendar),
+    ])
+
+    func testShareTargets() {
+        XCTAssertEqual(MeetingHandoff.shareTargets(for: meeting, policy: .sameDomain, ownerEmail: "me@acme.com"),
+                       ["ana@acme.com", "bo@acme.com"])
+        XCTAssertEqual(MeetingHandoff.shareTargets(for: meeting, policy: .allInvitees, ownerEmail: "me@acme.com"),
+                       ["ana@acme.com", "bo@acme.com", "guest@partner.io"])
+        XCTAssertEqual(MeetingHandoff.shareTargets(for: meeting, policy: .nobody, ownerEmail: "me@acme.com"), [])
+        // A public mail domain is no company: same_domain shares with nobody.
+        var gmail = meeting
+        gmail.participants = [MeetingParticipant(email: "x@gmail.com", source: .calendar)]
+        XCTAssertEqual(MeetingHandoff.shareTargets(for: gmail, policy: .sameDomain, ownerEmail: "me@gmail.com"), [])
+        XCTAssertEqual(MeetingHandoff.shareTargets(for: meeting, policy: .sameDomain, ownerEmail: nil), [])
+    }
+
+    func testDescriptionBlockIsReplacedNotRepeated() {
+        let folder = URL(string: "https://drive.google.com/drive/folders/F1")!
+        let block = MeetingHandoff.calendarBlock(folder: folder)
+        XCTAssertTrue(block.contains("This meeting was recorded with Annotate."))
+        XCTAssertTrue(block.contains("https://drive.google.com/drive/folders/F1"))
+        XCTAssertEqual(MeetingHandoff.description(nil, with: block), block)
+        let once = MeetingHandoff.description("Agenda: Q4", with: block)
+        XCTAssertTrue(once.hasPrefix("Agenda: Q4\n\n"))
+        let block2 = MeetingHandoff.calendarBlock(folder: URL(string: "https://drive.google.com/drive/folders/F2")!)
+        let twice = MeetingHandoff.description(once, with: block2)
+        XCTAssertEqual(twice.components(separatedBy: MeetingHandoff.beginMarker).count, 2)
+        XCTAssertTrue(twice.contains("F2"))
+        XCTAssertFalse(twice.contains("F1"))
+        XCTAssertTrue(twice.hasPrefix("Agenda: Q4"))
+    }
+
+    func testPublisherPatchesOnceAndSendsNoEmail() async throws {
+        final class Log: @unchecked Sendable { var requests: [URLRequest] = [] }
+        let log = Log()
+        let event = #"{"id":"evt1","description":"Agenda"}"#
+        let publisher = GoogleCalendarLinkPublisher(accessToken: { "tok" }, fetch: { r in
+            log.requests.append(r)
+            return (Data(event.utf8), 200)
+        })
+        let ok = try await publisher.publish(meeting: meeting, folder: URL(string: "https://drive.google.com/x")!)
+        XCTAssertTrue(ok)
+        XCTAssertEqual(log.requests.map { $0.httpMethod ?? "" }, ["GET", "PATCH"])
+        let patch = log.requests[1]
+        XCTAssertTrue(patch.url!.absoluteString.hasSuffix("/events/evt1?sendUpdates=none"))
+        let body = try JSONSerialization.jsonObject(with: patch.httpBody!) as! [String: String]
+        XCTAssertTrue(body["description"]!.hasPrefix("Agenda\n\n" + MeetingHandoff.beginMarker))
+
+        var noEvent = meeting
+        noEvent.calendarEventId = nil
+        let none = try await publisher.publish(meeting: noEvent, folder: URL(string: "https://drive.google.com/x")!)
+        XCTAssertFalse(none)
+    }
+
+    func testSettingsKeys() throws {
+        var s = AnnotateSettings()
+        XCTAssertEqual(s.meetingShareWith, .allInvitees)
+        try s.set(.meetingShareWith, to: "same_domain")
+        XCTAssertEqual(s.value(for: .meetingShareWith), "same_domain")
+        try s.set(.meetingRecording, to: "auto")
+        XCTAssertEqual(s.meetingRecording, .auto)
+        XCTAssertThrowsError(try s.set(.meetingRecording, to: "sometimes"))
     }
 }

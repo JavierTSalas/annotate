@@ -18,6 +18,13 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
         public var microphoneSampleRate = 24_000.0
         /// Audio buffer length in seconds.
         public var audioChunk = 0.02
+        /// Seconds from the start during which system audio sends nothing,
+        /// as macOS does while nothing plays.
+        public var systemAudioBreaks: [ClosedRange<Double>] = []
+        /// Seconds from the start of 5 ms clicks on every audio source at the
+        /// same host time. When set, the sources send silence between clicks
+        /// instead of tones. Used to check that tracks line up.
+        public var clicks: [Double] = []
         public init() {}
     }
 
@@ -168,10 +175,18 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
                                          channels: channels, interleaved: false),
               let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
               let data = pcm.floatChannelData else { return }
+        let startSeconds = Double(clock.written) / rate
+        if kind == .systemAudio, options.systemAudioBreaks.contains(where: { $0.contains(startSeconds) }) {
+            audioClock[kind] = (clock.start, due)
+            return
+        }
         pcm.frameLength = AVAudioFrameCount(count)
         for i in 0..<Int(count) {
             let t = Double(clock.written + Int64(i)) / rate
-            let value = Float(0.2 * sin(2 * .pi * frequency * t))
+            var value = Float(0.2 * sin(2 * .pi * frequency * t))
+            if !options.clicks.isEmpty {
+                value = options.clicks.contains { t >= $0 && t < $0 + 0.005 } ? 0.5 : 0
+            }
             for c in 0..<Int(channels) { data[c][i] = value }
         }
         let pts = clock.start + CMTime(value: clock.written, timescale: CMTimeScale(rate))

@@ -9,11 +9,14 @@ import Foundation
 public enum TranscriptMerger {
     public static func merge(microphone: [TranscriptSegment], system: [TranscriptSegment],
                              echoWindowMs: Int64 = 3_000, echoSimilarity: Double = 0.7) -> [TranscriptSegment] {
+        // The two tracks are cut into lines on their own, so one microphone
+        // line can repeat the end of one system line and the start of the
+        // next. Compare it with all system lines near it together.
         let kept = microphone.filter { mic in
-            !system.contains { sys in
-                overlaps(mic, sys, slackMs: echoWindowMs)
-                    && containment(of: mic.text, in: sys.text) >= echoSimilarity
-            }
+            let near = system.filter { overlaps(mic, $0, slackMs: echoWindowMs) }
+            guard !near.isEmpty else { return true }
+            let heard = near.map(\.text).joined(separator: " ")
+            return containment(of: mic.text, in: heard) < echoSimilarity
         }
         return (kept + system).sorted {
             ($0.startedAt, $0.speaker.rawValue) < ($1.startedAt, $1.speaker.rawValue)

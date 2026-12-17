@@ -83,8 +83,11 @@ final class PermissionCenter {
     }
 
     var facts: OnboardingFacts {
-        OnboardingFacts(screenRecordingGranted: screenRecording == .granted, microphoneGranted: microphone == .granted,
-                        driveConnected: SettingsStore.shared.settings.syncMode != .off)
+        let settings = SettingsStore.shared.settings
+        return OnboardingFacts(screenRecordingGranted: screenRecording == .granted,
+                               microphoneGranted: microphone == .granted,
+                               driveConnected: settings.syncMode != .off,
+                               browsersReady: !settings.recordScreenContext || BrowserAutomation.shared.primaryGranted)
     }
 
     func refresh() {
@@ -114,14 +117,17 @@ final class PermissionCenter {
     func request(_ kind: PermissionKind) async {
         switch kind {
         case .screenRecording:
+            // A bare build product has no app for macOS to list. Do not ask for it:
+            // the guide says how to get the app.
+            guard AppLocation.isBundled else { return PermissionGuide.show(.system(.screenRecording)) }
             // The first call shows the system prompt and adds Annotate to the list.
-            // Later calls show nothing, so open the pane too.
-            if !CGRequestScreenCaptureAccess() { openSystemSettings(.screenRecording) }
+            // Later calls show nothing. The guide opens the pane each time.
+            if !CGRequestScreenCaptureAccess() { PermissionGuide.show(.system(.screenRecording)) }
         case .microphone:
             if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
                 _ = await AVCaptureDevice.requestAccess(for: .audio)
             } else if microphone != .granted {
-                openSystemSettings(.microphone)
+                PermissionGuide.show(.system(.microphone))
             }
         }
         refresh()

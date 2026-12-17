@@ -72,6 +72,35 @@ lookup on or off.
 The session title is the meeting title, so the folder name carries it:
 `2026-12-17T10-00-00Z weekly-sync`.
 
+## Handoff at the end of a call
+
+When a call ends and its session is in Drive, the app:
+
+1. Shares the session folder with the invitees. `AnnotateSettings.meetingShareWith`:
+   `all_invitees` (default), `same_domain` or `nobody`. Never the person who
+   records, never a room. With a public mail domain (gmail.com and the
+   like), `same_domain` shares with nobody. `MeetingHandoff.shareTargets`.
+2. Adds a short block to the calendar event description, at once, before
+   the upload ends (`meetingCalendarLink`, default on). It says that the
+   call was recorded, gives the folder link, says that the video and the
+   transcript arrive soon, and tells an agent to read `SESSION.md`. It holds
+   nothing of what was said. A second run replaces the block. Guests get
+   no email (`sendUpdates=none`). `GoogleCalendarLinkPublisher`.
+
+The calendar change needs the scope `calendar.events` instead of
+`calendar.events.readonly`. Google shows the change to every guest only
+when the person who records organizes the event, or guests can change it.
+
+## In the app
+
+`Sources/AnnotateApp/Meetings/MeetingCoordinator.swift` runs the monitor
+when `meetingRecording` is not `off`, and carries out the advisor actions.
+The record offer is a small panel at the top right. It does not take focus
+from the call, it is not visible in a screen share or in the recording, and
+it closes after 30 s. When the calendar title arrives, the open offer shows
+it. After a stop from the coordinator, it runs the handoff.
+`MeetingCoordinator.install()` must run before launch (AppDelegate).
+
 ## Session format
 
 `session.json` has an optional `meeting` object. `events.jsonl` has a

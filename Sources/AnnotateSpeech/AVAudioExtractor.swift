@@ -13,9 +13,12 @@ import Foundation
 /// The file also reports where its first sample sits in the recording.
 public struct AVAudioExtractor: AudioExtracting {
     public var sampleRate: Double
+    /// Length of one frame of the level envelope.
+    public var envelopeFrameMs: Int
 
-    public init(sampleRate: Double = 16_000) {
+    public init(sampleRate: Double = 16_000, envelopeFrameMs: Int = 20) {
         self.sampleRate = sampleRate
+        self.envelopeFrameMs = envelopeFrameMs
     }
 
     public func extract(from media: URL, audioTrackIndex: Int, to output: URL) async throws -> ExtractedAudio {
@@ -67,6 +70,10 @@ public struct AVAudioExtractor: AudioExtracting {
         var firstTime: CMTime?
         var frames: Int64 = 0
         var peak: Float = 0
+        let frameSamples = Int(sampleRate * Double(envelopeFrameMs) / 1000)
+        var envelope: [Float] = []
+        var frameSum: Float = 0
+        var frameCount = 0
         while let sample = readerOutput.copyNextSampleBuffer() {
             if firstTime == nil {
                 let pts = CMSampleBufferGetPresentationTimeStamp(sample)
@@ -88,17 +95,28 @@ public struct AVAudioExtractor: AudioExtracting {
                 var bufferPeak: Float = 0
                 vDSP_maxmgv(channel, 1, &bufferPeak, vDSP_Length(count))
                 peak = max(peak, bufferPeak)
+                for i in 0..<count {
+                    frameSum += channel[i] * channel[i]
+                    frameCount += 1
+                    if frameCount == frameSamples {
+                        envelope.append((frameSum / Float(frameCount)).squareRoot())
+                        frameSum = 0
+                        frameCount = 0
+                    }
+                }
             }
             try file.write(from: buffer)
             frames += Int64(count)
         }
+        if frameCount > 0 { envelope.append((frameSum / Float(frameCount)).squareRoot()) }
         file.close()
         if reader.status == .failed {
             throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? "Read failed.")
         }
         let startMs = firstTime.map { Int64(($0.seconds * 1000).rounded()) } ?? 0
         return ExtractedAudio(url: output, startOffsetMs: startMs,
-                              durationMs: Int64((Double(frames) / sampleRate * 1000).rounded()), peak: peak)
+                              durationMs: Int64((Double(frames) / sampleRate * 1000).rounded()), peak: peak,
+                              envelope: envelope, envelopeFrameMs: envelopeFrameMs)
     }
 }
 #endif

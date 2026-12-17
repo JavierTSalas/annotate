@@ -5,19 +5,43 @@ import Foundation
 /// Transport: one JSON-RPC 2.0 message per line on stdin and stdout.
 /// Nothing else is printed on stdout. The server never writes to a session.
 ///
-/// Tools: `list_sessions`, `read_session`, `list_moments`, `read_moment`
-/// (with the screenshot as an image), `read_transcript`.
+/// Read tools: `list_sessions`, `read_session`, `list_moments`, `read_moment`
+/// (with the screenshot as an image), `read_transcript`, `read_timeline`,
+/// `read_frame` (macOS), `read_work`, `list_action_items`.
+///
+/// Work tools write only `work.json` and `WORK.md` in a session folder:
+/// `add_action_item`, `update_action_item`, `log_work`, `set_summary`.
+/// Pass `readOnly` to leave them out.
 public final class MCPServer: Sendable {
     public static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     public let root: URL
     public let scaler: ImageScaling
     public let maxImageEdge: Int
+    public let readOnly: Bool
+    public let frames: FrameExtracting?
+    /// The client name from `initialize`, recorded as the author of work entries.
+    private let client = ClientName()
 
-    public init(root: URL, scaler: ImageScaling = NoImageScaling(), maxImageEdge: Int = 1568) {
+    public init(root: URL, scaler: ImageScaling = NoImageScaling(), maxImageEdge: Int = 1568,
+                readOnly: Bool = false, frames: FrameExtracting? = nil) {
         self.root = root
         self.scaler = scaler
         self.maxImageEdge = maxImageEdge
+        self.readOnly = readOnly
+        self.frames = frames
+    }
+
+    private final class ClientName: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: String?
+        func set(_ v: String?) { lock.lock(); value = v; lock.unlock() }
+        func get() -> String? { lock.lock(); defer { lock.unlock() }; return value }
+    }
+
+    /// The tools this server offers.
+    public var tools: [JSONValue] {
+        Self.readTools.filter { frames != nil || $0["name"]?.stringValue != "read_frame" } + (readOnly ? [] : Self.writeTools)
     }
 
     /// Reads lines until end of input. Each reply is one line, flushed at once.
@@ -54,23 +78,24 @@ public final class MCPServer: Sendable {
         let params = msg["params"] ?? [:]
         switch method {
         case "initialize":
+            client.set(params["clientInfo"]?["name"]?.stringValue)
             let asked = params["protocolVersion"]?.stringValue ?? ""
             let version = Self.protocolVersions.contains(asked) ? asked : Self.protocolVersions[0]
             return result(id: id, [
                 "protocolVersion": .string(version),
                 "capabilities": ["tools": ["listChanged": false]],
                 "serverInfo": ["name": "annotate", "title": "Annotate", "version": .string(AnnotateVersion.current)],
-                "instructions": .string(Self.instructions),
+                "instructions": .string(readOnly ? Self.instructions : Self.instructions + "\n" + Self.workInstructions),
             ])
         case "ping":
             return result(id: id, [:])
         case "tools/list":
-            return result(id: id, ["tools": .array(Self.tools)])
+            return result(id: id, ["tools": .array(tools)])
         case "tools/call":
             guard let name = params["name"]?.stringValue else {
                 return errorObject(id: id, code: -32602, message: "tools/call needs a tool name")
             }
-            guard Self.tools.contains(where: { $0["name"]?.stringValue == name }) else {
+            guard tools.contains(where: { $0["name"]?.stringValue == name }) else {
                 return errorObject(id: id, code: -32602, message: "Unknown tool: \(name)")
             }
             return result(id: id, call(name, params["arguments"] ?? [:]))
@@ -98,23 +123,34 @@ public final class MCPServer: Sendable {
     with a screenshot at the last pen-up), a recording and a transcript. All times are UTC. \
     Start with list_sessions, then read_session. To answer "what was drawn at 04:52 and what was said", \
     call read_moment with moment "04:52". Times accept UTC (2026-12-17T04:52:13Z), a clock time on the \
-    session day (04:52), or a video offset (+00:03:14). Every tool is read-only.
+    session day (04:52), or a video offset (+00:03:14). read_timeline gives the session minute by minute.
+    """
+
+    static let workInstructions = """
+    Track work in the session with the work tools. They write only work.json and WORK.md in the session folder. \
+    1. read_timeline, then read_moment or read_frame for each screen. \
+    2. add_action_item for each thing to fix or follow up: one item per issue, with the time or moment, \
+    the screen (app, window, url, screen_name) and lowercase themes to group by. \
+    3. update_action_item to set status (open, in_progress, done, wont_do) and add a note on what changed. \
+    4. log_work for each piece of work (worked_on, fix with a link, note). \
+    5. set_summary at the end: what was covered, what was done, what is left. \
+    read_work and list_action_items (group_by screen, theme, status or minute) show the state for the next agent.
     """
 
     static func tool(_ name: String, _ title: String, _ description: String, _ properties: [String: JSONValue],
-                     required: [String] = []) -> JSONValue {
+                     required: [String] = [], writes: Bool = false) -> JSONValue {
         [
             "name": .string(name), "title": .string(title), "description": .string(description),
             "inputSchema": ["type": "object", "properties": .object(properties),
                             "required": .array(required.map { .string($0) }), "additionalProperties": false],
-            "annotations": ["readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false],
+            "annotations": ["readOnlyHint": .bool(!writes), "destructiveHint": false, "idempotentHint": .bool(!writes), "openWorldHint": false],
         ]
     }
 
     static let sessionArg: JSONValue = ["type": "string", "description": "Session folder name, a unique part of it, a word of the title, a path, or \"latest\"."]
     static let timeArg = "UTC (2026-12-17T04:52:13Z), clock time on the session day (04:52), or video offset (+00:03:14)."
 
-    static let tools: [JSONValue] = [
+    static let readTools: [JSONValue] = [
         tool("list_sessions", "List sessions", "List the recorded sessions, newest first, with counts of moments and recordings.", [:]),
         tool("read_session", "Read a session",
              "Read one session as Markdown: recordings, every moment with its ink and the words around it, and the transcript.",
@@ -140,6 +176,78 @@ public final class MCPServer: Sendable {
               "around": ["type": "string", "description": .string("Center of the window. \(timeArg)")],
               "window_seconds": ["type": "integer", "description": "Seconds on each side of around. Default 30."]],
              required: ["session"]),
+        tool("read_timeline", "Read the timeline",
+             "Read the session minute by minute: moments with screenshot paths, spoken lines and action items in each minute. Use it to walk the meeting screen by screen.",
+             ["session": sessionArg,
+              "from": ["type": "string", "description": .string("Start. \(timeArg)")],
+              "to": ["type": "string", "description": .string("End. \(timeArg)")],
+              "bucket_minutes": ["type": "integer", "description": "Minutes per row. Default 1."],
+              "include_empty": ["type": "boolean", "description": "Keep minutes where nothing happened. Default false."]],
+             required: ["session"]),
+        tool("read_frame", "Read a video frame",
+             "Read the recorded screen at any time as an image, also where no moment was drawn. Use it to see the screen of each minute.",
+             ["session": sessionArg, "at": ["type": "string", "description": .string("The time. \(timeArg)")]],
+             required: ["session", "at"]),
+        tool("read_work", "Read the work",
+             "Read what agents recorded for the session: summary, action items by screen with status, themes, and the work log.",
+             ["session": sessionArg], required: ["session"]),
+        tool("list_action_items", "List action items",
+             "List action items, filtered and grouped. Use it to see what is done and what is left.",
+             ["session": sessionArg,
+              "status": ["type": "string", "enum": ["open", "in_progress", "done", "wont_do"], "description": "Only items with this status."],
+              "theme": ["type": "string", "description": "Only items with this theme."],
+              "screen": ["type": "string", "description": "Only items whose screen name, URL, app or window contains this text."],
+              "group_by": ["type": "string", "enum": ["screen", "theme", "status", "minute"], "description": "Group the list. Default screen."]],
+             required: ["session"]),
+    ]
+
+    static let screenProps: [String: JSONValue] = [
+        "app": ["type": "string", "description": "The app on screen, for example Google Chrome."],
+        "window": ["type": "string", "description": "The window or tab title."],
+        "url": ["type": "string", "description": "The URL on screen, when there is one."],
+        "screen_name": ["type": "string", "description": "A short name for the screen, for example Billing settings. Items group by it."],
+    ]
+
+    static let writeTools: [JSONValue] = [
+        tool("add_action_item", "Add an action item",
+             "Record one thing to fix or follow up, tied to a time or a moment and a screen. Returns its id (A1, A2, ...). A moment gives the time and the screenshot. Screen fields you leave out come from what Annotate recorded at that time (app, window, URL).",
+             screenProps.merging([
+                "session": sessionArg,
+                "title": ["type": "string", "description": "What to do, as one short imperative sentence."],
+                "detail": ["type": "string", "description": "What was seen and said, and why it matters."],
+                "at": ["type": "string", "description": .string("When it came up. \(timeArg)")],
+                "moment": ["type": "string", "description": "The moment it came from: id, number or time."],
+                "themes": ["type": "array", "items": ["type": "string"], "description": "Lowercase tags to group by, for example billing, copy, bug."],
+                "status": ["type": "string", "enum": ["open", "in_progress", "done", "wont_do"], "description": "Default open."],
+                "priority": ["type": "string", "description": "For example high, medium, low."],
+                "owner": ["type": "string", "description": "Who does it."],
+             ]) { a, _ in a },
+             required: ["session", "title"], writes: true),
+        tool("update_action_item", "Update an action item",
+             "Change the status or fields of an action item, and add a note. Status changes are kept in the item history.",
+             screenProps.merging([
+                "session": sessionArg,
+                "id": ["type": "string", "description": "The item id, for example A3."],
+                "status": ["type": "string", "enum": ["open", "in_progress", "done", "wont_do"]],
+                "title": ["type": "string"], "detail": ["type": "string"],
+                "themes": ["type": "array", "items": ["type": "string"], "description": "Replace the themes."],
+                "add_themes": ["type": "array", "items": ["type": "string"], "description": "Add themes."],
+                "priority": ["type": "string"], "owner": ["type": "string"],
+                "note": ["type": "string", "description": "What changed or why, for example the fix or the reason for wont_do."],
+             ]) { a, _ in a },
+             required: ["session", "id"], writes: true),
+        tool("log_work", "Log work",
+             "Add an entry to the work log: worked_on (what you looked at or did), fix (a change, with a link), or note.",
+             ["session": sessionArg,
+              "kind": ["type": "string", "enum": ["worked_on", "fix", "note"]],
+              "text": ["type": "string", "description": "One or two sentences."],
+              "items": ["type": "array", "items": ["type": "string"], "description": "Action item ids this is about."],
+              "link": ["type": "string", "description": "A PR, commit or ticket URL."]],
+             required: ["session", "kind", "text"], writes: true),
+        tool("set_summary", "Set the summary",
+             "Write the session summary: what the meeting covered, what was done, and what is left. It replaces the previous summary.",
+             ["session": sessionArg, "text": ["type": "string", "description": "Markdown, a few short paragraphs or bullets."]],
+             required: ["session", "text"], writes: true),
     ]
 
     func call(_ name: String, _ args: JSONValue) -> JSONValue {
@@ -150,6 +258,14 @@ public final class MCPServer: Sendable {
             case "list_moments": return try listMoments(args)
             case "read_moment": return try readMoment(args)
             case "read_transcript": return try readTranscript(args)
+            case "read_timeline": return try readTimeline(args)
+            case "read_frame": return try readFrame(args)
+            case "read_work": return try readWork(args)
+            case "list_action_items": return try listItems(args)
+            case "add_action_item": return try addItem(args)
+            case "update_action_item": return try updateItem(args)
+            case "log_work": return try logWork(args)
+            case "set_summary": return try setSummary(args)
             default: return toolError("Unknown tool: \(name)")
             }
         } catch {
@@ -170,6 +286,11 @@ public final class MCPServer: Sendable {
     private struct MissingArgument: Error, CustomStringConvertible {
         let name: String
         var description: String { "Missing argument: \(name)" }
+    }
+
+    private struct BadArgument: Error, CustomStringConvertible {
+        let text: String
+        var description: String { text }
     }
 
     private func session(_ args: JSONValue) throws -> AgentSession {
@@ -224,6 +345,7 @@ public final class MCPServer: Sendable {
         var lines = ["Moment \(entry.number) of \(s.manifest.moments.count) in \(s.manifest.id)",
                      "Drawn \(entry.startedAt.rfc3339) to \(entry.endedAt.rfc3339) (\(entry.mode.rawValue) mode)"]
         if let v = entry.videoClock, let r = entry.recording { lines.append("Video: \(v) into \(r)") }
+        if let sc = entry.screen { lines.append("On screen: \(sc.summary)") }
         lines.append("Ink: \(entry.ink)")
         if !entry.shapes.isEmpty { lines.append("Shapes: \(entry.shapes)") }
         if let img = entry.image { lines.append("Screenshot: \(img.file)") }
@@ -256,5 +378,137 @@ public final class MCPServer: Sendable {
         else if lines.isEmpty { text = "No transcript lines in that window." }
         else { text = lines.map { "[\($0.clock) +\(SessionMarkdown.clock($0.offsetMs))] \($0.speaker.rawValue): \($0.text)" }.joined(separator: "\n") }
         return ok(text, structured: ["lines": try JSONValue.encode(lines)])
+    }
+
+    // MARK: Timeline and work
+
+    private func strings(_ v: JSONValue?) -> [String]? {
+        switch v {
+        case .array(let a)?: return a.compactMap(\.stringValue)
+        case .string(let s)?: return s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        default: return nil
+        }
+    }
+
+    private func status(_ v: JSONValue?) throws -> SessionWork.Status? {
+        guard let raw = v?.stringValue, !raw.isEmpty else { return nil }
+        guard let st = SessionWork.Status(rawValue: raw) else {
+            throw BadArgument(text: "status must be one of open, in_progress, done, wont_do.")
+        }
+        return st
+    }
+
+    private func screen(_ args: JSONValue) -> SessionWork.Screen? {
+        let sc = SessionWork.Screen(app: args["app"]?.stringValue, window: args["window"]?.stringValue,
+                                    url: args["url"]?.stringValue, name: args["screen_name"]?.stringValue)
+        return sc.isEmpty ? nil : sc
+    }
+
+    private func readTimeline(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        let buckets = AgentTimeline.build(s, work: WorkStore.load(s),
+                                          bucketMs: Int64(max(1, args["bucket_minutes"]?.intValue ?? 1)) * 60_000,
+                                          from: try time(args, "from", s), to: try time(args, "to", s),
+                                          includeEmpty: args["include_empty"]?.boolValue ?? false)
+        return ok(AgentTimeline.markdown(buckets), structured: ["minutes": try JSONValue.encode(buckets)])
+    }
+
+    private func readFrame(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        guard let at = try time(args, "at", s) else { throw MissingArgument(name: "at") }
+        guard let frames else { return toolError("Video frames need the macOS build of annotate.") }
+        guard let pos = s.videoPosition(of: at) else {
+            return toolError("No recording covers \(at.rfc3339). Use read_moment for moments without a recording.")
+        }
+        let png = try frames.frame(video: s.folder.appendingPathComponent(pos.file), offsetMs: pos.offsetMs, maxLongEdge: maxImageEdge)
+        return ok("Frame at \(at.rfc3339), video \(SessionMarkdown.clock(pos.offsetMs, milliseconds: true)) in \(pos.file)",
+                  structured: ["at": .string(at.rfc3339), "recording": .string(pos.file), "video_offset_ms": .number(Double(pos.offsetMs))],
+                  extra: [["type": "image", "data": .string(png.base64EncodedString()), "mimeType": "image/png"]])
+    }
+
+    private func readWork(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        let w = WorkStore.load(s)
+        return ok(WorkMarkdown.render(w, session: s), structured: try JSONValue.encode(w))
+    }
+
+    private func listItems(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        let w = WorkStore.load(s)
+        let st = try status(args["status"])
+        let theme = args["theme"]?.stringValue?.lowercased()
+        let screenText = args["screen"]?.stringValue?.lowercased()
+        let items = w.items.filter { i in
+            (st.map { i.status == $0 } ?? true)
+                && (theme.map { i.themes.contains($0) } ?? true)
+                && (screenText.map { t in
+                    [i.screen?.name, i.screen?.url, i.screen?.app, i.screen?.window].compactMap { $0?.lowercased() }.contains { $0.contains(t) }
+                } ?? true)
+        }
+        let grouping = SessionWork.Grouping(rawValue: args["group_by"]?.stringValue ?? "screen") ?? .screen
+        let groups = w.grouped(by: grouping, items: items)
+        let c = w.counts
+        var lines = ["\(items.count) of \(c.total) items · open \(c.open) · in progress \(c.inProgress) · done \(c.done) · won't do \(c.wontDo)"]
+        for g in groups {
+            lines.append("")
+            lines.append("\(g.key):")
+            lines += g.items.map { "- " + WorkMarkdown.itemLine($0) + ($0.screenshot.map { " · \($0)" } ?? "") }
+        }
+        let structuredGroups: [JSONValue] = try groups.map {
+            ["key": .string($0.key), "items": .array(try $0.items.map(JSONValue.encode))]
+        }
+        return ok(lines.joined(separator: "\n"),
+                  structured: ["counts": try JSONValue.encode(c), "group_by": .string(grouping.rawValue), "groups": .array(structuredGroups)])
+    }
+
+    private func addItem(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        guard let title = args["title"]?.stringValue else { throw MissingArgument(name: "title") }
+        var n = WorkStore.NewItem(title: title)
+        n.detail = args["detail"]?.stringValue
+        n.at = try time(args, "at", s)
+        n.moment = args["moment"]?.stringValue
+        n.screen = screen(args)
+        n.themes = strings(args["themes"]) ?? []
+        n.status = try status(args["status"]) ?? .open
+        n.priority = args["priority"]?.stringValue
+        n.owner = args["owner"]?.stringValue
+        n.by = client.get()
+        let item = try WorkStore.add(n, to: s)
+        return ok("Added \(item.id): " + WorkMarkdown.itemLine(item), structured: try JSONValue.encode(item))
+    }
+
+    private func updateItem(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        guard let id = args["id"]?.stringValue else { throw MissingArgument(name: "id") }
+        var c = WorkStore.ItemChange()
+        c.status = try status(args["status"])
+        c.title = args["title"]?.stringValue
+        c.detail = args["detail"]?.stringValue
+        c.screen = screen(args)
+        c.themes = strings(args["themes"])
+        c.addThemes = strings(args["add_themes"]) ?? []
+        c.priority = args["priority"]?.stringValue
+        c.owner = args["owner"]?.stringValue
+        c.note = args["note"]?.stringValue
+        c.by = client.get()
+        let item = try WorkStore.change(id, c, in: s)
+        return ok("Updated \(item.id): " + WorkMarkdown.itemLine(item), structured: try JSONValue.encode(item))
+    }
+
+    private func logWork(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        guard let raw = args["kind"]?.stringValue, let kind = SessionWork.LogEntry.Kind(rawValue: raw) else {
+            throw BadArgument(text: "kind must be one of worked_on, fix, note.")
+        }
+        let e = try WorkStore.log(kind, args["text"]?.stringValue ?? "", items: strings(args["items"]) ?? [],
+                                  link: args["link"]?.stringValue, by: client.get(), in: s)
+        return ok("Logged \(e.kind.rawValue) at \(e.at.rfc3339).", structured: try JSONValue.encode(e))
+    }
+
+    private func setSummary(_ args: JSONValue) throws -> JSONValue {
+        let s = try session(args)
+        let sum = try WorkStore.setSummary(args["text"]?.stringValue ?? "", by: client.get(), in: s)
+        return ok("Summary saved at \(sum.updatedAt.rfc3339).", structured: try JSONValue.encode(sum))
     }
 }

@@ -37,10 +37,18 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     /// The folder that holds the sessions. Nil means `~/Movies/Annotate`.
     public var sessionsRoot: String?
     public var syncMode: SyncMode = .off
+    /// Days that a session stays whole on this Mac. Older recordings and big files can live only in Drive.
+    public var storageKeepDays: Int = 30
+    /// Move the big files of old sessions to Drive after a verified sync, without asking.
+    public var storageAutoOffload: Bool = true
     /// What happens when a meeting call starts: nothing, an offer to record, or a recording.
     public var meetingRecording: MeetingRecordingPolicy = .offer
     /// Look up the calendar event of a meeting, for its title and invitees.
     public var meetingCalendarLookup: Bool = true
+    /// Whom the session folder is shared with when a call ends.
+    public var meetingShareWith: MeetingSharePolicy = .allInvitees
+    /// Add the record link to the calendar event when a call ends.
+    public var meetingCalendarLink: Bool = true
     /// BCP 47 locale for the transcript, for example `en-US`. Nil means the system locale.
     public var transcriptLocale: String?
     public var transcribeAfterRecording: Bool = true
@@ -69,10 +77,15 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         framesPerSecond = try c.decodeIfPresent(Int.self, forKey: .framesPerSecond) ?? d.framesPerSecond
         sessionsRoot = try c.decodeIfPresent(String.self, forKey: .sessionsRoot)
         syncMode = try c.decodeIfPresent(SyncMode.self, forKey: .syncMode) ?? d.syncMode
+        storageKeepDays = try c.decodeIfPresent(Int.self, forKey: .storageKeepDays) ?? d.storageKeepDays
+        storageAutoOffload = try c.decodeIfPresent(Bool.self, forKey: .storageAutoOffload) ?? d.storageAutoOffload
         meetingRecording = (try? c.decodeIfPresent(MeetingRecordingPolicy.self, forKey: .meetingRecording))
             ?? d.meetingRecording
         meetingCalendarLookup = try c.decodeIfPresent(Bool.self, forKey: .meetingCalendarLookup)
             ?? d.meetingCalendarLookup
+        meetingShareWith = (try? c.decodeIfPresent(MeetingSharePolicy.self, forKey: .meetingShareWith))
+            ?? d.meetingShareWith
+        meetingCalendarLink = try c.decodeIfPresent(Bool.self, forKey: .meetingCalendarLink) ?? d.meetingCalendarLink
         transcriptLocale = try c.decodeIfPresent(String.self, forKey: .transcriptLocale)
         transcribeAfterRecording = try c.decodeIfPresent(Bool.self, forKey: .transcribeAfterRecording)
             ?? d.transcribeAfterRecording
@@ -88,6 +101,11 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public func engineConfig(aspect: Double = 1.6) -> AnnotationEngine.Config {
         AnnotationEngine.Config(expiryMs: Int64(max(0, expirySeconds)) * 1000,
                                 momentGapMs: max(250, momentGapMs), aspect: aspect)
+    }
+
+    /// What stays on this Mac.
+    public var storagePolicy: StoragePolicy {
+        StoragePolicy(keepDays: max(1, storageKeepDays), autoOffload: storageAutoOffload)
     }
 
     /// The folder that holds the sessions.

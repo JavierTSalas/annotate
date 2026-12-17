@@ -46,8 +46,23 @@ public struct RecordingSettings: Sendable, Equatable {
     public var videoBitRate: Int?
     /// Sample rate of each audio track in the file.
     public var audioSampleRate: Double = 48_000
-    /// AAC bit rate for each audio track.
+    /// AAC bit rate of the mix (track 1), stereo.
     public var audioBitRate: Int = 128_000
+    /// AAC bit rate of system audio and the meeting app (stereo sources).
+    public var sourceAudioBitRate: Int = 96_000
+    /// AAC bit rate of the microphone (mono, speech).
+    public var microphoneBitRate: Int = 64_000
+    /// Seconds between full frames. A screen changes little, so a long
+    /// interval saves much space. Seeking stays exact; it decodes from the
+    /// last full frame.
+    public var keyFrameIntervalSeconds: Double = 10
+    /// Let the encoder use B-frames. Smaller files at the same quality.
+    public var allowFrameReordering: Bool = true
+    /// Keep a lossless copy of each source (system, microphone, meeting) in
+    /// `raw/` beside the video, for the transcript. 48 kHz float LPCM in CAF.
+    /// Sample 0 is video frame 0, on the same timeline as the MP4 tracks.
+    /// The transcriber deletes `raw/` when it is done.
+    public var keepRawAudio: Bool = true
     /// A killed recording plays up to the last fragment. Smaller is safer and
     /// costs a few bytes per fragment.
     public var fragmentIntervalSeconds: Double = 2
@@ -55,8 +70,10 @@ public struct RecordingSettings: Sendable, Equatable {
     public var systemAudio: Bool = true
     /// Record the microphone (track 3, and in the mix on track 1).
     public var microphone: Bool = true
-    /// Record the meeting app alone on track 4.
-    public var meetingAudio: Bool = true
+    /// Record the meeting app alone on track 4. Off by default: track 2
+    /// already holds the meeting, and track 4 only helps when other apps
+    /// play sound during a call.
+    public var meetingAudio: Bool = false
     /// Bundle id prefixes of meeting apps. Helper processes match too,
     /// for example `com.google.Chrome.helper`.
     public var meetingApps: [String] = RecordingSettings.defaultMeetingApps
@@ -78,6 +95,16 @@ public struct RecordingSettings: Sendable, Equatable {
         maxLongEdge = max(320, settings.maxLongEdgePx)
         systemAudio = settings.recordSystemAudio
         microphone = settings.recordMicrophone
+        keepRawAudio = settings.transcribeAfterRecording
+    }
+
+    /// AAC bit rate of one track.
+    public func audioBitRate(for source: AudioTrack.Source) -> Int {
+        switch source {
+        case .mix: return audioBitRate
+        case .system, .meeting: return sourceAudioBitRate
+        case .microphone: return microphoneBitRate
+        }
     }
 
     /// Rewrite the file after stop with its index first, so a browser

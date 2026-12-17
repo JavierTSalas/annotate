@@ -10,12 +10,19 @@ public struct ExtractedAudio: Sendable, Equatable {
     public var durationMs: Int64
     /// Highest absolute sample value, 0 to 1. Close to 0 means silence.
     public var peak: Float
+    /// RMS level of each frame of `envelopeFrameMs`, from the start of the
+    /// file. Used to find where speech really starts and ends in a line.
+    public var envelope: [Float]
+    public var envelopeFrameMs: Int
 
-    public init(url: URL, startOffsetMs: Int64, durationMs: Int64, peak: Float) {
+    public init(url: URL, startOffsetMs: Int64, durationMs: Int64, peak: Float,
+                envelope: [Float] = [], envelopeFrameMs: Int = 20) {
         self.url = url
         self.startOffsetMs = startOffsetMs
         self.durationMs = durationMs
         self.peak = peak
+        self.envelope = envelope
+        self.envelopeFrameMs = envelopeFrameMs
     }
 
     /// A track that a disabled source filled with silence.
@@ -80,12 +87,70 @@ public enum TrackPlan {
     }
 }
 
+/// The original audio of each source, written by the recorder:
+/// `raw/<recording stem>.<source>.caf`, 48 kHz float LPCM, channels as
+/// captured. One file for each of system, microphone and meeting (never the
+/// mix). Sample 0 is the first video frame, and a late start is padded with
+/// silence, so line times need no offset. Sidecars never sync to Drive.
+///
+/// The transcriber reads a sidecar in place of the MP4 track when it exists,
+/// and deletes the sidecars of the session once the transcript is saved.
+/// The recorder deletes them when transcription is off or failed. The
+/// recording may be compressed only after the sidecars are released.
+public enum RawAudio {
+    public static let folderName = "raw"
+
+    public static func url(folder: URL, recording: Recording, source: AudioTrack.Source) -> URL {
+        let stem = (recording.file as NSString).deletingPathExtension
+        return folder.appendingPathComponent(folderName, isDirectory: true)
+            .appendingPathComponent("\(stem).\(source.rawValue).caf")
+    }
+
+    /// Deletes the sidecars of the given recordings, and the `raw` folder
+    /// when it is empty. Call it only after the transcript is saved.
+    @discardableResult
+    public static func release(folder: URL, recordings: [Recording]) -> [String] {
+        let fm = FileManager.default
+        let dir = folder.appendingPathComponent(folderName, isDirectory: true)
+        let stems = Set(recordings.map { ($0.file as NSString).deletingPathExtension + "." })
+        let files = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
+            .filter { name in name.hasSuffix(".caf") && stems.contains { name.hasPrefix($0) } }
+            .sorted()
+        for name in files { try? fm.removeItem(at: dir.appendingPathComponent(name)) }
+        if (try? fm.contentsOfDirectory(atPath: dir.path))?.isEmpty == true { try? fm.removeItem(at: dir) }
+        return files
+    }
+
+    /// Raw audio is about 2 GB per hour. A `raw` folder that is older than
+    /// `maxAge` is deleted even when no transcript succeeded; the recording
+    /// still has its compressed tracks. Returns the session folders that
+    /// were cleaned. The app calls it at launch; the CLI calls it before a
+    /// session is transcribed.
+    @discardableResult
+    public static func pruneExpired(sessionsRoot: URL, maxAge: TimeInterval = 7 * 24 * 3600,
+                                    now: Date = Date()) -> [String] {
+        let fm = FileManager.default
+        let sessions = (try? fm.contentsOfDirectory(at: sessionsRoot, includingPropertiesForKeys: nil)) ?? []
+        var cleaned: [String] = []
+        for session in sessions {
+            let dir = session.appendingPathComponent(folderName, isDirectory: true)
+            guard let attributes = try? fm.attributesOfItem(atPath: dir.path),
+                  let created = attributes[.modificationDate] as? Date,
+                  now.timeIntervalSince(created) > maxAge else { continue }
+            if (try? fm.removeItem(at: dir)) != nil { cleaned.append(session.lastPathComponent) }
+        }
+        return cleaned.sorted()
+    }
+}
+
 /// What one transcription run did.
 public struct TranscriptionReport: Sendable, Codable, Equatable {
     public struct Track: Sendable, Codable, Equatable {
         public var recording: String
         public var index: Int
         public var source: String
+        /// The file that was read: the raw sidecar or the recording.
+        public var input: String
         public var speaker: Speaker
         public var audioMs: Int64
         /// Where the first sample sits in the recording. A large value shows a track that started late.
@@ -149,10 +214,13 @@ public struct OnDeviceTranscriber: AudioTranscribing {
     /// BCP 47 locale. Nil means the system locale.
     public var locale: String?
     public var progress: ProgressHandler?
+    /// Delete the raw audio sidecars once the transcript is saved.
+    public var releaseRawAudio: Bool
 
     public init(recognizer: any SpeechRecognizing, extractor: any AudioExtracting,
                 builder: SegmentBuilder = SegmentBuilder(), locale: String? = nil,
-                progress: ProgressHandler? = nil) {
+                progress: ProgressHandler? = nil, releaseRawAudio: Bool = true) {
+        self.releaseRawAudio = releaseRawAudio
         self.recognizer = recognizer
         self.extractor = extractor
         self.builder = builder
@@ -171,18 +239,20 @@ public struct OnDeviceTranscriber: AudioTranscribing {
 
     /// Transcribes one audio track of a media file.
     public func transcribe(media: URL, audioTrackIndex: Int, speaker: Speaker,
-                           recordingStartedAt: UTCStamp) async throws -> (segments: [TranscriptSegment], audio: ExtractedAudio) {
+                           recordingStartedAt: UTCStamp,
+                           workName: String? = nil) async throws -> (segments: [TranscriptSegment], audio: ExtractedAudio) {
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("annotate-speech-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
 
         let audio = try await extractor.extract(from: media, audioTrackIndex: audioTrackIndex,
-                                                to: work.appendingPathComponent("track\(audioTrackIndex).caf"))
+                                                to: work.appendingPathComponent(workName ?? "track\(audioTrackIndex).caf"))
         if audio.isSilent { return ([], audio) }
         let phrases = try await recognizer.recognize(audioFile: audio.url, locale: locale, progress: progress)
         let segments = builder.segments(from: phrases, speaker: speaker, recordingStartedAt: recordingStartedAt,
-                                        trackOffsetMs: audio.startOffsetMs)
+                                        trackOffsetMs: audio.startOffsetMs, envelope: audio.envelope,
+                                        envelopeFrameMs: audio.envelopeFrameMs)
         return (segments, audio)
     }
 
@@ -206,9 +276,16 @@ public struct OnDeviceTranscriber: AudioTranscribing {
             let media = folder.appendingPathComponent(recording.file)
             for choice in TrackPlan.choices(for: recording) {
                 for (n, track) in choice.tracks.enumerated() {
-                    let result = try await transcribe(media: media, audioTrackIndex: track.index,
-                                                      speaker: choice.speaker, recordingStartedAt: recording.startedAt)
+                    // The original audio of the source, when the recorder kept it,
+                    // is better than the compressed track in the MP4.
+                    let raw = RawAudio.url(folder: folder, recording: recording, source: track.source)
+                    let useRaw = FileManager.default.fileExists(atPath: raw.path)
+                    let result = try await transcribe(media: useRaw ? raw : media,
+                                                      audioTrackIndex: useRaw ? 1 : track.index,
+                                                      speaker: choice.speaker, recordingStartedAt: recording.startedAt,
+                                                      workName: useRaw ? "raw-\(track.source.rawValue).caf" : nil)
                     tracks.append(.init(recording: recording.file, index: track.index, source: track.source.rawValue,
+                                        input: useRaw ? "\(RawAudio.folderName)/\(raw.lastPathComponent)" : recording.file,
                                         speaker: choice.speaker, audioMs: result.audio.durationMs,
                                         startOffsetMs: result.audio.startOffsetMs,
                                         peak: (result.audio.peak * 1000).rounded() / 1000,
@@ -223,6 +300,7 @@ public struct OnDeviceTranscriber: AudioTranscribing {
 
         let merged = TranscriptMerger.merge(microphone: mine, system: theirs)
         try SessionStore.attachTranscript(merged, folder: folder)
+        if releaseRawAudio { RawAudio.release(folder: folder, recordings: recordings) }
         let audioMs = tracks.map(\.audioMs).reduce(0, +)
         return TranscriptionReport(folder: folder.path, tracks: tracks, segments: merged.count, audioMs: audioMs,
                                    elapsedMs: Int64(Date().timeIntervalSince(started) * 1000))

@@ -63,6 +63,8 @@ public struct AgentBundle: Codable, Sendable, Equatable {
         /// Union of the stroke boxes: `[min_x, min_y, max_x, max_y]`, fractions of the display.
         public var bbox: [Double]?
         public var image: Image?
+        /// The app, window and URL in front at the last pen-up, when Annotate recorded it.
+        public var screen: ScreenContext?
         public var saidAround: [Line]
     }
 
@@ -137,7 +139,8 @@ public enum AgentExport {
                 videoClock: moment.videoOffsetMs.map { SessionMarkdown.clock($0, milliseconds: true) },
                 mode: moment.mode, ink: SessionMarkdown.describeInk(moment.strokes),
                 shapes: InkShapes.summary(moment.strokes), bbox: union(moment.strokes),
-                image: image, saidAround: s.saidAround(moment).map(line)))
+                image: image, screen: moment.screen ?? s.screen(at: moment.endedAt),
+                saidAround: s.saidAround(moment).map(line)))
         }
         return AgentBundle(
             sessionId: m.id, title: m.title, startedAt: m.startedAt, endedAt: m.endedAt,
@@ -163,6 +166,7 @@ public enum AgentExport {
             }
             out.append("- id: `\(e.id)`")
             out.append("- Drawn \(e.startedAt.rfc3339) to \(e.endedAt.rfc3339), mode \(e.mode.rawValue)")
+            if let sc = e.screen { out.append("- On screen: \(sc.summary)") }
             out.append("- Ink: \(e.ink)")
             if !e.shapes.isEmpty { out.append("- Shapes: \(e.shapes)") }
             if !e.saidAround.isEmpty {

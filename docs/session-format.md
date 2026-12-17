@@ -58,9 +58,13 @@ A point is `[x, y, t]`: `x` and `y` are fractions of the display from 0 to 1 wit
 | `started_at` | UTC time of the first video frame |
 | `ended_at` | UTC time of the stop. Absent after a crash. |
 | `width_px`, `height_px`, `codec` | Video properties |
-| `audio_tracks` | `index`, `source` (`mix`, `system`, `microphone` or `meeting`), `speaker` (`others` or `me`, absent for the mix). Tracks 1 to 3 are always `mix`, `system`, `microphone`. Track 4, when present, is `meeting`: the meeting app alone, also contained in `system`. |
+| `audio_tracks` | `index`, `source` (`mix`, `system`, `microphone` or `meeting`), `speaker` (`others` or `me`, absent for the mix). Tracks 1 to 3 are always `mix`, `system`, `microphone`. Track 4 is `meeting`, only with the setting on: the meeting app alone, also contained in `system`. |
 
 A recording has three audio tracks. Track 1 is the mix of both sides, because many players, the review page and the Drive preview play only the first track. Track 2 is system audio and track 3 is the microphone. The transcript uses tracks 2 and 3. Find a track by its `source`, not by its index. A reader ignores a track with a `source` that it does not know, and it does not fail.
+
+### Raw source audio
+
+While a transcript is pending, `raw/<recording stem>.<source>.caf` holds a lossless copy of each source track (`system`, `microphone`, and `meeting` when on; never the mix). Format: 48 kHz, 32-bit float LPCM, channels as captured. Sample 0 is video frame 0, the same time 0 as the MP4; gaps hold silence. The transcriber reads these instead of the AAC tracks and deletes them, and `raw/` when empty, after it writes the transcript. The recorder writes none when `transcribe_after_recording` is false. `raw/` does not sync to Drive.
 
 ## Transcript
 
@@ -86,6 +90,38 @@ See [meetings.md](meetings.md).
 `events.jsonl` has one JSON object on each line: `type`, `at`, and one of `session`, `recording` or `moment`.
 The types are `session_started`, `recording_started`, `recording_stopped`, `moment`, `meeting` and `session_ended`. A `meeting` line holds the whole `meeting` object; the last one wins.
 Each line reaches the disk when it happens. After a crash, `annotate sessions rebuild FOLDER` restores `session.json` and `SESSION.md` from this log.
+
+## Agent work
+
+Agents write two files into a session through `annotate mcp` or `annotate work`. Annotate does not write them during a meeting.
+
+| File | Content |
+| --- | --- |
+| `work.json` | Summary, action items and work log. The schema is below. |
+| `WORK.md` | The same content as text, with action items grouped by screen. |
+
+Writers hold `.work.lock` while they change `work.json`. A lock older than 10 s is stale.
+
+`work.json` has `schema_version` (1), `session` (the folder name), `summary`, `items` and `log`.
+
+An item:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `A1`, `A2`, … in order of creation |
+| `title`, `detail` | What to do, and what was seen and said |
+| `status` | `open`, `in_progress`, `done` or `wont_do` |
+| `at` | When it came up in the meeting, UTC |
+| `video_offset_ms`, `recording` | `at` minus the start of the recording that covers it |
+| `moment`, `screenshot` | The moment it came from, and its screenshot path. Absent when the item has no moment. |
+| `screen` | `app`, `bundle_id`, `window`, `url`, `name`. Every field is optional. Fields the agent leaves out come from the screen recorded at `at`. Items group by `name`, else the URL without its query, else app and window. |
+| `themes` | Lowercase tags to group by |
+| `priority`, `owner` | Free text |
+| `created_at`, `updated_at`, `created_by` | Bookkeeping. `created_by` is the MCP client name. |
+| `notes` | `at`, `by`, `text`. A status change adds a note such as `Status open → done.` |
+
+A log entry has `at`, `by`, `kind` (`worked_on`, `fix` or `note`), `text`, `items` (item ids) and `link`.
+The summary has `text` (Markdown), `updated_at` and `by`.
 
 ## Rules that `annotate sessions verify` checks
 

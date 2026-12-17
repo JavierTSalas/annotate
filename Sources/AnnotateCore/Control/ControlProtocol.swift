@@ -18,6 +18,8 @@ public enum ControlCommand: String, Codable, Sendable, CaseIterable {
     case mode
     case bench
     case hotkey
+    /// `value`: start, stop or status. Starts or stops a recording session.
+    case record
 }
 
 /// One request line.

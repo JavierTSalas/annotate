@@ -21,8 +21,10 @@ public enum SessionVerifier {
         func error(_ m: String) { issues.append(Issue(severity: .error, message: m)) }
         func warning(_ m: String) { issues.append(Issue(severity: .warning, message: m)) }
         let fm = FileManager.default
+        // A file that the storage moved to the sync destination counts as present.
+        let offloaded = OffloadManifest.load(folder: folder).files
         func exists(_ relative: String) -> Bool {
-            fm.fileExists(atPath: folder.appendingPathComponent(relative).path)
+            fm.fileExists(atPath: folder.appendingPathComponent(relative).path) || offloaded[relative] != nil
         }
 
         let manifest: SessionManifest

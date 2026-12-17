@@ -3,7 +3,13 @@ import AppKit
 import os
 import SwiftUI
 
-/// Onboarding: six steps in a 560 × 520 pt window, less than 60 s.
+/// An `NSHostingView` that takes the first click. Without it, the first click on a
+/// window of a menu bar app only activates the app, and buttons seem dead.
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Onboarding: seven steps in a 560 × 520 pt window, less than 60 s.
 ///
 /// Workstream A calls `Onboarding.showIfNeeded()` at launch, and
 /// `Onboarding.show()` from the menu.
@@ -43,11 +49,10 @@ enum Onboarding {
             return
         }
         let model = OnboardingModel(flow: flow)
-        let host = NSHostingController(rootView: OnboardingView(model: model))
-        host.sizingOptions = []
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
                          styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.contentViewController = host
+        // The first click works at once, also while another app is active.
+        w.contentView = FirstClickHostingView(rootView: OnboardingView(model: model))
         w.setContentSize(NSSize(width: 560, height: 520))
         w.title = "Welcome to Annotate"
         w.titlebarAppearsTransparent = true
@@ -67,6 +72,8 @@ enum Onboarding {
         }
         window = w
         self.model = model
+        // Stays clickable while the pen is live, for example in the hotkey step.
+        WindowLift.track(w)
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
         model.started()

@@ -42,7 +42,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     list += settingsSubcommands
 
     // J. Agent tools: `Sources/annotate/AgentCommands.swift`
-    list += [MomentsCommand.self, TranscriptCommand.self, MCPCommand.self]
+    list += [MomentsCommand.self, TranscriptCommand.self, TimelineCommand.self, FrameCommand.self, WorkCommand.self, MCPCommand.self]
 
     // K. Meeting review: `Sources/annotate/ReviewCommands.swift`
     list += [Review.self]
@@ -82,7 +82,10 @@ func folderURL(_ path: String) -> URL {
 }
 
 func printJSON<T: Encodable>(_ value: T) throws {
-    print(String(decoding: try AnnotateJSON.encoder().encode(value), as: UTF8.self))
+    // Write straight to the file descriptor, so a redirect gets the JSON even if the process ends early.
+    var data = try AnnotateJSON.encoder().encode(value)
+    data.append(0x0A)
+    FileHandle.standardOutput.write(data)
 }
 
 struct Sessions: ParsableCommand {

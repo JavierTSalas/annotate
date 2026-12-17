@@ -7,7 +7,26 @@ import AnnotateCapture
 import CoreGraphics
 
 /// Subcommands that need the capture layer. Empty on Linux and Windows.
-var captureSubcommands: [ParsableCommand.Type] { [Capture.self, Doctor.self] }
+var captureSubcommands: [ParsableCommand.Type] { [Capture.self, Doctor.self, RecordCommand.self] }
+
+/// Starts or stops the running app's recording over the control socket.
+struct RecordCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "record",
+        abstract: "Start or stop the running app's recording. Default: status.")
+    @Argument(help: "start, stop or status.") var action: String = "status"
+    @OptionGroup var control: ControlOptions
+    @Flag(help: "Print JSON.") var json = false
+
+    func run() throws {
+        guard ["start", "stop", "status"].contains(action) else {
+            throw ValidationError("The action must be start, stop or status.")
+        }
+        let s = try control.status(after: ControlRequest(cmd: .record, value: action))
+        if json { return try printJSON(s) }
+        print("recording \(s.recording ? "on" : "off"), session \(s.session ?? "none"), \(s.moments) moments")
+    }
+}
 
 /// Lets the recorder queue call the session store. The CLI touches the store
 /// only before `start` returns and after `stop` returns, so access never overlaps.
@@ -42,7 +61,7 @@ struct Capture: AsyncParsableCommand {
 
     struct Record: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Record a session: video, then audio tracks mix (1), system (2), microphone (3), meeting app (4).",
+            abstract: "Record a session: video, then audio tracks mix (1), system (2), microphone (3), and with --meeting-audio the meeting app (4).",
             discussion: "Ctrl-C stops early and keeps the recording. Check the result with `annotate sessions verify`.")
 
         @Option(help: "Seconds to record.") var seconds: Double = 10
@@ -51,11 +70,15 @@ struct Capture: AsyncParsableCommand {
         @OptionGroup var source: SourceOptions
         @Flag(help: "Do not record system audio. Track 2 holds silence.") var noSystemAudio = false
         @Flag(help: "Do not record the microphone. Track 3 holds silence.") var noMicrophone = false
-        @Flag(help: "Do not write track 4, the meeting app alone.") var noMeetingAudio = false
+        @Flag(help: "Also write track 4: the meeting app alone, without other Mac sounds.") var meetingAudio = false
         @Option(name: .customLong("meeting-app"),
                 help: "Bundle id prefix of a meeting app for track 4. Repeat for more. Default: browsers, Zoom, Teams.")
         var meetingApp: [String] = []
         @Flag(help: "Keep the fragmented file. Do not rewrite it for browser playback.") var noOptimize = false
+        @Flag(help: "Do not keep lossless source audio in raw/ for the transcript.") var noRawAudio = false
+        @Flag(help: "Keep lossless source audio in raw/ even when transcription is off.") var rawAudio = false
+        @Option(help: "Seconds between full video frames.") var keyframeSeconds: Double = 10
+        @Flag(help: "No B-frames (larger files).") var noReorder = false
         @Option(help: "Video codec: hevc or h264. Default: hevc, then h264.") var codec: String?
         @Option(help: "Seconds between fragments. A killed recording keeps all but the last fragment.")
         var fragmentSeconds: Double = 2
@@ -72,10 +95,14 @@ struct Capture: AsyncParsableCommand {
             var settings = RecordingSettings(user)
             if noSystemAudio { settings.systemAudio = false }
             if noMicrophone { settings.microphone = false }
-            if noMeetingAudio { settings.meetingAudio = false }
+            if meetingAudio { settings.meetingAudio = true }
             if !meetingApp.isEmpty { settings.meetingApps = meetingApp }
             if noOptimize { settings.optimizeAfterStop = false }
             settings.fragmentIntervalSeconds = fragmentSeconds
+            if rawAudio { settings.keepRawAudio = true }
+            if noRawAudio { settings.keepRawAudio = false }
+            settings.keyFrameIntervalSeconds = max(0.5, keyframeSeconds)
+            if noReorder { settings.allowFrameReordering = false }
             if let maxLongEdge { settings.maxLongEdge = maxLongEdge }
             if let codec {
                 guard let c = VideoCodec(rawValue: codec) else { throw ValidationError("Codec must be hevc or h264") }

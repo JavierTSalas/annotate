@@ -61,7 +61,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         let size = Self.pixelSize(of: filter, maxLongEdge: settings.maxLongEdge)
 
         var microphone = settings.microphone
-        if microphone { microphone = await Self.microphoneAllowed() }
+        if microphone { microphone = Self.microphoneAllowed() }
 
         let config = SCStreamConfiguration()
         config.width = size.width
@@ -213,8 +213,30 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         guard let display = content.displays.first(where: { $0.displayID == wanted }) ?? (displayID == nil ? content.displays.first : nil) else {
             throw CaptureError.noDisplay(displayID)
         }
-        let excluded = content.windows.filter { excludedWindowIDs.contains($0.windowID) }
-        return (SCContentFilter(display: display, excludingWindows: excluded), content, display)
+        return (Self.displayFilter(display: display, content: content, excluding: excludedWindowIDs), content, display)
+    }
+
+    /// A filter for the whole display that leaves out some windows and keeps
+    /// the audio of every app.
+    ///
+    /// A real Mac showed that `SCContentFilter(display:excludingWindows:)`
+    /// gives exact zeros for the audio of apps that already played when the
+    /// stream started (Chrome in a Meet call, `afplay`); only apps that start
+    /// later were heard. The app-based filter, as in Apple's sample, captures
+    /// the audio of all apps. It leaves out windows by app: the apps that own
+    /// an excluded window are excluded, and their other windows are added
+    /// back as excepted windows.
+    static func displayFilter(display: SCDisplay, content: SCShareableContent,
+                              excluding windowIDs: [CGWindowID]) -> SCContentFilter {
+        let excluded = Set(windowIDs)
+        let owners = Set(content.windows.filter { excluded.contains($0.windowID) }
+            .compactMap { $0.owningApplication?.processID })
+        let apps = content.applications.filter { owners.contains($0.processID) }
+        let keep = content.windows.filter { window in
+            guard let pid = window.owningApplication?.processID else { return false }
+            return owners.contains(pid) && !excluded.contains(window.windowID)
+        }
+        return SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: keep)
     }
 
     static func pixelSize(of filter: SCContentFilter, maxLongEdge: Int) -> PixelSize {
@@ -233,11 +255,20 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         return status == .complete
     }
 
-    static func microphoneAllowed() async -> Bool {
+    /// True when the microphone may be recorded now. Never waits: a start
+    /// that waits for the permission prompt misses the 500 ms start budget
+    /// (a real Mac waited 11 s). When nobody asked yet, this asks in the
+    /// background and this recording has a silent track 3. Onboarding asks
+    /// first, so a normal user never sees this.
+    static func microphoneAllowed() -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: return true
-        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
-        default: return false
+        case .authorized:
+            return true
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+            return false
+        default:
+            return false
         }
     }
 

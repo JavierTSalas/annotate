@@ -60,6 +60,26 @@ final class AppIntegrationTests: XCTestCase {
         _ = await ControlHandler(model: m).handle(ControlRequest(cmd: .pen, value: "off"))
     }
 
+    func testTuckedBarSliverTurnsRedWhileRecording() async throws {
+        let m = try model()
+        _ = await ControlHandler(model: m).handle(ControlRequest(cmd: .pen, value: "off"))
+        m.bar.tuck()
+        XCTAssertFalse(m.bar.recordEdgeVisible)
+
+        await m.session.startRecording()
+        m.bar.refresh()
+        XCTAssertTrue(m.session.isRecording)
+        XCTAssertTrue(m.bar.recordEdgeVisible, "tucked and recording")
+        m.bar.slideIn()
+        XCTAssertFalse(m.bar.recordEdgeVisible, "the open bar shows its own timer")
+        m.bar.tuck()
+        XCTAssertTrue(m.bar.recordEdgeVisible)
+
+        await m.session.stopRecording()
+        m.bar.refresh()
+        XCTAssertFalse(m.bar.recordEdgeVisible)
+    }
+
     func testStatusListsWindowsForCaptureToExclude() throws {
         let m = try model()
         let s = m.status()
@@ -105,5 +125,10 @@ final class AppIntegrationTests: XCTestCase {
         }
         print(report.table())
         XCTAssertEqual(m.controller.mode, .screen)
+        // The bench strokes must not stay in any canvas cache.
+        for window in m.overlays.windows.values {
+            window.canvas.render()
+            XCTAssertEqual(window.canvas.cachedPathCount, m.controller.strokes.count)
+        }
     }
 }

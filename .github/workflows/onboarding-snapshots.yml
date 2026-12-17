@@ -4,6 +4,12 @@ name: Onboarding snapshots
 # PNGs as a build artifact, so the UI can be reviewed without a Mac.
 on:
   push:
+    # Only the owner's branches and the base. A merge of the base into
+    # another thread's branch must not take a macOS runner for this.
+    branches:
+      - claude/project-thread-qc7tvt
+      - "claude/onboarding-**"
+      - claude/project-thread-6q9s1f
     paths:
       - "Sources/AnnotateApp/Onboarding/**"
       - "Sources/AnnotateApp/Settings/**"
@@ -11,6 +17,10 @@ on:
       - "Tests/AnnotateOnboardingTests/**"
       - ".github/workflows/onboarding-snapshots.yml"
   workflow_dispatch:
+
+concurrency:
+  group: onboarding-snapshots-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   snapshots:

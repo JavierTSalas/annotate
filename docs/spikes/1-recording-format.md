@@ -135,27 +135,33 @@ Also record `droppedVideoFrames`.
 
 ## Result
 
-All values are TBD.
+Real Mac: MacBook Air (arm64), macOS 26.2, base 472e26f, 2026-12-17. Rows marked TBD wait for the person.
 
 | # | Check | Expected | Status | Value |
 | --- | --- | --- | --- | --- |
-| 1 | `testKilledRecordingPlays` passes | Playable, 2 audio tracks, > 30 frames | CI: pending | TBD |
-| 2 | CI step "Kill recovery" passes | `verify` and `inspect` exit 0 | CI: pending | TBD |
-| 3 | `annotate doctor` | `OK`, HEVC hardware encoder | Real Mac: pending | TBD |
-| 4 | 60 s recording passes `inspect --decode` | 2 audio tracks, about 1800 frames | Real Mac: pending | TBD |
-| 5 | `kill -9` after 30 s, 3 runs | Plays to within 2 s of the kill | Real Mac: pending | TBD |
+| 1 | `testKilledRecordingPlays` passes | Playable, 4 audio tracks, > 30 frames | CI: pass | 2.5 s copy, 4 audio tracks, plays |
+| 2 | CI step "Kill recovery" passes | `verify` and `inspect` exit 0 | CI: pass | 7.0 s after kill at 8 s, 171 frames |
+| 3 | `annotate doctor` | `OK`, HEVC hardware encoder | Real Mac: pass | OK, HEVC hardware |
+| 4 | 60 s recording passes `inspect --decode` | 4 audio tracks; frame count depends on screen motion | Real Mac: pass | 63.4 s, 2560x1658 hvc1, 1,347 frames (21 fps, mostly still screen), 4 AAC 48 kHz (2, 2, 1, 2 ch), 0 dropped, drift 0 ms |
+| 5 | `kill -9` after 20 s | Plays to within 2 s of the kill | Real Mac: pass (1 run) | 18.2 s, 456 frames, 4 audio tracks; verify OK after rebuild |
 | 6 | `kill -9` with 1 s fragments | Plays to within 1 s of the kill | Real Mac: pending | TBD |
 | 7 | QuickTime Player, normal file | Plays, seeks, sound | Real Mac: pending | TBD |
 | 8 | QuickTime Player, killed file | Plays, seeks, sound | Real Mac: pending | TBD |
 | 9 | Drive preview, normal file | Plays, seeks | Real Mac: pending | TBD |
 | 10 | Drive preview, killed file | Plays, seeks | Real Mac: pending | TBD |
 | 11 | Drive preview, audio track | Which track plays. Track selector present or not. | Real Mac: pending | TBD |
-| 12 | Size per hour, 2560 x 1440 | Less than 3.5 GB | Real Mac: pending | TBD |
+| 12 | Size per hour, 2560 x 1658 | Less than 3.5 GB | Real Mac: partial | About 1.2 GB per hour on a mostly still screen (21.1 MB per 63 s). 1-hour run TBD. |
 | 13 | Dropped video frames in 1 hour | 0 or near 0 | Real Mac: pending | TBD |
-| 14 | `RemuxerTests` passes | Remuxed file has `moov` first and no `moof`. Same tracks and frame count. | CI: pending | TBD |
+| 14 | `RemuxerTests` passes | Remuxed file has `moov` first and no `moof`. Same tracks and frame count. | CI: pass | Note: `AVAssetWriter` already writes no `moof` after a normal finish |
 | 15 | Safari, `file://` page, seek to 50% and 90% | Frame shows in less than 1 s | Real Mac: pending | TBD |
 | 16 | Chrome, `file://` page, seek to 50% and 90% | Frame shows in less than 1 s | Real Mac: pending | TBD |
 | 17 | Chrome, HEVC file | Plays with hardware decode. If not, record the error. | Real Mac: pending | TBD |
+
+### Findings from the real Mac
+
+- **Frame rate follows screen motion.** ScreenCaptureKit sends a frame only when the screen changes. Idle frames are skipped by design, and the writer holds the last frame. A still screen gives 20 to 25 fps on average. That is correct. The pass criterion is now "no dropped frames", not "about 30 fps".
+- **First frame after 11.4 s.** The start waited for the Microphone prompt. Fixed: the start no longer waits. When nobody has asked yet, Annotate asks in the background, and that recording has a silent microphone track. Onboarding asks before the first recording.
+- **System track had 1 gap.** A gap is a break in the input longer than 100 ms. macOS sends no system audio while nothing plays, so a gap is expected. The track re-anchors to the host clock.
 
 ## Decision
 

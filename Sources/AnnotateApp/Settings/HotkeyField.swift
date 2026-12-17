@@ -50,6 +50,8 @@ final class HotkeyRecorder {
         error = nil
         heldModifiers = []
         isRecording = true
+        // The global hotkey would take its own chord before this recorder sees it.
+        LiveApp.pauseHotkey()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
             let press = KeyPress(event)
             let consumed = MainActor.assumeIsolated { self?.handle(press) ?? false }
@@ -58,10 +60,12 @@ final class HotkeyRecorder {
     }
 
     func stop() {
+        guard monitor != nil || isRecording else { return }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         isRecording = false
         heldModifiers = []
+        LiveApp.resumeHotkey()
     }
 
     /// Returns true when the event is used up.
@@ -80,6 +84,9 @@ final class HotkeyRecorder {
             try chord.validate()
             onChord?(chord)
             stop()
+            if !LiveApp.resumeHotkey() {
+                error = "Another app uses \(chord.displayString). Choose another shortcut."
+            }
         } catch let e as HotkeyChord.ParseError {
             error = e.description
         } catch {}
@@ -87,49 +94,63 @@ final class HotkeyRecorder {
     }
 }
 
-/// Key caps for a chord: ⌃ ⌥ A.
+/// Key caps for a chord: ⌃ ⌥ A. Each cap lights on its own as its key goes down.
 struct KeyCaps: View {
     var symbols: [String]
+    var lit: [Bool] = []
     var size: CGFloat = 56
-    var highlighted = false
+    /// Recording a new chord: the caps pulse.
+    var waiting = false
 
     var body: some View {
         HStack(spacing: size * 0.16) {
             ForEach(Array(symbols.enumerated()), id: \.offset) { item in
-                KeyCap(symbol: item.element, size: size, highlighted: highlighted)
+                KeyCap(symbol: item.element, size: size, lit: isLit(item.offset), waiting: waiting)
             }
         }
-        .animation(.easeOut(duration: 0.08), value: highlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(symbols.joined(separator: " "))
     }
+
+    private func isLit(_ index: Int) -> Bool { index < lit.count && lit[index] }
 }
 
-/// One key cap.
+/// One key cap. It sinks and turns coral while its key is down.
 struct KeyCap: View {
     var symbol: String
     var size: CGFloat
-    var highlighted: Bool
+    var lit: Bool
+    var waiting: Bool = false
+    @State private var pulse = false
 
     private var isWord: Bool { symbol.count > 1 }
     private var fontSize: CGFloat { isWord ? size * 0.3 : size * 0.4 }
     private var radius: CGFloat { size * 0.2 }
-    private var borderColor: Color { highlighted ? BrandTokens.coral : Color.white.opacity(0.1) }
-    private var borderWidth: CGFloat { highlighted ? 2 : 1 }
-    private var fill: LinearGradient {
-        LinearGradient(colors: [Color(white: 0.2), Color(white: 0.13)], startPoint: .top, endPoint: .bottom)
+    private var borderColor: Color {
+        if lit { return BrandTokens.coral }
+        return waiting && pulse ? BrandTokens.coral.opacity(0.7) : Color.white.opacity(0.1)
     }
+    private var borderWidth: CGFloat { lit || waiting ? 2 : 1 }
+    private var top: Color { lit ? Color(white: 0.16) : Color(white: 0.2) }
+    private var fill: LinearGradient {
+        LinearGradient(colors: [top, Color(white: 0.13)], startPoint: .top, endPoint: .bottom)
+    }
+    private var shadowY: CGFloat { lit ? 0 : 2 }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         Text(symbol)
             .font(.system(size: fontSize, weight: .medium))
-            .foregroundStyle(BrandTokens.text)
+            .foregroundStyle(lit ? BrandTokens.coral : BrandTokens.text)
             .frame(minWidth: size, minHeight: size)
             .padding(.horizontal, isWord ? 8 : 0)
-            .background(shape.fill(fill).shadow(color: Color.black.opacity(0.5), radius: 0, x: 0, y: 2))
+            .background(shape.fill(fill).shadow(color: Color.black.opacity(0.5), radius: 0, x: 0, y: shadowY))
             .overlay(shape.strokeBorder(borderColor, lineWidth: borderWidth))
-            .scaleEffect(highlighted ? 0.96 : 1)
+            .offset(y: lit ? 2 : 0)
+            .scaleEffect(lit ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.06), value: lit)
+            .animation(waiting ? .easeInOut(duration: 0.7).repeatForever() : .default, value: pulse)
+            .onAppear { if waiting { pulse = true } }
     }
 }
 

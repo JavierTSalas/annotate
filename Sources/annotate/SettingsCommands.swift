@@ -156,7 +156,7 @@ struct OnboardingCommand: ParsableCommand {
                                             resumeNumber: flow?.step.number))
             }
             if let flow {
-                print("Not complete. Next start shows step \(flow.step.number) of 6: \(flow.step.title)")
+                print("Not complete. Next start shows step \(flow.step.number) of \(OnboardingStep.count): \(flow.step.title)")
             } else {
                 print("Complete.")
             }
@@ -176,12 +176,12 @@ struct OnboardingCommand: ParsableCommand {
             }
             s.onboardingCompleted = false
             try file.save(s)
-            print("Onboarding resets. It starts at step \((s.onboardingStep ?? .draw).number) of 6.")
+            print("Onboarding resets. It starts at step \((s.onboardingStep ?? .draw).number) of \(OnboardingStep.count).")
         }
     }
 
     struct Steps: ParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "List the six steps.")
+        static let configuration = CommandConfiguration(abstract: "List the onboarding steps.")
         func run() {
             for step in OnboardingStep.allCases {
                 print("\(step.number). \(step.rawValue.padding(toLength: 16, withPad: " ", startingAt: 0)) \(step.title)\(step.isOptional ? "  (can skip)" : "")")
