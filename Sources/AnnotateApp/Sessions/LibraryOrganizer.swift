@@ -5,7 +5,7 @@ import Foundation
 /// applied on top of the search hits. Pure, so the tests can drive it.
 struct LibraryOrganizer: Equatable {
     enum Scope: Hashable {
-        case all, pinned, today, week, moments, notSynced
+        case all, pinned, today, week, moments, openItems, notSynced
         case person(String)
         case topic(String)
 
@@ -16,6 +16,7 @@ struct LibraryOrganizer: Equatable {
             case .today: return "Today"
             case .week: return "Last 7 days"
             case .moments: return "With moments"
+            case .openItems: return "Open items"
             case .notSynced: return "Only on this Mac"
             case .person(let name): return name
             case .topic(let name): return name
@@ -29,13 +30,14 @@ struct LibraryOrganizer: Equatable {
             case .today: return "sun.max"
             case .week: return "calendar"
             case .moments: return "scribble.variable"
+            case .openItems: return "checklist"
             case .notSynced: return "internaldrive"
             case .person: return "person"
             case .topic: return "number"
             }
         }
 
-        static let smart: [Scope] = [.all, .pinned, .today, .week, .moments, .notSynced]
+        static let smart: [Scope] = [.all, .pinned, .today, .week, .moments, .openItems, .notSynced]
     }
 
     enum Sort: String, CaseIterable, Hashable {
@@ -77,6 +79,7 @@ struct LibraryOrganizer: Equatable {
         case .today: return calendar.isDate(e.startedAt.date, inSameDayAs: now)
         case .week: return now.timeIntervalSince(e.startedAt.date) < 7 * 86_400
         case .moments: return e.moments > 0
+        case .openItems: return e.openItems > 0
         case .notSynced: return e.sync.state != .synced
         case .person(let name): return e.people.contains { $0.shortLabel == name }
         case .topic(let name): return (e.insights?.topics ?? []).contains(name) || (e.insights?.tags ?? []).contains(name)

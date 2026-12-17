@@ -134,3 +134,15 @@ public enum SmartSearchJob {
             chapters: Array(chapters.prefix(12)))
     }
 }
+
+extension SessionInsights {
+    /// Who wrote them, in words: "Written on this Mac", "Written with Codex (gpt-5)".
+    /// Older files say `haiku` or `sonnet`: that was Claude Code.
+    public var writtenBy: String {
+        if model == InsightsModel.device.rawValue { return "Written on this Mac" }
+        if InsightsModel.legacyClaudeModels.contains(model) { return "Written with Claude Code (\(model))" }
+        let parts = model.split(separator: ":", maxSplits: 1).map(String.init)
+        guard let id = parts.first.flatMap(AIProviderID.init(rawValue:)) else { return "Written by \(model)" }
+        return parts.count > 1 ? "Written with \(id.label) (\(parts[1]))" : "Written with \(id.label)"
+    }
+}

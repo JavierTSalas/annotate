@@ -9,14 +9,16 @@ import SwiftUI
 @Observable
 final class GlobalSearch {
     enum Action: String, CaseIterable {
-        case record, meetings, calendar, storage, connectAgent, guide, light, dark, automatic
+        case record, meetings, calendar, dictionary, storage, agentDemo, connectAgent, guide, light, dark, automatic
 
         @MainActor var title: String {
             switch self {
             case .record: return RecordingStatus.shared.since == nil ? "Start recording" : "Stop recording"
             case .meetings: return "Show meetings only"
             case .calendar: return "Open the calendar"
+            case .dictionary: return "Open the dictionary"
             case .storage: return "Free up space on this Mac"
+            case .agentDemo: return "Try the agent demo"
             case .connectAgent: return "Connect an AI agent"
             case .guide: return "Show the guide"
             case .light: return "Light appearance"
@@ -30,7 +32,9 @@ final class GlobalSearch {
             case .record: return "record.circle"
             case .meetings: return "video"
             case .calendar: return "calendar"
+            case .dictionary: return "character.book.closed"
             case .storage: return "externaldrive"
+            case .agentDemo: return "play.rectangle"
             case .connectAgent: return "sparkles"
             case .guide: return "questionmark.circle"
             case .light: return "sun.max"
@@ -44,7 +48,9 @@ final class GlobalSearch {
             case .record: return "record capture start stop new"
             case .meetings: return "meetings calls invites"
             case .calendar: return "calendar week schedule"
+            case .dictionary: return "dictionary words terms names spelling vocabulary"
             case .storage: return "storage drive space offload"
+            case .agentDemo: return "demo example agent snack budget learn add"
             case .connectAgent: return "agent claude mcp connect ai"
             case .guide: return "guide help tour learn how"
             case .light, .dark, .automatic: return "appearance theme light dark automatic mode"
@@ -248,6 +254,8 @@ enum SettingsIndex {
         .init(title: "Moments", pane: .recording, words: "pause gap drawing screenshot"),
         .init(title: "Save where each moment was", pane: .recording, words: "window title url privacy"),
         .init(title: "Transcript", pane: .recording, words: "transcribe language speech words"),
+        .init(title: "Sounds", pane: .notices, words: "cue volume audio start stop mute"),
+        .init(title: "Banners", pane: .notices, words: "notifications alerts notify"),
         .init(title: "When a call starts", pane: .meetings, words: "record automatically offer meet"),
         .init(title: "Calendar title and invitees", pane: .meetings, words: "names people google"),
         .init(title: "Share the session folder", pane: .meetings, words: "invitees access domain"),
@@ -257,6 +265,8 @@ enum SettingsIndex {
         .init(title: "Sessions folder", pane: .sync, words: "location path files"),
         .init(title: "Google Drive", pane: .sync, words: "sync backup upload account sign in"),
         .init(title: "Keep sessions on this Mac", pane: .sync, words: "storage offload days space"),
+        .init(title: "AI provider", pane: .ai, words: "claude codex openrouter ollama model key smart search"),
+        .init(title: "Connected agents", pane: .agents, words: "mcp claude codex cursor vs code connect"),
         .init(title: "Screen Recording", pane: .permissions, words: "allow access privacy"),
         .init(title: "Microphone permission", pane: .permissions, words: "allow access"),
         .init(title: "Browser access", pane: .permissions, words: "automation web page url allow"),

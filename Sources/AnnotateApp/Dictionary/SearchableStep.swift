@@ -1,0 +1,148 @@
+import AnnotateCore
+import SwiftUI
+
+/// The onboarding step "Make it searchable".
+///
+/// Smart search is already on, with the model of this Mac. The step shows that choice first,
+/// then the four providers side by side in the same words. A provider that sends text off this
+/// Mac shows what goes, where it goes and what never goes before its button: that button is the
+/// yes, for new sessions only. "Not Now" keeps it on this Mac. Nothing here sends a word.
+struct SearchableStep: View {
+    let model: OnboardingModel
+    @State private var choice: AIProviderID?
+    @State private var found: Set<AIProviderID> = []
+    @State private var looked = false
+
+    var body: some View {
+        StepLayout(title: model.step.title, text: SearchableCopy.text, note: note, model: model) {
+            SearchablePicture(choice: $choice, found: found, looked: looked)
+        } buttons: {
+            SearchableButtons(model: model, choice: choice, ready: ready)
+        }
+        .task {
+            choice = model.store.settings.sessionInsightsModel == .provider ? model.store.settings.aiProvider : nil
+            let agents: [LocalAgent] = await Task.detached(priority: .utility) { AIProviders.installedAgents() }.value
+            found = Set(agents.map { $0 == .claudeCode ? AIProviderID.claudeCode : AIProviderID.codex })
+            looked = true
+        }
+    }
+
+    /// False for an agent that is not on this Mac.
+    private var ready: Bool { choice.map { $0.agent == nil || found.contains($0) } ?? true }
+
+    private var note: String { SearchableCopy.note(choice, found: ready || !looked) }
+}
+
+/// The words of the step, apart from the view, so that a test can read them.
+enum SearchableCopy {
+    static let text = "Annotate writes a name, a summary and keywords for each session, so you find it again by what was said."
+
+    /// What the choice does. For a provider that leaves this Mac: what goes, where, and what never goes.
+    static func note(_ choice: AIProviderID?, found: Bool) -> String {
+        guard let id = choice else { return "On now, with the model of this Mac. Nothing leaves it." }
+        if id.agent != nil, !found { return "\(id.label) is not on this Mac. Install it, or keep this on this Mac." }
+        if id.takesKey { return "\(id.label) needs a key or a URL: finish in Settings › Smart search. Nothing is sent before you turn it on there." }
+        let to = id == .claudeCode ? "Anthropic" : "OpenAI"
+        return "This sends text off your Mac: the words, names, window titles and screen text of new sessions go to \(to) through \(id.label). Never audio, video or screenshots."
+    }
+
+    static func button(_ choice: AIProviderID?) -> String {
+        guard let id = choice else { return "Keep It on This Mac" }
+        return id.takesKey ? "Use \(id.label) Later" : "Send to \(id.label) and Turn On"
+    }
+}
+
+/// On this Mac at the top, the providers below it in a grid of equals.
+private struct SearchablePicture: View {
+    @Binding var choice: AIProviderID?
+    let found: Set<AIProviderID>
+    let looked: Bool
+
+    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+
+    var body: some View {
+        ZStack {
+            BrandTokens.ground
+            VStack(spacing: 8) {
+                SearchableOption(title: InsightsModel.device.label, detail: "The default. Nothing leaves this Mac.", symbol: "lock",
+                                 selected: choice == nil) { choice = nil }
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(AIProviderID.allCases, id: \.self) { (id: AIProviderID) in
+                        SearchableOption(title: id.label, detail: state(id), symbol: id.agent == nil ? "network" : "terminal",
+                                         selected: choice == id) { choice = id }
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Who writes for smart search")
+    }
+
+    private func state(_ id: AIProviderID) -> String {
+        if id.agent == nil { return id == .openRouter ? "With your key" : "Ollama, LM Studio…" }
+        if !looked { return "Looking…" }
+        return found.contains(id) ? "Found on this Mac" : "Not on this Mac"
+    }
+}
+
+private struct SearchableOption: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: selected ? "checkmark.circle.fill" : symbol)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(selected ? BrandTokens.coral : BrandTokens.textTertiary)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(BrandTokens.text)
+                    Text(detail).font(.system(size: 11.5)).foregroundStyle(BrandTokens.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).frame(height: 40)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(selected ? BrandTokens.coral : BrandTokens.hairline, lineWidth: selected ? 1.5 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title + ", " + detail)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct SearchableButtons: View {
+    let model: OnboardingModel
+    let choice: AIProviderID?
+    let ready: Bool
+
+    var body: some View {
+        Button("Not Now") { keepOnThisMac() }.buttonStyle(QuietButtonStyle())
+        if choice == nil {
+            Button(SearchableCopy.button(nil)) { keepOnThisMac() }
+                .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
+        } else {
+            // No default key: text goes out only on a click of this button, with the facts above it.
+            Button(SearchableCopy.button(choice)) { turnOn() }
+                .buttonStyle(CoralButtonStyle())
+                .disabled(!ready)
+        }
+    }
+
+    private func keepOnThisMac() {
+        model.store.update { _ = $0.chooseInOnboarding(nil, agreed: false) }
+        model.next()
+    }
+
+    private func turnOn() {
+        model.store.update { _ = $0.chooseInOnboarding(choice, agreed: true) }
+        model.next()
+    }
+}

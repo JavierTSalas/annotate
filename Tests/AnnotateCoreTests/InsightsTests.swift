@@ -333,6 +333,14 @@ final class InsightsTests: XCTestCase {
         XCTAssertEqual(bad.sessionInsightsModel, .device)
     }
 
+    func testWhoWroteThemIsSaidInWords() {
+        func by(_ maker: String) -> String { SessionInsights(model: maker, generatedAt: now, source: "s").writtenBy }
+        XCTAssertEqual(by("device"), "Written on this Mac")
+        XCTAssertEqual(by("sonnet"), "Written with Claude Code (sonnet)")
+        XCTAssertEqual(by("codex"), "Written with Codex")
+        XCTAssertEqual(by("openrouter:some/model"), "Written with OpenRouter (some/model)")
+    }
+
     /// A file of an older version said `sonnet`: that was Claude Code with Sonnet, and stays so.
     func testAnOlderSettingStillMeansClaudeCode() throws {
         let old = try AnnotateJSON.decoder().decode(AnnotateSettings.self, from: Data(#"{"session_insights_model":"sonnet"}"#.utf8))

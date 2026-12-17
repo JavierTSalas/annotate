@@ -112,11 +112,11 @@ final class InsightsWorker {
         restart()
     }
 
-    /// The question to ask when the writer is set but has no yes yet, for example after a change
-    /// on the command line or of the provider. Nil when nothing waits.
+    /// The question for the provider of the settings: its facts, for the sheet. Nil when no provider
+    /// is set up, or when it stays on this Mac and needs no yes.
     func consentRequest(only entry: LibraryEntry? = nil) -> ConsentRequest? {
         let s = settings.settings
-        guard s.sessionInsightsModel == .provider, let id = s.aiProvider, let p = s.makeAIProvider(), p.leavesDevice else { return nil }
+        guard let id = s.aiProvider, let p = s.makeAIProvider(), p.leavesDevice else { return nil }
         return ConsentRequest(provider: id, destination: p.destination, privacyLine: p.privacyLine, only: entry)
     }
 
@@ -170,7 +170,7 @@ final class InsightsWorker {
     }
 
     private func wantsName(_ e: LibraryEntry, _ m: InsightsModel) -> Bool {
-        m != .off && (e.needsInsights || !(e.insights.map { m.accepts(maker: $0.model) } ?? true))
+        m != .off && e.isDemo != true && (e.needsInsights || !(e.insights.map { m.accepts(maker: $0.model) } ?? true))
     }
 
     /// Starts work when a session needs it. Waits while a recording runs and in Low Power Mode.

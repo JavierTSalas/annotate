@@ -123,3 +123,22 @@ extension AnnotateSettings {
         if id == nil, sessionInsightsModel == .provider { sessionInsightsModel = .device }
     }
 }
+
+extension AnnotateSettings {
+    /// The button of the onboarding step "Make it searchable".
+    ///
+    /// - nil keeps smart search on this Mac.
+    /// - Claude Code or Codex turn on with that agent. The step shows the facts of the provider
+    ///   (what goes, where, what never goes) next to the button, so `agreed` is that click: a yes
+    ///   for new sessions only. Without it nothing changes.
+    /// - OpenRouter and an endpoint need a key or a URL first: the provider is picked, smart search
+    ///   stays on this Mac, and the answer is `needsProvider` (the app opens Settings after setup).
+    @discardableResult
+    public mutating func chooseInOnboarding(_ id: AIProviderID?, agreed: Bool, at: UTCStamp = .now()) -> SmartSearchChange {
+        guard let id else { return chooseSmartSearch(.device) }
+        if aiProvider != id { setAIProvider(id) }
+        guard id.agent != nil, let p = makeAIProvider() else { return .needsProvider }
+        let yes = agreed ? AIConsent(provider: p.id, destination: p.destination, scope: .newSessions, at: at) : nil
+        return chooseSmartSearch(.provider, consent: yes)
+    }
+}

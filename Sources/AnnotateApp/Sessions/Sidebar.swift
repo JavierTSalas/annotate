@@ -29,17 +29,19 @@ struct Sidebar: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(LibraryOrganizer.Scope.smart, id: \.self) { scope in
-                        if scope != .pinned || library.count(.pinned) > 0 { row(scope, library.count(scope)) }
+                        if ![.pinned, .openItems].contains(scope) || library.count(scope) > 0 { row(scope, library.count(scope)) }
                     }
                     group("People", library.people, all: $allPeople) { .person($0) }
                     group("Topics", library.topics, all: $allTopics) { .topic($0) }
                     SidebarHeading("Views")
                     page("Calendar", "calendar", .calendar)
+                    SidebarItem(title: "Dictionary", symbol: "character.book.closed", count: state.dictionary.newCount > 0 ? state.dictionary.newCount : nil,
+                                selected: state.page == .dictionary) { state.show(.dictionary) }
                     page("Storage", "externaldrive", .storage)
                     SidebarHeading("Settings")
                     ForEach(SettingsWindow.Pane.allCases, id: \.self) { p in
                         SidebarItem(title: p.title, symbol: p.symbol, selected: state.page == .settings(p),
-                                    dot: p == .permissions && PermissionCenter.shared.needsAttention) { state.show(.settings(p)) }
+                                    dot: needsAttention(p)) { state.show(.settings(p)) }
                     }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 12)
@@ -56,6 +58,14 @@ struct Sidebar: View {
     private func row(_ scope: LibraryOrganizer.Scope, _ count: Int) -> some View {
         SidebarItem(title: scope.title, symbol: scope.symbol, count: count,
                     selected: state.page == .library && library.organizer.scope == scope && library.query.isEmpty) { state.show(scope: scope) }
+    }
+
+    private func needsAttention(_ p: SettingsWindow.Pane) -> Bool {
+        switch p {
+        case .permissions: return PermissionCenter.shared.needsAttention
+        case .agents: return state.demo.invites
+        default: return false
+        }
     }
 
     private func page(_ title: String, _ symbol: String, _ page: SessionsState.Page) -> some View {
@@ -88,6 +98,7 @@ struct SidebarRail: View {
             icon("magnifyingglass", "Search everything (⌘K)", false) { state.openSearch() }
             icon("rectangle.stack", "Library", state.page == .library) { state.show(.library) }
             icon("calendar", "Calendar", state.page == .calendar) { state.show(.calendar) }
+            icon("character.book.closed", "Dictionary", state.page == .dictionary) { state.show(.dictionary) }
             icon("externaldrive", "Storage", state.page == .storage) { state.show(.storage) }
             Spacer()
             icon("gearshape", "Settings (⌘,)", { if case .settings = state.page { return true }; return false }()) { state.show(.settings(.general)) }
@@ -211,39 +222,5 @@ struct SidebarToggle: View {
 
     var body: some View {
         IconButton(symbol: "sidebar.left", help: state.showSidebar ? "Fold the sidebar (⌃⌘S)" : "Show the sidebar (⌃⌘S)") { state.showSidebar.toggle() }
-    }
-}
-
-/// What writes the names, and whether it is done.
-struct NamesFooter: View {
-    let state: SessionsState
-    private var worker: InsightsWorker { state.insights }
-
-    var body: some View {
-        Button {
-            if let ask = worker.consentRequest(), worker.waitsForYes { state.consent = ask } else { state.show(.settings(.ai)) }
-        } label: {
-            HStack(spacing: 9) {
-                Group {
-                    if case .running = worker.status { ProgressView().controlSize(.mini) } else {
-                        Image(systemName: "sparkles").foregroundStyle(worker.model == .off ? Palette.textTertiary : Palette.coralText)
-                    }
-                }
-                .frame(width: 18)
-                Text(worker.statusText).font(.system(size: 12)).foregroundStyle(trouble ? Palette.coralText : Palette.textSecondary)
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 17).frame(minHeight: 42).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(worker.statusText + (worker.waitsForYes ? ". Click to see what it sends." : ". Click for the settings."))
-    }
-
-    private var trouble: Bool {
-        switch worker.status {
-        case .failed, .blocked: return true
-        default: return false
-        }
     }
 }

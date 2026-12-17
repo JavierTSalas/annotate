@@ -853,7 +853,7 @@ struct MeetTipStep: View {
                 .padding(.horizontal, 20)
             }
         } buttons: {
-            Button("Start annotating") { model.finish() }
+            Button("Next") { model.next() }
                 .buttonStyle(CoralButtonStyle())
                 .keyboardShortcut(.defaultAction)
         }

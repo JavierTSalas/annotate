@@ -1,13 +1,13 @@
 import AnnotateCore
 import SwiftUI
 
-/// Settings › Smart Search: who writes the names, summaries and keywords, and the AI provider.
+/// Settings › Smart search: who writes the names, summaries and keywords, and the AI provider.
 ///
 /// On this Mac is the default. The four providers stand side by side in one list, in the same
 /// words, and none is chosen for the person. A provider that sends text off this Mac is used
 /// only after the sheet with the facts and its yes. "Test" sends one fixed sentence and no
 /// text of a session.
-struct SmartSearchPane: View {
+struct AIPane: View {
     let store: SettingsStore
     var state: SessionsState?
     @State private var found: Set<AIProviderID> = []
@@ -178,7 +178,9 @@ private struct ProviderDetailSection: View {
         LabeledContent {
             HStack(spacing: 10) {
                 if testing != nil { ProgressView().controlSize(.small) }
-                Button(testing == nil ? "Test" : "Stop") { testing == nil ? runTest() : stopTest() }
+                Button(testing == nil ? "Test" : "Stop") {
+                    if testing == nil { runTest() } else { stopTest() }
+                }
                     .help("Sends one fixed sentence, and no text of a session, to \(destination).")
             }
         } label: {
@@ -205,7 +207,11 @@ private struct ProviderDetailSection: View {
         key = ""
         keyNote = nil
         let id = self.id
-        hasKey = id.takesKey ? await Task.detached(priority: .utility) { AIKeyStore.has(id) }.value : false
+        if id.takesKey {
+            hasKey = await Task.detached(priority: .utility) { AIKeyStore.store.has(id) }.value
+        } else {
+            hasKey = false
+        }
     }
 
     private func saveModel() {
@@ -216,7 +222,7 @@ private struct ProviderDetailSection: View {
 
     private func saveKey() {
         do {
-            try AIKeyStore.save(key, for: id)
+            try AIKeyStore.store.save(key, for: id)
             hasKey = true
             keyNote = "Saved in your Keychain."
         } catch {

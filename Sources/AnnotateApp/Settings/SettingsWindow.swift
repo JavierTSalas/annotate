@@ -6,15 +6,17 @@ import SwiftUI
 @MainActor
 enum SettingsWindow {
     enum Pane: String, CaseIterable, Hashable, Sendable {
-        case general, recording, meetings, ai, sync, permissions
+        case general, recording, notices, meetings, sync, ai, agents, permissions
 
         var title: String {
             switch self {
             case .general: return "General"
             case .recording: return "Recording"
+            case .notices: return "Sounds & banners"
             case .meetings: return "Meetings"
-            case .ai: return "Smart Search"
             case .sync: return "Sessions & Drive"
+            case .ai: return "Smart search"
+            case .agents: return "Agents"
             case .permissions: return "Permissions"
             }
         }
@@ -24,9 +26,11 @@ enum SettingsWindow {
             switch self {
             case .general: return "The pen, the ink and the look of Annotate."
             case .recording: return "What a recording keeps, and how it turns into words."
+            case .notices: return "How Annotate tells you that a recording starts, ends or needs you."
             case .meetings: return "What happens when a call starts and when it ends."
-            case .ai: return "Find a session by what was said. On this Mac, or with the AI provider that you pick."
             case .sync: return "Where sessions live, and the copy in Google Drive."
+            case .ai: return "Find a session by what was said. On this Mac, or with the AI provider that you pick."
+            case .agents: return "Let your own AI agent read your sessions and work on them."
             case .permissions: return "What macOS lets Annotate see and hear."
             }
         }
@@ -35,9 +39,11 @@ enum SettingsWindow {
             switch self {
             case .general: return "gearshape"
             case .recording: return "record.circle"
+            case .notices: return "bell"
             case .meetings: return "video"
-            case .ai: return "sparkle.magnifyingglass"
             case .sync: return "cloud"
+            case .ai: return "sparkles"
+            case .agents: return "person.wave.2"
             case .permissions: return "hand.raised"
             }
         }

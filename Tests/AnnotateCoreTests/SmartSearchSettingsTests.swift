@@ -105,3 +105,26 @@ final class SmartSearchSettingsTests: XCTestCase {
         XCTAssertEqual(date.retryAfter(now: now) ?? -1, 10, accuracy: 1)
     }
 }
+
+extension SmartSearchSettingsTests {
+    /// The onboarding step: its button is the yes only when the facts were on screen beside it.
+    func testTheOnboardingStepTurnsOnOnlyWithItsButton() {
+        var s = AnnotateSettings()
+        XCTAssertEqual(s.chooseInOnboarding(nil, agreed: false), .applied)
+        XCTAssertEqual(s.sessionInsightsModel, .device)
+
+        let at = UTCStamp("2026-12-17T20:00:00.000Z")!
+        XCTAssertEqual(s.chooseInOnboarding(.codex, agreed: false, at: at), .askFirst(provider: .codex, destination: "OpenAI, through Codex"))
+        XCTAssertEqual(s.sessionInsightsModel, .device)
+        XCTAssertEqual(s.chooseInOnboarding(.codex, agreed: true, at: at), .applied)
+        XCTAssertEqual(s.sessionInsightsModel, .provider)
+        XCTAssertEqual(s.aiConsent?.scope, .newSessions, "onboarding never sends the sessions that are already there")
+        XCTAssertEqual(s.aiConsent?.at, at)
+
+        var r = AnnotateSettings()
+        XCTAssertEqual(r.chooseInOnboarding(.openRouter, agreed: true), .needsProvider)
+        XCTAssertEqual(r.aiProvider, .openRouter)
+        XCTAssertEqual(r.sessionInsightsModel, .device, "no key yet: nothing turns on")
+        XCTAssertNil(r.aiConsent)
+    }
+}
