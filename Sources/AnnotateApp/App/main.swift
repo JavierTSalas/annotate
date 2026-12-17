@@ -5,4 +5,9 @@ let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
+
+// Launch handlers of the workstreams. One line for each workstream.
+// L Meetings: offer to record when a meeting call starts.
+MeetingCoordinator.install()
+
 app.run()
