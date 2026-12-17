@@ -47,7 +47,7 @@ final class UTCStampTests: XCTestCase {
         XCTAssertEqual(stamps.map(\.rfc3339).sorted(), stamps.map(\.rfc3339))
     }
 
-    func testFileNameHasNoCharacterThatWindowsRejects() {
+    func testFileNameHasNoReservedCharacter() {
         let name = UTCStamp.now().fileName
         XCTAssertNil(name.rangeOfCharacter(from: CharacterSet(charactersIn: "<>:\"/\\|?*")))
     }

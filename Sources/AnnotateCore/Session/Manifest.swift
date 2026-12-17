@@ -45,16 +45,42 @@ public struct TranscriptSegment: Codable, Sendable, Equatable {
 }
 
 public struct AudioTrack: Codable, Sendable, Equatable {
-    public enum Source: String, Codable, Sendable { case system, microphone }
+    public enum Source: String, Codable, Sendable {
+        /// System audio and microphone together. Players that play only the
+        /// first audio track, the review page and the Drive preview use it.
+        case mix
+        /// System audio: the other people in the meeting.
+        case system
+        /// The local microphone.
+        case microphone
+    }
+
+    /// Position of the track in the file, from 1.
     public var index: Int
     public var source: Source
-    public var speaker: Speaker
+    /// The speaker for the transcript. Nil for the mix.
+    public var speaker: Speaker?
 
-    public init(index: Int, source: Source, speaker: Speaker) {
+    public init(index: Int, source: Source, speaker: Speaker? = nil) {
         self.index = index
         self.source = source
-        self.speaker = speaker
+        self.speaker = speaker ?? AudioTrack.defaultSpeaker(for: source)
     }
+
+    public static func defaultSpeaker(for source: Source) -> Speaker? {
+        switch source {
+        case .mix: return nil
+        case .system: return .others
+        case .microphone: return .me
+        }
+    }
+
+    /// The standard layout of a recording: mix first, then one track for each side.
+    public static let standard: [AudioTrack] = [
+        AudioTrack(index: 1, source: .mix),
+        AudioTrack(index: 2, source: .system),
+        AudioTrack(index: 3, source: .microphone),
+    ]
 }
 
 public struct Recording: Codable, Sendable, Equatable {
@@ -67,6 +93,11 @@ public struct Recording: Codable, Sendable, Equatable {
     public var heightPx: Int?
     public var codec: String?
     public var audioTracks: [AudioTrack]
+
+    /// The track for a source, if the recording has one.
+    public func audioTrack(_ source: AudioTrack.Source) -> AudioTrack? {
+        audioTracks.first { $0.source == source }
+    }
 
     public init(file: String, startedAt: UTCStamp, endedAt: UTCStamp? = nil, widthPx: Int? = nil,
                 heightPx: Int? = nil, codec: String? = nil, audioTracks: [AudioTrack] = []) {

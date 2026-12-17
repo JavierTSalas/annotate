@@ -1,0 +1,141 @@
+name: Release
+
+# Builds Annotate.app on macOS and checks it with scripts/release/verify.sh.
+# - Pull requests: the zip is a workflow artifact (Actions run page, 14 days).
+# - Push to the base branch or master: the zip replaces the assets of the
+#   rolling "nightly" prerelease, so the latest build has one stable link.
+# Signing: ad hoc by default. When the Developer ID secrets exist, the app is
+# signed with Developer ID and notarized. See docs/release.md.
+
+on:
+  push:
+    branches: [master, main, claude/project-thread-6q9s1f]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    name: Build Annotate.app
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      HAS_DEVELOPER_ID: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.APPLE_TEAM_ID != '' }}
+      HAS_NOTARY: ${{ secrets.NOTARY_KEY_P8_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build number = commit count
+
+      - name: Toolchain
+        run: swift --version && sw_vers && xcodebuild -version
+
+      - name: Import Developer ID certificate
+        if: env.HAS_DEVELOPER_ID == 'true'
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/annotate-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | grep "Developer ID Application" | grep "($TEAM_ID)" | head -n 1 \
+            | sed -E 's/.*"(.*)"/\1/')"
+          test -n "$IDENTITY" || { echo "No Developer ID Application identity for $TEAM_ID"; exit 1; }
+          echo "ANNOTATE_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "ANNOTATE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Build app
+        run: scripts/release/build-app.sh
+
+      - name: Verify app
+        run: scripts/release/verify.sh
+
+      - name: Notarize
+        if: env.HAS_DEVELOPER_ID == 'true' && env.HAS_NOTARY == 'true'
+        env:
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
+          echo "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$NOTARY_KEY_PATH"
+          scripts/release/notarize.sh
+          rm "$NOTARY_KEY_PATH"
+
+      - name: Test CLI link
+        run: |
+          dist/Annotate.app/Contents/Resources/install-cli.sh --prefix "$RUNNER_TEMP/bin"
+          "$RUNNER_TEMP/bin/annotate" --help | head -n 5
+          dist/Annotate.app/Contents/Resources/install-cli.sh --prefix "$RUNNER_TEMP/bin" --uninstall
+
+      - name: Package
+        id: package
+        run: |
+          ZIP="$(scripts/release/package.sh | tail -n 1)"
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$ZIP" .zip)" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Annotate.app"
+            echo
+            echo "- Zip: \`$(basename "$ZIP")\` ($(du -h "$ZIP" | cut -f1))"
+            echo "- SHA-256: \`$(cut -d ' ' -f 1 "$ZIP.sha256")\`"
+            echo "- Signature: $(codesign -dv dist/Annotate.app 2>&1 | sed -n 's/^Authority=//p' | head -n 1 | grep . || echo 'ad hoc')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.zip }}.sha256
+          retention-days: 14
+
+      - name: Publish nightly prerelease
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP: ${{ steps.package.outputs.zip }}
+        run: |
+          SIGNED="ad hoc signature"
+          codesign -dv dist/Annotate.app 2>&1 | grep -q '^Authority=Developer ID' && SIGNED="Developer ID"
+          xcrun stapler validate dist/Annotate.app >/dev/null 2>&1 && SIGNED="$SIGNED, notarized"
+          NOTES="$RUNNER_TEMP/notes.md"
+          cat > "$NOTES" <<NOTES_EOF
+          Latest build of \`${GITHUB_REF_NAME}\` at ${GITHUB_SHA::12}. ${SIGNED}. macOS 26 or later.
+
+          **Install:** unzip, move Annotate.app to Applications, then open it.
+          An ad hoc build is not notarized. If macOS blocks it, run this once:
+
+          \`\`\`
+          xattr -dr com.apple.quarantine /Applications/Annotate.app
+          \`\`\`
+
+          Or open System Settings, Privacy & Security, and click **Open Anyway**.
+          **CLI:** \`/Applications/Annotate.app/Contents/Resources/install-cli.sh\`
+
+          Steps and troubleshooting: [docs/release.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/release.md)
+          NOTES_EOF
+          gh release delete nightly --cleanup-tag --yes 2>/dev/null || true
+          git push origin :refs/tags/nightly 2>/dev/null || true
+          gh release create nightly "$ZIP" "$ZIP.sha256" \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Annotate nightly ($(basename "$ZIP" .zip))" \
+            --notes-file "$NOTES"
