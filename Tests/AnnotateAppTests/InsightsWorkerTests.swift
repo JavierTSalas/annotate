@@ -107,4 +107,13 @@ final class InsightsWorkerTests: XCTestCase {
         XCTAssertFalse(window.state.insights.enabled)
         window.close()
     }
+
+    /// Tests change settings. None of them may reach the settings of the person at this Mac.
+    func testTestsNeverOpenTheRealSettings() {
+        XCTAssertNotEqual(SettingsStore.shared.url.standardizedFileURL, AnnotateSettings.defaultURL.standardizedFileURL)
+        let old = ProcessInfo.processInfo.environment["ANNOTATE_SETTINGS_FILE"]
+        unsetenv("ANNOTATE_SETTINGS_FILE")
+        defer { if let old { setenv("ANNOTATE_SETTINGS_FILE", old, 1) } }
+        XCTAssertNotEqual(SettingsStore.defaultURL.standardizedFileURL, AnnotateSettings.defaultURL.standardizedFileURL)
+    }
 }

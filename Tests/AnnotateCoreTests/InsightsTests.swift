@@ -8,9 +8,12 @@ final class InsightsTests: XCTestCase {
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-insights-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        // The folders of the runs stay out of the real support folder.
+        setenv("ANNOTATE_SUPPORT_DIR", root.appendingPathComponent("support").path, 1)
     }
 
     override func tearDownWithError() throws {
+        unsetenv("ANNOTATE_SUPPORT_DIR")
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -175,8 +178,6 @@ final class InsightsTests: XCTestCase {
 
     /// An old Claude Code that does not know a flag: one start, a clear message, and no plain run.
     func testNoIsolationMeansNoRun() async throws {
-        setenv("ANNOTATE_SUPPORT_DIR", root.appendingPathComponent("support").path, 1)
-        defer { unsetenv("ANNOTATE_SUPPORT_DIR") }
         let starts = root.appendingPathComponent("starts")
         let old = try script("echo start >> '\(starts.path)'\necho \"error: unknown option '--safe-mode'\" >&2\nexit 1")
         do {
@@ -192,9 +193,8 @@ final class InsightsTests: XCTestCase {
     /// The run sees a private folder with its own files only, and the folder goes away.
     func testTheRunHasAFolderOfItsOwn() async throws {
         let support = root.appendingPathComponent("support")
-        setenv("ANNOTATE_SUPPORT_DIR", support.path, 1)
         setenv("ANNOTATE_TEST_SECRET", "x", 1)
-        defer { unsetenv("ANNOTATE_SUPPORT_DIR"); unsetenv("ANNOTATE_TEST_SECRET") }
+        defer { unsetenv("ANNOTATE_TEST_SECRET") }
         let seen = root.appendingPathComponent("seen")
         let spy = try script("{ pwd; ls -ld . | cut -c1-10; ls; env | grep -c ANNOTATE; } > '\(seen.path)'\ncat")
         let out = try await ClaudeCodeRunner(executable: spy, model: .haiku).run(prompt: "hello")
