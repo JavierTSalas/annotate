@@ -99,6 +99,13 @@ public final class ScreenRecorder: @unchecked Sendable {
         do {
             _ = try await source.start(settings: settings) { [weak self] box, kind in
                 guard let self else { return }
+                // The frame tap updates here, not on the recorder queue: audio
+                // and encoder back-pressure can hold that queue for hundreds of
+                // ms, and a moment frame must show the screen as it is now.
+                if kind == .video, let pixels = CMSampleBufferGetImageBuffer(box.buffer) {
+                    let pts = CMSampleBufferGetPresentationTimeStamp(box.buffer)
+                    if pts.isValid { self.setLatest(pixels, hostMs: HostTime.milliseconds(pts)) }
+                }
                 self.queue.async { self.handle(box.buffer, kind) }
             }
             try await waitForFirstFrame(timeout: timeout)
@@ -149,7 +156,6 @@ public final class ScreenRecorder: @unchecked Sendable {
                 return fail(error)
             }
         }
-        setLatest(pixels, hostMs: HostTime.milliseconds(pts))
         guard let input = videoInput, !lastVideoPts.isValid || pts > lastVideoPts else { return }
         guard input.isReadyForMoreMediaData else {
             droppedVideoFrames += 1
@@ -356,6 +362,7 @@ public final class ScreenRecorder: @unchecked Sendable {
 
     private func setLatest(_ pixels: CVPixelBuffer, hostMs: Int64) {
         frameLock.withLock {
+            guard hostMs >= latestFrameHostMs || latestFrame == nil else { return }
             latestFrame = pixels
             latestFrameHostMs = hostMs
         }
