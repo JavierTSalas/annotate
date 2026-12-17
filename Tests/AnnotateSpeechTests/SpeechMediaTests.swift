@@ -79,6 +79,24 @@ final class AVAudioExtractorTests: XCTestCase {
         }
     }
 
+    /// A recorded MP4 starts each audio track with an empty edit. The
+    /// extracted file must keep that gap, or every line is early by it.
+    func testTrackThatStartsLateKeepsItsPosition() async throws {
+        let movie = dir.appendingPathComponent("late.mov")
+        try await TestMedia.twoTrackMovie(at: movie, scratch: dir.appendingPathComponent("src"))
+        let mic = try await AVAudioExtractor().extract(from: movie, audioTrackIndex: 2,
+                                                        to: dir.appendingPathComponent("mic.caf"))
+        let file = try AVAudioFile(forReading: mic.url)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                                    frameCapacity: AVAudioFrameCount(file.length)))
+        try file.read(into: buffer)
+        let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
+        let firstSound = try XCTUnwrap(samples.firstIndex { abs($0) > 0.01 })
+        // The tone starts 1 s into the recording, after an empty edit.
+        let soundAtMs = mic.startOffsetMs + Int64(Double(firstSound) / 16)
+        XCTAssertEqual(Double(soundAtMs), 1_000, accuracy: 20)
+    }
+
     func testSilenceIsDetected() async throws {
         let wav = dir.appendingPathComponent("silence.caf")
         try TestMedia.tone(wav, seconds: 1, hz: 440, amplitude: 0)

@@ -17,6 +17,15 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Check type-check time
+        # The limit of the person's Mac is lower than the runner's. Fail on any
+        # expression in workstream G's files that takes more than 150 ms.
+        run: |
+          swift build --target AnnotateApp -Xswiftc -Xfrontend -Xswiftc -warn-long-expression-type-checking=150 \
+            -Xswiftc -Xfrontend -Xswiftc -warn-long-function-bodies=300 2>&1 | tee build.log
+          if grep -E "(Onboarding|Settings|Permissions)/.*(type-check|took [0-9]+ms)" build.log; then
+            echo "::error::Slow type checking in onboarding or settings code"; exit 1
+          fi
       - name: Render
         env:
           ANNOTATE_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots

@@ -33,7 +33,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     list += captureSubcommands
 
     // C. Drive sync: `Sources/annotate/SyncCommands.swift`
-    list += []
+    list += DriveCommands.all
 
     // F. Transcript: `Sources/annotate/TranscribeCommands.swift`
     list += transcribeSubcommands
@@ -45,7 +45,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     list += [MomentsCommand.self, TranscriptCommand.self, MCPCommand.self]
 
     // K. Meeting review: `Sources/annotate/ReviewCommands.swift`
-    list += []
+    list += [Review.self]
 
     return list
 }
@@ -60,7 +60,7 @@ func sessionsSubcommands() -> [ParsableCommand.Type] {
     list += [Sessions.Export.self]
 
     // K. Meeting review
-    list += []
+    list += [Sessions.Render.self]
 
     return list
 }
