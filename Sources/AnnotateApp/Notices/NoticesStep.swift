@@ -62,24 +62,32 @@ private struct NoticesPicture: View {
     var body: some View {
         ZStack {
             BrandTokens.ground
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: 8) {
                 BannerPreview(BannerPreview.started)
-                BannerPreview(BannerPreview.saved)
-                Spacer(minLength: 0)
-                HStack(spacing: 12) {
-                    CueShape(cue: .start)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Start sound").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(BrandTokens.text)
-                        Text("D to A, \(CueTiming.durationMs(.start)) ms").font(.system(size: 11.5)).foregroundStyle(BrandTokens.textSecondary)
-                    }
-                    Spacer(minLength: 8)
-                    CuePreviewButton(cue: .start).buttonStyle(QuietButtonStyle())
-                }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))
+                BannerPreview(BannerPreview.saved, buttons: false)
+                Spacer(minLength: 8)
+                StartSoundRow()
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.horizontal, 18).padding(.vertical, 10)
+            .padding(18)
         }
+    }
+}
+
+/// The shape of the start cue, its notes and its Preview button.
+private struct StartSoundRow: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            CueShape(cue: .start).frame(height: 22).clipped()
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Start sound").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(BrandTokens.text)
+                Text("D to A, \(CueTiming.durationMs(.start)) ms").font(.system(size: 11.5)).foregroundStyle(BrandTokens.textSecondary)
+            }
+            Spacer(minLength: 8)
+            CuePreviewButton(cue: .start).buttonStyle(QuietButtonStyle())
+        }
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .frame(maxWidth: 340)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))
     }
 }

@@ -86,15 +86,15 @@ struct CuePreviewButton: View {
     }
 }
 
-/// 0 to 100, in steps of 5, with the number beside it.
+/// 0 to 100, in steps of 5, with the number beside it. Drawn with the colours of the design system:
+/// a lane, a coral fill and a knob with a line, so that it shows on a light and a dark card.
 private struct VolumeSlider: View {
     @Binding var volume: Int
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "speaker.fill").font(.system(size: 11)).foregroundStyle(Palette.textTertiary)
-            Slider(value: Binding(get: { Double(volume) }, set: { volume = Int($0.rounded()) }), in: 0...100, step: 5)
-                .frame(width: 150)
+            LevelTrack(volume: $volume).frame(width: 150, height: 20)
             Text("\(volume) %").monospacedDigit().font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
                 .frame(width: 42, alignment: .trailing)
         }
@@ -108,6 +108,39 @@ private struct VolumeSlider: View {
             @unknown default: break
             }
         }
+    }
+}
+
+private struct LevelTrack: View {
+    @Binding var volume: Int
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        GeometryReader { g in
+            let width: CGFloat = g.size.width
+            let x: CGFloat = width * CGFloat(volume) / 100
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.lane).frame(height: 4)
+                Capsule().fill(Palette.coral).frame(width: max(4, x), height: 4)
+                Circle().fill(Color.white)
+                    .overlay(Circle().strokeBorder(Palette.stroke))
+                    .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+                    .frame(width: 16, height: 16)
+                    .offset(x: min(max(0, x - 8), width - 16))
+            }
+            .frame(height: g.size.height)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                volume = Self.step(drag.location.x / max(1, width))
+            })
+        }
+        .opacity(enabled ? 1 : 0.4)
+    }
+
+    /// A place on the track as a volume, in steps of 5.
+    static func step(_ fraction: CGFloat) -> Int {
+        let clamped: CGFloat = min(1, max(0, fraction))
+        return Int((clamped * 20).rounded()) * 5
     }
 }
 

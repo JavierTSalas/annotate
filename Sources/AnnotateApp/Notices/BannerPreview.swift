@@ -17,10 +17,11 @@ struct BannerPreview: View {
     var style: Style = .onboarding
 
     /// The banner of a notice, with its own words and buttons.
-    init(_ notice: Notice, style: Style = .onboarding) {
+    /// `buttons` false leaves the buttons out, where the room is small.
+    init(_ notice: Notice, style: Style = .onboarding, buttons: Bool = true) {
         title = notice.title
         text = notice.body
-        actions = notice.actions
+        actions = buttons ? notice.actions : []
         self.style = style
     }
 
@@ -28,40 +29,87 @@ struct BannerPreview: View {
     static let started = Notices.recordingStarted(title: "Q4 forecast review", session: "preview")
     static let saved = Notices.recordingEnded(durationMs: 32 * 60_000, moments: 4, session: "preview")
 
-    private var fill: Color { style == .onboarding ? BrandTokens.raised : Palette.raised }
-    private var primary: Color { style == .onboarding ? BrandTokens.text : Palette.text }
-    private var secondary: Color { style == .onboarding ? BrandTokens.textSecondary : Palette.textSecondary }
-
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             AppIconArt.Tile().frame(width: 34, height: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(primary)
-                    Spacer(minLength: 8)
-                    Text("now").font(.system(size: 11)).foregroundStyle(secondary)
-                }
-                Text(text).font(.system(size: 13)).foregroundStyle(secondary).lineLimit(2)
-                if !actions.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(actions, id: \.id) { a in
-                            Text(a.title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(primary)
-                                .padding(.horizontal, 9).padding(.vertical, 3)
-                                .background(Capsule().fill(Color.white.opacity(style == .onboarding ? 0.1 : 0)))
-                                .overlay(Capsule().strokeBorder(style == .onboarding ? .clear : Palette.stroke))
-                        }
-                    }
-                    .padding(.top, 5)
-                }
-            }
+            BannerText(title: title, text: text, actions: actions, style: style)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: 340, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(fill))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.09)))
-        .shadow(color: .black.opacity(style == .onboarding ? 0.35 : 0.08), radius: 10, y: 4)
+        .background(BannerShape(style: style))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Example banner: \(title). \(text)")
+    }
+}
+
+/// The colours of a banner picture, from `BrandTokens` and `Palette`.
+private struct BannerColors {
+    let style: BannerPreview.Style
+
+    var fill: Color { style == .onboarding ? BrandTokens.raised : Palette.raised }
+    var primary: Color { style == .onboarding ? BrandTokens.text : Palette.text }
+    var secondary: Color { style == .onboarding ? BrandTokens.textSecondary : Palette.textSecondary }
+}
+
+private struct BannerShape: View {
+    let style: BannerPreview.Style
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shadow: Double = style == .onboarding ? 0.35 : 0.08
+        return shape.fill(BannerColors(style: style).fill)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.09)))
+            .shadow(color: .black.opacity(shadow), radius: 10, y: 4)
+    }
+}
+
+private struct BannerText: View {
+    let title: String
+    let text: String
+    let actions: [NoticeAction]
+    let style: BannerPreview.Style
+
+    var body: some View {
+        let colors = BannerColors(style: style)
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(colors.primary)
+                Spacer(minLength: 8)
+                Text("now").font(.system(size: 11)).foregroundStyle(colors.secondary)
+            }
+            Text(text).font(.system(size: 13)).foregroundStyle(colors.secondary).lineLimit(1)
+            if !actions.isEmpty {
+                BannerChips(actions: actions, style: style).padding(.top, 4)
+            }
+        }
+    }
+}
+
+private struct BannerChips: View {
+    let actions: [NoticeAction]
+    let style: BannerPreview.Style
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(actions, id: \.id) { action in
+                BannerChip(title: action.title, style: style)
+            }
+        }
+    }
+}
+
+private struct BannerChip: View {
+    let title: String
+    let style: BannerPreview.Style
+
+    var body: some View {
+        let dark = style == .onboarding
+        let fill: Color = dark ? Color.white.opacity(0.1) : Color.clear
+        let line: Color = dark ? Color.clear : Palette.stroke
+        return Text(title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(BannerColors(style: style).primary)
+            .padding(.horizontal, 9).padding(.vertical, 2)
+            .background(Capsule().fill(fill))
+            .overlay(Capsule().strokeBorder(line))
     }
 }
 
@@ -75,10 +123,10 @@ struct CueShape: View {
     var body: some View {
         HStack(alignment: .center, spacing: 2) {
             ForEach(Array(bars.enumerated()), id: \.offset) { _, h in
-                Capsule().fill(color).frame(width: 2.5, height: max(2.5, h * 26))
+                Capsule().fill(color).frame(width: 2.5, height: max(2.5, h * 20))
             }
         }
-        .frame(height: 28)
+        .frame(height: 22)
         .accessibilityHidden(true)
     }
 

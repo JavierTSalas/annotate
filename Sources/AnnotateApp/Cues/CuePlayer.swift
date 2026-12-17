@@ -5,7 +5,7 @@ import Foundation
 /// Plays the short sounds of Annotate, made in memory by `CueSynth.wav`: no file to find, the same bytes on each Mac.
 ///
 /// No sound comes out during automated tests or the hand pass: under XCTest, with
-/// `ANNOTATE_SILENT`, with synthetic capture, or with a test settings file or sessions folder.
+/// `ANNOTATE_SILENT`, with synthetic capture, or with a test settings file, support folder or sessions folder.
 /// Then the player only writes down what it would play, and keeps its timing.
 @MainActor
 final class CuePlayer {
@@ -33,7 +33,9 @@ final class CuePlayer {
             return "a test runs"
         }
         if env["ANNOTATE_CAPTURE_SOURCE"] == "synthetic" { return "the capture source is synthetic" }
-        if env["ANNOTATE_SETTINGS_FILE"] != nil || env["ANNOTATE_SESSIONS_ROOT"] != nil { return "a test folder is in use" }
+        if env["ANNOTATE_SETTINGS_FILE"] != nil || env["ANNOTATE_SESSIONS_ROOT"] != nil || env["ANNOTATE_SUPPORT_DIR"] != nil {
+            return "a test folder is in use"
+        }
         return nil
     }
 

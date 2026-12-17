@@ -93,6 +93,8 @@ final class NoticeAppTests: XCTestCase {
         XCTAssertNotNil(CuePlayer.silenceReason(["ANNOTATE_SILENT": "1"], processName: "AnnotateApp", testingLoaded: false))
         XCTAssertNotNil(CuePlayer.silenceReason(["ANNOTATE_CAPTURE_SOURCE": "synthetic"], processName: "AnnotateApp", testingLoaded: false))
         XCTAssertNotNil(CuePlayer.silenceReason(["ANNOTATE_SESSIONS_ROOT": "/tmp/x"], processName: "AnnotateApp", testingLoaded: false))
+        XCTAssertNotNil(CuePlayer.silenceReason(["ANNOTATE_SUPPORT_DIR": "/tmp/x"], processName: "AnnotateApp", testingLoaded: false))
+        XCTAssertNotNil(CuePlayer.silenceReason(["ANNOTATE_SETTINGS_FILE": "/tmp/x.json"], processName: "AnnotateApp", testingLoaded: false))
         XCTAssertEqual(CuePlayer.silenceReason([:], processName: "AnnotateApp", testingLoaded: true), "a test runs")
         XCTAssertNotNil(CuePlayer(environment: [:]).silencedBecause)
         XCTAssertNotNil(CuePlayer.shared.silencedBecause)
