@@ -18,8 +18,9 @@ public struct AIRequest: Sendable, Equatable {
 
         /// The text that tells the model what to correct.
         public var text: String {
-            "Your last answer was not valid:\n" + errors.prefix(12).map { "- \($0)" }.joined(separator: "\n")
-                + "\nYour last answer was:\n" + answer.prefix(4_000) + "\nAnswer again, in full, with each error corrected."
+            let list: String = errors.prefix(12).map { (error: String) -> String in "- \(error)" }.joined(separator: "\n")
+            let last = String(answer.prefix(4_000))
+            return "Your last answer was not valid:\n\(list)\nYour last answer was:\n\(last)\nAnswer again, in full, with each error corrected."
         }
     }
 

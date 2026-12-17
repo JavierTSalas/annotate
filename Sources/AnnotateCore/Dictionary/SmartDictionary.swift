@@ -397,9 +397,16 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
     /// Each heard form with its term, the longest form first, so that
     /// `cube cuddle rollout` wins over `cube cuddle`.
     public func heardForms() -> [(heard: String, term: DictionaryTerm)] {
-        terms.filter { $0.state == .active }
-            .flatMap { t in t.soundsLike.map { (heard: $0, term: t) } }
-            .sorted { $0.heard.count != $1.heard.count ? $0.heard.count > $1.heard.count : $0.heard < $1.heard }
+        // Plain steps with named types: one chained expression took the compiler 4 s to check.
+        var forms: [(heard: String, term: DictionaryTerm)] = []
+        for term in terms where term.state == .active {
+            for heard in term.soundsLike { forms.append((heard: heard, term: term)) }
+        }
+        forms.sort { (a: (heard: String, term: DictionaryTerm), b: (heard: String, term: DictionaryTerm)) -> Bool in
+            if a.heard.count != b.heard.count { return a.heard.count > b.heard.count }
+            return a.heard < b.heard
+        }
+        return forms
     }
 
     /// The active terms that a text has, as the term or as a heard form.
@@ -707,11 +714,20 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
 public enum WordMatch {
     /// The places of `phrase` in `text`.
     public static func ranges(of phrase: String, in text: String) -> [Range<String.Index>] {
+        guard let regex = regex(of: phrase) else { return [] }
+        return ranges(of: regex, in: text)
+    }
+
+    /// The pattern of a phrase: whole words, any case, any white space between the words.
+    static func regex(of phrase: String) -> NSRegularExpression? {
         let words = phrase.split(whereSeparator: \.isWhitespace).map { NSRegularExpression.escapedPattern(for: String($0)) }
-        guard !words.isEmpty else { return [] }
+        guard !words.isEmpty else { return nil }
         let pattern = "(?<![\\p{L}\\p{N}])" + words.joined(separator: "\\s+") + "(?![\\p{L}\\p{N}])"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
-        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+        return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }
+
+    static func ranges(of regex: NSRegularExpression, in text: String) -> [Range<String.Index>] {
+        regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
     }
 
     /// True when the text has the phrase. `folded` says that the text went through `SearchQuery.fold`.

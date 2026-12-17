@@ -29,6 +29,9 @@ public protocol AIProvider: Sendable {
 - Detection finds what is installed (the Mac app does not get the shell PATH; reuse the lookup of
   `SessionInsights`). No provider is preferred in code: the first run lists what was found and the person
   picks. Settings > AI shows each provider with its state, a model field and a "Test" button.
+  "Test" runs `AISelfTest.run(provider:model:)`: one call with a fixed sentence and no text of a session,
+  no retry, at most one repair turn. The row then shows `Report.line`: "Works. 1.2 s, <model>." or the
+  problem, ready to read. The click beside the name of the destination is the yes for that one call.
 - **Reliable structured output**, the way the Prospector repo does it (`src/agent/schema.ts`,
   `src/agent/providers/openrouter.ts`, `retry.ts`). The pattern, to write again in Swift (copy no code):
   1. The answer is never free text. Each job has one terminal tool, for example `submit_dictionary_terms`,
@@ -142,6 +145,12 @@ endpoint) are not agents: they get one request and have no access to the Mac.
   Nothing downloads without that click: not at first start, not at the first recording, not in a test.
   The download shows progress and bytes, can be cancelled and started again, and does not block the
   next steps. Settings has the same control: state, Download, Remove model.
+- **Decision (17 Dec): Parakeet when its model is on the Mac, Apple as the fallback.** The person read
+  the first numbers and wrote: "Use whichever one you think is better." On simulated software talk Parakeet
+  had 13.6% wrong words against 20.0% (10.0% with the dictionary), noisy 17.1% against 29.3%, and it was
+  about 3 times faster. Everyday talk was equal (1.1%). Open: person names ("Dana" came out as "Ainer");
+  test the dictionary for names. Settings shows which engine is in use and lets the person change it.
+  An old session gets a new transcript only on the person's click.
 - Compare both on the person's real sessions (read only): word error on 3 sessions against a hand check of
   20 dictionary terms, speed, memory. Put the numbers in the report; recommend a default.
 - Re-transcribe: "Transcribe again with <engine>" on a session; the old transcript is kept as a version.
@@ -191,7 +200,13 @@ Each term: `text`, `sounds_like` (misheard forms seen), `kind` (person, product,
 
 **How terms are used**:
 - Before recognition: active terms go to the engine as vocabulary.
-- After recognition: a deterministic pass replaces known `sounds_like` forms (word-bounded, case kept);
+- After recognition: a deterministic pass (`TranscriptFixer.apply`) replaces known `sounds_like` forms
+  (word-bounded, case kept). The same pass writes a term that has a capital inside it (`HubSpot`,
+  `OpenRouter`, `SwiftUI`, `NSHostingView`) where the recognizer wrote its parts apart or in another case
+  (`hub spot`, `Swift UI`, `NS hosting view`, `hubspot`). No stored form is necessary for that. Parts that
+  are common words stay apart (`linked in`, `we work`, `face time`); those terms match in one piece only.
+  With a lexicon (`isKnownWord`), an ordinary word is not rewritten to a term that differs only in its
+  capitals (`react` stays). Each of these fixes is a normal fix: it shows, and it can be undone;
   then the optional AI pass proposes fixes for technical typos ("cube control" → "kubectl") as structured
   edits `{line, from, to, term, confidence}`. Edits above the threshold apply; the original text stays in
   the transcript file (`original_text`), so every fix can be undone and is shown with a dotted underline.

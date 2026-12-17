@@ -32,12 +32,48 @@ public enum TranscriptFixer {
         public var used: [String: Int]
     }
 
-    /// The replace pass: every known heard form becomes its term. The match
-    /// ignores case and never cuts a longer word. The term is written as the
-    /// dictionary has it. A second pass changes nothing.
+    /// One way of writing that the replace pass looks for, and the term that was meant.
+    struct Form {
+        var regex: NSRegularExpression
+        var term: DictionaryTerm
+        /// The length of the written form. The longest form goes first.
+        var length: Int
+        var key: String
+    }
+
+    /// What the replace pass looks for, the longest form first, so that
+    /// `cube cuddle rollout` wins over `cube cuddle`.
+    static func forms(of dictionary: SmartDictionary, isKnownWord: (@Sendable (String) -> Bool)?) -> [Form] {
+        var list: [Form] = []
+        for entry in dictionary.heardForms() where !WordMatch.contains(entry.heard, in: entry.term.text) {
+            guard let regex = WordMatch.regex(of: entry.heard) else { continue }
+            list.append(Form(regex: regex, term: entry.term, length: entry.heard.count, key: entry.heard))
+        }
+        for term in dictionary.terms where term.state == .active {
+            guard let written = InnerCapitals.written(term.text, isKnownWord: isKnownWord) else { continue }
+            list.append(Form(regex: written.regex, term: term, length: written.length, key: term.text))
+        }
+        list.sort { (a: Form, b: Form) -> Bool in
+            if a.length != b.length { return a.length > b.length }
+            return a.key < b.key
+        }
+        return list
+    }
+
+    /// The replace pass. It writes the term as the dictionary has it in two cases:
+    /// - a known heard form stands there (`cube cuddle` → `kubectl`);
+    /// - the term has a capital inside it, and the recognizer wrote its parts
+    ///   apart or in another case (`hub spot`, `hubspot` → `HubSpot`).
+    ///
+    /// The match ignores case and never cuts a longer word. Each fix keeps the
+    /// words of the recognizer. A second pass changes nothing.
+    ///
+    /// - Parameter isKnownWord: a lexicon, for example the spelling checker of macOS.
+    ///   With it, an ordinary word is not rewritten to a term that differs only in
+    ///   its capitals (`react` stays, also when `ReAct` is a term).
     public static func apply(_ dictionary: SmartDictionary, to segments: [TranscriptSegment], by: String = "dictionary",
-                             now: UTCStamp) -> Result {
-        let forms = dictionary.heardForms().filter { !WordMatch.contains($0.heard, in: $0.term.text) }
+                             isKnownWord: (@Sendable (String) -> Bool)? = nil, now: UTCStamp) -> Result {
+        let forms = Self.forms(of: dictionary, isKnownWord: isKnownWord)
         var out = segments
         var count = 0
         var used: [String: Int] = [:]
@@ -48,19 +84,22 @@ public enum TranscriptFixer {
             // a replaced place is never matched again.
             var taken: [(range: Range<String.Index>, term: DictionaryTerm)] = []
             for form in forms {
-                for r in WordMatch.ranges(of: form.heard, in: text) where !taken.contains(where: { $0.range.overlaps(r) }) {
+                for r in WordMatch.ranges(of: form.regex, in: text) where !taken.contains(where: { $0.range.overlaps(r) }) {
                     taken.append((r, form.term))
                 }
             }
-            guard !taken.isEmpty else { continue }
+            // A place that has the term as the dictionary writes it is right. It stays, and no form cuts into it.
+            guard taken.contains(where: { text[$0.range] != $0.term.text }) else { continue }
             taken.sort { $0.range.lowerBound < $1.range.lowerBound }
             var fixed = "", cursor = text.startIndex
             var fixes = out[i].fixes ?? []
             for (range, term) in taken {
+                let wrote = String(text[range])
                 fixed += text[cursor..<range.lowerBound]
-                fixed += term.text
                 cursor = range.upperBound
-                fixes.append(TranscriptFix(from: String(text[range]), to: term.text, term: term.text, by: by, at: now))
+                guard wrote != term.text else { fixed += wrote; continue }
+                fixed += term.text
+                fixes.append(TranscriptFix(from: wrote, to: term.text, term: term.text, by: by, at: now))
                 used[term.text, default: 0] += 1
                 count += 1
             }
@@ -135,4 +174,87 @@ public enum TranscriptFixer {
     /// The line that every transcript reader gets: the words come from a machine.
     public static let caution = "The transcript is machine-made. It can mishear names and technical words. "
         + "Where the words and a screenshot differ, trust the screenshot."
+}
+
+/// A term with a capital inside it, such as `HubSpot`, `SwiftUI` or `NSHostingView`.
+///
+/// A recognizer writes such a name as it hears it: `hub spot`, `Swift UI`,
+/// `NS hosting view`, or in one piece with other capitals, `Hubspot`.
+public enum InnerCapitals {
+    /// The parts of one word: `NSHostingView` → `NS`, `Hosting`, `View`.
+    /// One part: the word has no capital inside, or it is not letters and digits only.
+    public static func parts(_ word: String) -> [String] {
+        let chars = Array(word)
+        guard chars.allSatisfy({ $0.isLetter || $0.isNumber }) else { return [word] }
+        var parts: [String] = []
+        var current = ""
+        for (i, c) in chars.enumerated() {
+            if i > 0, c.isUppercase, !current.isEmpty {
+                let before = chars[i - 1]
+                // `HubSpot`: a capital after a small letter or a digit starts a part.
+                var starts = before.isLowercase || before.isNumber
+                // `NSHosting`: the last capital of a run starts a part when two small letters follow.
+                // The `s` of `APIs` does not.
+                if !starts, before.isUppercase, i + 2 < chars.count, chars[i + 1].isLowercase, chars[i + 2].isLowercase {
+                    starts = true
+                }
+                if starts { parts.append(current); current = "" }
+            }
+            current.append(c)
+        }
+        if !current.isEmpty { parts.append(current) }
+        return parts
+    }
+
+    /// True when a space between the parts is safe to match: `hub spot`, not `linked in` or `we work`.
+    static func safeApart(_ parts: [String]) -> Bool {
+        parts.count > 1 && parts.allSatisfy { $0.count >= 2 && !SmartDictionary.commonWords.contains($0.lowercased()) }
+    }
+
+    /// `hub spot` for `HubSpot`: the term as a recognizer writes it when it hears the parts.
+    /// Nil when the term has no capital inside, or when its parts are common words.
+    public static func apart(_ term: String) -> String? {
+        var any = false
+        let words: [String] = term.split(whereSeparator: \.isWhitespace).map { (word: Substring) -> String in
+            let p = parts(String(word))
+            guard safeApart(p) else { return word.lowercased() }
+            any = true
+            return p.joined(separator: " ").lowercased()
+        }
+        return any ? words.joined(separator: " ") : nil
+    }
+
+    /// The pattern that finds the term in any case, with its parts together or apart.
+    /// Nil when the term has no capital inside.
+    static func written(_ term: String, isKnownWord: (@Sendable (String) -> Bool)? = nil) -> (regex: NSRegularExpression, length: Int)? {
+        let words: [String] = term.split(whereSeparator: \.isWhitespace).map(String.init)
+        var any = false
+        var patterns: [String] = []
+        var length = max(0, words.count - 1)
+        for word in words {
+            let p = parts(word)
+            if p.count > 1 { any = true }
+            if safeApart(p) {
+                patterns.append(p.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "[\\s\\-]?"))
+                length += word.count + p.count - 1
+            } else {
+                patterns.append(NSRegularExpression.escapedPattern(for: word))
+                length += word.count
+            }
+        }
+        guard any else { return nil }
+        if words.count == 1 {
+            // A term that is an ordinary word in small letters (`react` for `ReAct`) is not matched
+            // in one piece: "we react" must stay. Its parts with a space between them are still a match.
+            let small = term.lowercased()
+            if TermExtractor.leadWords.contains(small) || (isKnownWord?(small) ?? false) {
+                let p = parts(term)
+                guard safeApart(p) else { return nil }
+                patterns = [p.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "[\\s\\-]")]
+            }
+        }
+        let pattern = "(?<![\\p{L}\\p{N}])" + patterns.joined(separator: "\\s+") + "(?![\\p{L}\\p{N}])"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        return (regex, length)
+    }
 }
