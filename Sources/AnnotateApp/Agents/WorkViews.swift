@@ -76,6 +76,7 @@ final class WorkModel {
         guard now != stamp else { return }
         stamp = now
         let changed = WorkBoard.changed(from: work, to: next ?? SessionWork(session: folder.lastPathComponent))
+        announceIfFinished(before: work, after: next)
         withAnimation(.easeOut(duration: 0.2)) {
             work = next
             fresh = changed
@@ -84,6 +85,16 @@ final class WorkModel {
             try? await Task.sleep(for: .seconds(2.4))
             withAnimation(.easeOut(duration: 0.4)) { fresh.subtract(changed) }
         }
+    }
+
+    /// "Claude Code finished: 4 items, 1 open question", when an agent sets a new summary: the end of a pass.
+    private func announceIfFinished(before: SessionWork?, after: SessionWork?) {
+        guard let after, let summary = after.summary, summary != before?.summary, summary.by != WorkBoard.me else { return }
+        // init reads the file, so a summary that was there at open never counts as new.
+        let open = after.items.filter { $0.status == .open && !$0.notes.isEmpty }.count
+        let notice = Notices.agentFinished(agent: AgentLiveLine.label(client: summary.by), items: after.items.count,
+                                           openQuestions: open, session: folder.lastPathComponent)
+        NoticeCenter.shared.announce(notice, folder: folder)
     }
 
     // MARK: Changes by the person

@@ -221,7 +221,8 @@ final class DemoCenter {
 
     private func celebrate() {
         celebrating = true
-        // The done cue belongs to the cues of the app (`CueSynth`), which play nothing yet.
+        // The done cue, when sounds are on. The player is silent in tests.
+        _ = CuePlayer.shared.play(.done)
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                              userInfo: [.announcement: "All five checks passed. Your agent reviewed the meeting.",
                                         .priority: NSAccessibilityPriorityLevel.high.rawValue])
