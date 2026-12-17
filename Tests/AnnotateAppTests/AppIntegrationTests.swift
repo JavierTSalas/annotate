@@ -47,6 +47,19 @@ final class AppIntegrationTests: XCTestCase {
         for window in m.overlays.windows.values { XCTAssertFalse(window.capturesMouse) }
     }
 
+    func testWindowLevelsStackOverlayBarWheel() async throws {
+        // NSPanel.isFloatingPanel resets the level to .floating. Keep the
+        // levels distinct, so the overlay never takes the bar's clicks.
+        let m = try model()
+        _ = await ControlHandler(model: m).handle(ControlRequest(cmd: .pen, value: "on"))
+        for window in m.overlays.windows.values { XCTAssertEqual(window.level, Levels.overlay) }
+        XCTAssertEqual(m.bar.level, Levels.bar)
+        XCTAssertEqual(m.wheel.level, Levels.wheel)
+        XCTAssertGreaterThan(Levels.bar.rawValue, Levels.overlay.rawValue)
+        XCTAssertGreaterThan(Levels.wheel.rawValue, Levels.bar.rawValue)
+        _ = await ControlHandler(model: m).handle(ControlRequest(cmd: .pen, value: "off"))
+    }
+
     func testStatusListsWindowsForCaptureToExclude() throws {
         let m = try model()
         let s = m.status()
