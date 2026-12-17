@@ -12,7 +12,7 @@ struct Annotate: ParsableCommand {
         recording time is the offset into the video.
         """,
         version: AnnotateVersion.current,
-        subcommands: [Sessions.self, Simulate.self]
+        subcommands: [Sessions.self, Simulate.self] + settingsSubcommands
     )
 }
 

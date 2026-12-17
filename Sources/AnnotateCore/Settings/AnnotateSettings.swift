@@ -39,6 +39,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var transcriptLocale: String?
     public var transcribeAfterRecording: Bool = true
     public var onboardingCompleted: Bool = false
+    /// The onboarding step to resume after the app restarts itself for a permission.
+    public var onboardingStep: OnboardingStep?
 
     public init() {}
 
@@ -61,6 +63,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         transcribeAfterRecording = try c.decodeIfPresent(Bool.self, forKey: .transcribeAfterRecording)
             ?? d.transcribeAfterRecording
         onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? d.onboardingCompleted
+        // An unknown step name from a newer version restarts onboarding at the first step.
+        onboardingStep = (try? c.decodeIfPresent(OnboardingStep.self, forKey: .onboardingStep)) ?? nil
     }
 
     // MARK: Derived values
