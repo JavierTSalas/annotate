@@ -153,7 +153,7 @@ struct StorageRow: View {
                 HStack(spacing: 6) {
                     Text(s.startedAt.date.formatted(.dateTime.month(.abbreviated).day().year()))
                     Text("·")
-                    Text(s.ageDays == 0 ? "today" : "\(s.ageDays) days ago")
+                    Text(SessionsStyle.daysAgo(s.startedAt))
                     if s.isOld { Chip(text: "Over \(keepDays) days", strong: false).fixedSize() }
                 }
                 .lineLimit(1)

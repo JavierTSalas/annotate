@@ -569,6 +569,18 @@ final class SessionsWindowTests: XCTestCase {
         }
     }
 
+    func testDaysAgoCountsTheDaysOfTheCalendar() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        func day(_ d: Int, _ h: Int) throws -> Date { try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h))) }
+        func text(_ from: Date, _ now: Date) -> String { SessionsStyle.daysAgo(UTCStamp(date: from), now: now, calendar: calendar) }
+        XCTAssertEqual(text(try day(17, 9), try day(17, 22)), "today")
+        XCTAssertEqual(text(try day(16, 22), try day(17, 9)), "yesterday", "11 hours ago, but the day before")
+        XCTAssertEqual(text(try day(16, 1), try day(17, 23)), "yesterday")
+        XCTAssertEqual(text(try day(5, 23), try day(17, 1)), "12 days ago")
+        XCTAssertEqual(text(try day(18, 9), try day(17, 9)), "today", "a clock that is ahead")
+    }
+
     func testCalendarWithoutConnectionShowsSessions() async throws {
         let state = makeState(calendar: FakeCalendarAccess(connected: false))
         await state.library.refresh()

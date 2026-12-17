@@ -39,6 +39,12 @@ enum SessionsStyle {
                                              : .dateTime.day().month(.wide).year())
     }
 
+    /// `today`, `yesterday` or `12 days ago`, by the days of the calendar and not by 24 hours.
+    static func daysAgo(_ stamp: UTCStamp, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: stamp.date), to: calendar.startOfDay(for: now)).day ?? 0
+        return days <= 0 ? "today" : days == 1 ? "yesterday" : "\(days) days ago"
+    }
+
     static func time(_ stamp: UTCStamp) -> String {
         stamp.date.formatted(date: .omitted, time: .shortened)
     }
