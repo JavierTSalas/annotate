@@ -83,13 +83,15 @@ public enum AIFailure: Error, Equatable, CustomStringConvertible {
     case agent(String)
     /// The provider sends text off the Mac, and the person did not say yes to that.
     case noConsent(String)
+    /// The person keeps this session away from AI services.
+    case kept
 
     /// True when the same call can work later: too many requests, a server error, the network.
     public var isRetryable: Bool {
         switch self {
         case .http(let status, _): return status == 408 || status == 429 || status >= 500
         case .network, .timeout: return true
-        case .notAvailable, .noAnswer, .invalid, .agent, .noConsent: return false
+        case .notAvailable, .noAnswer, .invalid, .agent, .noConsent, .kept: return false
         }
     }
 
@@ -105,6 +107,7 @@ public enum AIFailure: Error, Equatable, CustomStringConvertible {
         case .invalid(let errors): return "The answer of the model was not valid: " + errors.prefix(3).joined(separator: "; ")
         case .agent(let text): return text
         case .noConsent(let destination): return "Annotate does not send text to \(destination) without your yes. Turn it on in Settings."
+        case .kept: return "You keep this session away from AI services."
         }
     }
 }

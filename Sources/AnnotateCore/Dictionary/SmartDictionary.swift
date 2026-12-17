@@ -608,6 +608,38 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
         return nil
     }
 
+    /// Takes a term that the AI pass found and that was checked against the screen text.
+    ///
+    /// A new term is suggested at once, with its heard forms: the person accepts it or ignores it.
+    /// A heard form never goes to an active term this way. There it would change the next
+    /// transcript with no check by a person. Returns the term when it is new or got a heard form.
+    @discardableResult
+    public mutating func suggest(_ o: Observation, now: UTCStamp) -> DictionaryTerm? {
+        guard let clean = try? Self.clean(o.text) else { return nil }
+        let k = Self.key(clean)
+        if let i = terms.firstIndex(where: { $0.id == k }) {
+            var t = terms[i]
+            guard t.state != .ignored else { return nil }
+            let before = t
+            if Self.sight(&t.sources, o.source, session: o.session) { t.lastSeen = max(t.lastSeen, now) }
+            if t.state == .suggested {
+                if t.kind == .other, o.kind != .other { t.kind = o.kind }
+                Self.merge(heard: o.soundsLike.compactMap { try? cleanHeard($0, for: t.text) }, into: &t)
+            }
+            Self.attach(o.evidence, to: &t)
+            terms[i] = t
+            return t.soundsLike != before.soundsLike ? t : nil
+        }
+        guard !o.demo else { return nil }
+        var t = DictionaryTerm(text: clean, kind: o.kind, state: .suggested, firstSeen: now)
+        Self.merge(heard: o.soundsLike.compactMap { try? cleanHeard($0, for: clean) }, into: &t)
+        _ = Self.sight(&t.sources, o.source, session: o.session)
+        Self.attach(o.evidence, to: &t)
+        terms.append(t)
+        candidates.removeAll { Self.key($0.text) == k }
+        return t
+    }
+
     /// Drops what nobody used for 60 days: suggested terms and candidates. Returns the texts.
     @discardableResult
     public mutating func fade(now: UTCStamp) -> [String] {

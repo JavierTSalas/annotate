@@ -110,14 +110,33 @@ public struct StructuredOutput: Sendable {
             }
             guard repairs < maxRepairs else {
                 log(AICallLog(provider: provider.id, tool: request.tool, model: response.model ?? request.model, milliseconds: 0,
-                              outcome: .failed, detail: errors.first))
+                              outcome: .failed, detail: Self.place(errors)))
                 throw AIFailure.invalid(errors)
             }
             repairs += 1
             log(AICallLog(provider: provider.id, tool: request.tool, model: response.model ?? request.model, milliseconds: 0,
-                          outcome: .repair, detail: errors.first))
+                          outcome: .repair, detail: Self.place(errors)))
             request.repair = AIRequest.Repair(answer: response.json.text(), errors: errors)
         }
+    }
+
+    /// Runs a job on the text of one session. It adds the two rules of a session to `run`:
+    /// a session that the person keeps away from AI services goes to no provider that leaves the Mac,
+    /// and a yes for new sessions only does not cover a session that started before the yes.
+    public func run<T: Decodable & Sendable>(_ type: T.Type = T.self, session folder: URL, startedAt: UTCStamp,
+                                             provider: any AIProvider, request: AIRequest, consent: AIConsentGate = .none,
+                                             validate: @Sendable (T) -> [String] = { _ in [] }) async throws -> T {
+        if provider.leavesDevice {
+            func refuse(_ failure: AIFailure, _ why: String) -> AIFailure {
+                log(AICallLog(provider: provider.id, tool: request.tool, model: request.model, milliseconds: 0, outcome: .failed, detail: why))
+                return failure
+            }
+            if SessionPrivacy.isMarked(folder: folder) { throw refuse(.kept, "kept from AI services") }
+            guard let yes = consent.read(), yes.covers(provider), yes.covers(sessionStartedAt: startedAt) else {
+                throw refuse(.noConsent(provider.destination), "no consent for this session")
+            }
+        }
+        return try await run(type, provider: provider, request: request, consent: consent, validate: validate)
     }
 
     /// One call with its retries.
@@ -153,6 +172,13 @@ public struct StructuredOutput: Sendable {
                 await sleep(wait)
             }
         }
+    }
+
+    /// How many errors, and where the first one is. An error text can quote the answer,
+    /// and the answer can quote the session, so the log line gets the place only.
+    static func place(_ errors: [String]) -> String {
+        let first = errors.first.map { String($0.prefix { $0 != ":" }.prefix(60)) } ?? ""
+        return "\(errors.count) \(errors.count == 1 ? "error" : "errors"), first at \(first)"
     }
 
     private static func short(_ error: Error) -> String {
