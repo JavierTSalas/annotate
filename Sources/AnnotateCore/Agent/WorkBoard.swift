@@ -84,10 +84,15 @@ public enum WorkBoard {
     // MARK: Changes by the person
 
     public static func setStatus(_ status: SessionWork.Status, item id: String, in folder: URL, now: UTCStamp = .now()) throws -> SessionWork.Item {
+        try WorkStore.change(id, statusChange(status), in: AgentSession(folder: folder), now: now)
+    }
+
+    /// A new status, set by the person.
+    public static func statusChange(_ status: SessionWork.Status) -> WorkStore.ItemChange {
         var c = WorkStore.ItemChange()
         c.status = status
         c.by = me
-        return try WorkStore.change(id, c, in: AgentSession(folder: folder), now: now)
+        return c
     }
 
     public static func rename(item id: String, to title: String, in folder: URL, now: UTCStamp = .now()) throws -> SessionWork.Item {

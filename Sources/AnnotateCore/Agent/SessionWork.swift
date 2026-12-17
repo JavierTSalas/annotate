@@ -300,34 +300,39 @@ public enum WorkStore {
     }
 
     public static func change(_ id: String, _ c: ItemChange, in s: AgentSession, now: UTCStamp = .now()) throws -> SessionWork.Item {
-        try update(s) { w -> SessionWork.Item in
-            guard let i = w.items.firstIndex(where: { $0.id.lowercased() == id.lowercased() }) else { throw Failure.noItem(id) }
-            var item = w.items[i]
-            var remarks: [String] = []
-            if let st = c.status, st != item.status {
-                remarks.append("Status \(item.status.rawValue) → \(st.rawValue).")
-                item.status = st
-            }
-            if let t = c.title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { item.title = t }
-            if let d = c.detail { item.detail = d.isEmpty ? nil : d }
-            if let sc = c.screen {
-                var merged = item.screen ?? .init()
-                if let v = sc.app { merged.app = v.isEmpty ? nil : v }
-                if let v = sc.window { merged.window = v.isEmpty ? nil : v }
-                if let v = sc.url { merged.url = v.isEmpty ? nil : v }
-                if let v = sc.name { merged.name = v.isEmpty ? nil : v }
-                item.screen = merged.isEmpty ? nil : merged
-            }
-            if let th = c.themes { item.themes = SessionWork.cleanThemes(th) }
-            item.themes = SessionWork.cleanThemes(item.themes + c.addThemes)
-            if let p = c.priority { item.priority = p.isEmpty ? nil : p }
-            if let o = c.owner { item.owner = o.isEmpty ? nil : o }
-            if let n = c.note?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty { remarks.append(n) }
-            if !remarks.isEmpty { item.notes.append(.init(at: now, by: c.by, text: remarks.joined(separator: " "))) }
-            item.updatedAt = now
-            w.items[i] = item
-            return item
-        }.1
+        try update(s) { w in try apply(id, c, to: &w, now: now) }.1
+    }
+
+    /// The change of `change` on work in memory, with no read or write of a file. The app shows
+    /// the person's own change with it before the save ends.
+    @discardableResult
+    public static func apply(_ id: String, _ c: ItemChange, to w: inout SessionWork, now: UTCStamp = .now()) throws -> SessionWork.Item {
+        guard let i = w.items.firstIndex(where: { $0.id.lowercased() == id.lowercased() }) else { throw Failure.noItem(id) }
+        var item = w.items[i]
+        var remarks: [String] = []
+        if let st = c.status, st != item.status {
+            remarks.append("Status \(item.status.rawValue) → \(st.rawValue).")
+            item.status = st
+        }
+        if let t = c.title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { item.title = t }
+        if let d = c.detail { item.detail = d.isEmpty ? nil : d }
+        if let sc = c.screen {
+            var merged = item.screen ?? .init()
+            if let v = sc.app { merged.app = v.isEmpty ? nil : v }
+            if let v = sc.window { merged.window = v.isEmpty ? nil : v }
+            if let v = sc.url { merged.url = v.isEmpty ? nil : v }
+            if let v = sc.name { merged.name = v.isEmpty ? nil : v }
+            item.screen = merged.isEmpty ? nil : merged
+        }
+        if let th = c.themes { item.themes = SessionWork.cleanThemes(th) }
+        item.themes = SessionWork.cleanThemes(item.themes + c.addThemes)
+        if let p = c.priority { item.priority = p.isEmpty ? nil : p }
+        if let o = c.owner { item.owner = o.isEmpty ? nil : o }
+        if let n = c.note?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty { remarks.append(n) }
+        if !remarks.isEmpty { item.notes.append(.init(at: now, by: c.by, text: remarks.joined(separator: " "))) }
+        item.updatedAt = now
+        w.items[i] = item
+        return item
     }
 
     public static func log(_ kind: SessionWork.LogEntry.Kind, _ text: String, items: [String] = [], link: String? = nil,

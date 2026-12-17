@@ -123,6 +123,22 @@ final class ThumbnailCache {
 
     func cached(_ url: URL, large: Bool = false) -> NSImage? { cache.object(forKey: key(url, large: large)) }
 
+    /// Keeps a picture that was made from bytes in memory, so no read of the file follows.
+    func store(_ image: CGImage, for url: URL) {
+        cache.setObject(NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height)), forKey: key(url, large: false))
+    }
+
+    nonisolated static let maxPixel = 960
+
+    /// The small copy of PNG bytes, as `image` makes it from a file.
+    nonisolated static func thumbnail(_ data: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+                                     kCGImageSourceCreateThumbnailWithTransform: true]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+
     /// Loads the pictures of the moments before their tab opens.
     func warm(_ urls: [URL]) {
         let wanted = urls.prefix(40).filter { cached($0) == nil }
@@ -132,7 +148,7 @@ final class ThumbnailCache {
 
     func image(_ url: URL, large: Bool = false) async -> NSImage? {
         if let hit = cached(url, large: large) { return hit }
-        let maxPixel = large ? 2_400 : 960
+        let maxPixel = large ? 2_400 : Self.maxPixel
         let box = await Task.detached(priority: .userInitiated) { () -> Box in
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return Box(image: nil) }
             let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
