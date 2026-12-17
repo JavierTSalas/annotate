@@ -124,8 +124,14 @@ echo "$COUNT tests in $(wc -l < "$JOBLIST" | tr -d ' ') processes, $JOBS at a ti
 mkdir -p "$WORK/logs"
 run_job() {
     local job="$1" log="$WORK/logs/$(echo "$1" | tr '/' '_').log" t0 t1
+    # Each process gets its own test folders: no real settings, sessions or agent configs,
+    # and no two processes share a file. No sound plays.
+    local home="$WORK/home/$(echo "$1" | tr '/' '_')"
+    mkdir -p "$home/support" "$home/sessions" "$home/agent"
     t0=$(date +%s)
-    if run_xctest "$job" > "$log" 2>&1; then status=pass; else status=fail; fi
+    if ANNOTATE_SILENT=1 ANNOTATE_SETTINGS_FILE="$home/settings.json" ANNOTATE_SUPPORT_DIR="$home/support" \
+       ANNOTATE_SESSIONS_ROOT="$home/sessions" ANNOTATE_AGENT_HOME="$home/agent" \
+       run_xctest "$job" > "$log" 2>&1; then status=pass; else status=fail; fi
     t1=$(date +%s)
     echo "$status $((t1 - t0)) $job" >> "$WORK/results.txt"
 }
@@ -157,7 +163,7 @@ REAL_FAIL="$WORK/real-failures.txt"
 : > "$REAL_FAIL"
 while read -r t; do
     [ -z "$t" ] && continue
-    if echo "$t" | grep -qE "$TIMING" && run_xctest "$t" > "$WORK/logs/retry.log" 2>&1; then
+    if echo "$t" | grep -qE "$TIMING" && run_job "$t" && tail -1 "$WORK/results.txt" | grep -q '^pass '; then
         echo "timing test passed alone: $t"
     else
         echo "$t" >> "$REAL_FAIL"
