@@ -180,14 +180,15 @@ if ((tests)); then
   runner=""
   [[ -x scripts/test.sh && -z "${ANNOTATE_GATE_SERIAL:-}" ]] && runner=scripts/test.sh
   export ANNOTATE_TEST_JOBS="${ANNOTATE_TEST_JOBS:-3}"
+  testlog="$sandbox/test.log"; : > "$testlog"
   if [[ "$sel" == __ALL__ ]]; then
     log "Test: all"
-    if [[ -n "$runner" ]]; then "$runner" full --skip-build || status=1; else swift test --skip-build || status=1; fi
+    if [[ -n "$runner" ]]; then "$runner" full --skip-build 2>&1 | tee "$testlog" || status=1; else swift test --skip-build || status=1; fi
   elif [[ -z "$sel" ]]; then
     log "Test: none (no source or test change)"
   else
     log "Test: $sel"
-    if [[ -n "$runner" ]]; then "$runner" fast --skip-build --filter "$sel" || status=1
+    if [[ -n "$runner" ]]; then "$runner" fast --skip-build --filter "$sel" 2>&1 | tee "$testlog" || status=1
     else swift test --skip-build --filter "$sel" || status=1; fi
   fi
   phase tests "$t"
@@ -205,4 +206,9 @@ fi
 echo
 log "Gate $([[ $status == 0 ]] && echo PASS || echo FAIL) in $(( $(now) - t0 ))s at $(git rev-parse --short HEAD) ($dir)"
 printf '    %s\n' "${timings[@]}"
+# Timing tests that failed under load and passed only alone stay in view.
+if [[ -n "${testlog:-}" && -s "$testlog" ]] && grep -q "timing test passed alone" "$testlog"; then
+  log "Slow under load (failed in parallel, passed alone):"
+  grep "timing test passed alone" "$testlog" | sed 's/^timing test passed alone: /    /'
+fi
 exit $status
