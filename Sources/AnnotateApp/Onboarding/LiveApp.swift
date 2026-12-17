@@ -57,15 +57,3 @@ enum WindowLift {
         for window in windows.allObjects where window.level != level { window.level = level }
     }
 }
-
-extension AnnotateSettings {
-    /// The key of the ink workstream for moment context: app, window title, browser page.
-    /// Looked up by name, so this file builds before and after that key lands.
-    static var screenContextKey: Key? { Key(rawValue: "record_screen_context") }
-
-    /// True when moments save where they were. True before the key exists.
-    var savesScreenContext: Bool {
-        guard let key = Self.screenContextKey else { return true }
-        return value(for: key) == "true"
-    }
-}

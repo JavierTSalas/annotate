@@ -87,7 +87,7 @@ final class PermissionCenter {
         return OnboardingFacts(screenRecordingGranted: screenRecording == .granted,
                                microphoneGranted: microphone == .granted,
                                driveConnected: settings.syncMode != .off,
-                               browsersReady: !settings.savesScreenContext || BrowserAutomation.shared.primaryGranted)
+                               browsersReady: !settings.recordScreenContext || BrowserAutomation.shared.primaryGranted)
     }
 
     func refresh() {

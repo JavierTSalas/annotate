@@ -173,12 +173,9 @@ private struct RecordingPane: View {
                 Picker("Moment ends after a pause of", selection: store.binding(\.momentGapMs)) {
                     ForEach(gapChoices, id: \.1) { Text($0.0).tag($0.1) }
                 }
-                if let key = AnnotateSettings.screenContextKey {
-                    Toggle(isOn: Binding(get: { store.settings.savesScreenContext },
-                                         set: { on in try? store.set(key, to: on ? "true" : "false") })) {
-                        Text("Save where each moment was")
-                        Text("The app, the window title and the web page.")
-                    }
+                Toggle(isOn: store.binding(\.recordScreenContext)) {
+                    Text("Save where each moment was")
+                    Text("The app, the window title and the web page.")
                 }
             } header: { Text("Moments") } footer: {
                 Text("A moment is one burst of strokes. Annotate saves a screenshot at its end.")
