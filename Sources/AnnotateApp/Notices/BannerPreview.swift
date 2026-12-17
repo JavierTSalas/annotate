@@ -28,7 +28,7 @@ struct BannerPreview: View {
     static let started = Notices.recordingStarted(title: "Q4 forecast review", session: "preview")
     static let saved = Notices.recordingEnded(durationMs: 32 * 60_000, moments: 4, session: "preview")
 
-    private var fill: Color { style == .onboarding ? Color(brandHex: 0x2A2A2F).opacity(0.92) : Palette.raised }
+    private var fill: Color { style == .onboarding ? BrandTokens.raised : Palette.raised }
     private var primary: Color { style == .onboarding ? BrandTokens.text : Palette.text }
     private var secondary: Color { style == .onboarding ? BrandTokens.textSecondary : Palette.textSecondary }
 
