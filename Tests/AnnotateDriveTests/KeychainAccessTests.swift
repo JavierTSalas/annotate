@@ -178,4 +178,15 @@ final class KeychainAccessTests: XCTestCase {
         #endif
         XCTAssertEqual(KeychainTokenStore.keychainAccessError().kind, .keychain)
     }
+
+    func testOnlyTheSameProgramReadsTheSecretWithoutADialog() {
+        let app = "teamid:A2LAPWN3B9;id:app.annotate.Annotate"
+        let cli = "teamid:A2LAPWN3B9;id:app.annotate.Annotate.cli"
+        XCTAssertTrue(KeychainTokenStore.trusts(owner: app, writer: app), "a rebuild of the app")
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: app, writer: cli), "the CLI of the same team")
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: app, writer: nil), "ad hoc CLI")
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: nil, writer: app), "item from an older build")
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: "teamid:A2LAPWN3B9", writer: app), "tag of PR 50's first draft")
+        XCTAssertFalse(KeychainTokenStore.trusts(owner: nil, writer: nil))
+    }
 }

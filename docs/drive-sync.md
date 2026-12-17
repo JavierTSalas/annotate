@@ -131,12 +131,16 @@ Each file is copied to a hidden temporary name and then renamed, so Google's app
 
 The Google sign-in is one generic password item in the login Keychain. That keychain gives access to the program that created the item. Another program, or a rebuild of the same program with a new signature, needs your OK in a macOS dialog. Before this fix, a sync waited for that dialog with no sign, and `annotate sync status` hung.
 
+No query flag stops that dialog. `kSecUseAuthenticationUIFail` and the old `SecKeychainSetUserInteractionAllowed(false)` cover the unlock dialog only ([Apple docs](https://developer.apple.com/documentation/security/seckeychainsetuserinteractionallowed(_:))). A test on the Mac confirmed it: an ad hoc CLI that asked for the secret with the no-UI flag still raised the dialog. Reading attributes (`kSecReturnAttributes`, no data) needs no OK.
+
 Now:
 
-- A sync and `annotate sync status` read the item without UI, with a 3 s limit. When the read needs your OK, the job goes to `waiting_for_keychain` and the log says so. Nothing shows a dialog by itself.
-- The app owns the item. When a session waits for Keychain access, the app explains why, then macOS asks for your login password. Choose **Always Allow**. The app then adds the item again as its owner, so the next build asks once at most.
+- The item carries its writer's tag in `kSecAttrGeneric`: `teamid:<Team ID>;id:<signing identifier>` for a program with a team signature, nothing for an ad hoc build. The access list names the program that made the item, so the tag names the program, not only the team.
+- A sync and `annotate sync status` first read attributes only. They read the secret only when the tag equals this program's own signature (team and identifier). Otherwise the job goes to `waiting_for_keychain`, the log says so, and nothing shows a dialog. Each query has a 1.2 s limit, so `status` stays under 3 s.
+- The app owns the item. When a session waits for Keychain access, the app explains why, then macOS asks for your login password. Choose **Always Allow**. The app adds the item again with its tag. Every rebuild of the app with the same team and identifier reads it without a dialog. The CLI, even inside the signed app, has its own identifier, so it asks the app.
 - While the app runs, `annotate sync status`, `annotate sync now` and `annotate sync unlock` go through the control socket (command `sync`). `status --json` shows `"source": "app"` and `"keychain": "ok" | "needs_access" | "none"`.
-- Without the app, `annotate sync unlock` asks macOS for this run only and does not take the item from the app.
+- Without the app, an ad hoc CLI never reads the secret by itself: `status` says to start Annotate, and `now` leaves jobs in `waiting_for_keychain`. Only `annotate sync unlock` asks macOS, for that run only, then syncs the waiting jobs.
+- An item from an older build has no tag. After the update, syncing waits in `waiting_for_keychain` until you allow access once in the app. This is expected, not a fault.
 
 | State | Meaning | Fix |
 | --- | --- | --- |
