@@ -1,0 +1,277 @@
+import AnnotateCore
+import AppKit
+import QuartzCore
+
+/// The ink of one display, drawn with Core Animation shape layers.
+///
+/// Layers, bottom to top: backdrop (whiteboard or playground), halos, ink,
+/// live stroke, edge glow. The halos sit under all ink, so that a halo never
+/// covers a stroke. No SwiftUI is in the stroke path.
+@MainActor
+final class InkCanvasView: NSView {
+    let displayID: CGDirectDisplayID
+    weak var controller: InkController?
+
+    private let backdrop = CALayer()
+    private let inkGroup = CALayer()
+    private let committedHalo = CAShapeLayer()
+    private let committedInk = CAShapeLayer()
+    private let dimmedHalo = CAShapeLayer()
+    private let dimmedInk = CAShapeLayer()
+    private let liveHalo = CAShapeLayer()
+    private let liveInk = CAShapeLayer()
+    private let glow = CAShapeLayer()
+
+    /// Paths of committed strokes by id, for the current size.
+    private var pathCache: [Int: CGPath] = [:]
+    private var cacheSize: CGSize = .zero
+    private var tracking: NSTrackingArea?
+    private(set) var renderCount = 0
+
+    init(frame: NSRect, displayID: CGDirectDisplayID) {
+        self.displayID = displayID
+        super.init(frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        guard let root = layer else { return }
+        root.actions = Self.noActions
+        backdrop.actions = Self.noActions
+        backdrop.opacity = 0
+        root.addSublayer(backdrop)
+        inkGroup.actions = Self.noActions
+        root.addSublayer(inkGroup)
+        for (shape, color, dimmed) in [(committedHalo, Theme.halo, false), (dimmedHalo, Theme.halo, true),
+                                       (liveHalo, Theme.halo, false), (committedInk, Theme.coral, false),
+                                       (dimmedInk, Theme.coral, true), (liveInk, Theme.coral, false)] {
+            Self.styleStroke(shape, color: color.cg)
+            if dimmed { shape.opacity = 0.22 }
+            inkGroup.addSublayer(shape)
+        }
+        glow.actions = Self.noActions
+        glow.fillColor = nil
+        glow.strokeColor = Theme.coral.cg
+        glow.shadowColor = Theme.coral.cg
+        glow.shadowOpacity = 0.9
+        glow.shadowRadius = Theme.glowBlur
+        glow.shadowOffset = .zero
+        glow.opacity = 0
+        root.addSublayer(glow)
+        layoutLayers()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    static let noActions: [String: any CAAction] = [
+        "path": NSNull(), "opacity": NSNull(), "bounds": NSNull(), "position": NSNull(),
+        "contents": NSNull(), "backgroundColor": NSNull(), "lineWidth": NSNull(), "sublayers": NSNull(),
+        "hidden": NSNull(), "frame": NSNull(), "shadowPath": NSNull(),
+    ]
+
+    private static func styleStroke(_ shape: CAShapeLayer, color: CGColor) {
+        shape.actions = noActions
+        shape.fillColor = nil
+        shape.strokeColor = color
+        shape.lineCap = .round
+        shape.lineJoin = .round
+    }
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func layout() {
+        super.layout()
+        layoutLayers()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        layoutLayers()
+        render()
+    }
+
+    private func layoutLayers() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let b = bounds
+        backdrop.frame = b
+        inkGroup.frame = b
+        for case let shape as CAShapeLayer in inkGroup.sublayers ?? [] { shape.frame = b }
+        glow.frame = b
+        let ring = CGPath(rect: b.insetBy(dx: Theme.glowWidth / 2, dy: Theme.glowWidth / 2), transform: nil)
+        glow.path = ring
+        glow.lineWidth = Theme.glowWidth
+        glow.shadowPath = ring.copy(strokingWithWidth: Theme.glowWidth, lineCap: .butt, lineJoin: .miter,
+                                    miterLimit: 10)
+        let ink = Theme.inkWidth(displayHeight: b.height)
+        let halo = Theme.haloWidth(displayHeight: b.height)
+        for shape in [committedHalo, dimmedHalo, liveHalo] { shape.lineWidth = halo }
+        for shape in [committedInk, dimmedInk, liveInk] { shape.lineWidth = ink }
+        CATransaction.commit()
+    }
+
+    // MARK: Rendering
+
+    /// True when this display holds the ink.
+    private var holdsInk: Bool { controller?.display == displayID }
+
+    /// Redraws the strokes. Cost: one path append per stroke from the cache,
+    /// plus the live stroke.
+    func render() {
+        renderCount += 1
+        let size = bounds.size
+        if size != cacheSize {
+            pathCache.removeAll()
+            cacheSize = size
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        guard let controller, holdsInk, size.width > 0 else {
+            for shape in [committedHalo, committedInk, dimmedHalo, dimmedInk, liveHalo, liveInk] { shape.path = nil }
+            return
+        }
+        let strokes = controller.strokes
+        let erasing = controller.erasing
+        let kept = CGMutablePath(), dimmed = CGMutablePath()
+        var alive = Set<Int>()
+        for stroke in strokes {
+            alive.insert(stroke.id)
+            let path: CGPath
+            if let cached = pathCache[stroke.id] {
+                path = cached
+            } else {
+                path = InkPath.make(stroke.points, in: size)
+                pathCache[stroke.id] = path
+            }
+            (erasing.contains(stroke.id) ? dimmed : kept).addPath(path)
+        }
+        if pathCache.count > alive.count * 2 + 64 {
+            pathCache = pathCache.filter { alive.contains($0.key) }
+        }
+        committedHalo.path = kept
+        committedInk.path = kept
+        dimmedHalo.path = erasing.isEmpty ? nil : dimmed
+        dimmedInk.path = erasing.isEmpty ? nil : dimmed
+        if controller.isDrawing, controller.tool == .pencil, !controller.live.isEmpty {
+            let live = InkPath.make(controller.live, in: size)
+            liveHalo.path = live
+            liveInk.path = live
+        } else {
+            liveHalo.path = nil
+            liveInk.path = nil
+        }
+    }
+
+    /// Fades out what the canvas shows now, then removes it. The model is
+    /// already empty, so the next render draws nothing under the fade.
+    func fadeOutCurrentInk(duration: TimeInterval) {
+        guard let root = layer, committedInk.path != nil, !(committedInk.path?.isEmpty ?? true) else { return }
+        let ghost = CALayer()
+        ghost.frame = bounds
+        ghost.actions = Self.noActions
+        for source in [committedHalo, committedInk] {
+            let copy = CAShapeLayer()
+            Self.styleStroke(copy, color: source.strokeColor ?? Theme.coral.cg)
+            copy.frame = bounds
+            copy.lineWidth = source.lineWidth
+            copy.path = source.path
+            ghost.addSublayer(copy)
+        }
+        root.insertSublayer(ghost, above: inkGroup)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { ghost.removeFromSuperlayer() }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = duration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        ghost.add(fade, forKey: "fade")
+        CATransaction.commit()
+    }
+
+    /// The pen-live signal: a thin glow around the display edge.
+    func setPenLive(_ live: Bool, animated: Bool = true) {
+        let target: Float = live ? 1 : 0
+        guard glow.opacity != target else { return }
+        if animated {
+            let a = CABasicAnimation(keyPath: "opacity")
+            a.fromValue = glow.presentation()?.opacity ?? glow.opacity
+            a.toValue = target
+            a.duration = Theme.glowDuration
+            glow.add(a, forKey: "glow")
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glow.opacity = target
+        CATransaction.commit()
+        if live { updateCursor() }
+    }
+
+    var isGlowing: Bool { glow.opacity > 0 }
+
+    /// Whiteboard paper or the playground dim, on the display that holds the pen.
+    func setBackdrop(_ mode: CanvasMode?) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(Theme.slideDuration)
+        switch mode {
+        case .whiteboard?:
+            backdrop.backgroundColor = Theme.paper.cg
+            backdrop.opacity = 1
+        case .playground?:
+            backdrop.backgroundColor = Theme.playgroundDim.cg
+            backdrop.opacity = 1
+        default:
+            backdrop.opacity = 0
+        }
+        CATransaction.commit()
+    }
+
+    var backdropVisible: Bool { backdrop.opacity > 0 }
+
+    // MARK: Input
+
+    private func normalized(_ event: NSEvent) -> InkPoint {
+        let p = convert(event.locationInWindow, from: nil)
+        let w = max(bounds.width, 1), h = max(bounds.height, 1)
+        return InkPoint(x: min(max(p.x / w, 0), 1), y: min(max(p.y / h, 0), 1))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let controller else { return }
+        controller.beginStroke(normalized(event), display: displayID)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        controller?.continueStroke(normalized(event))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        controller?.endStroke(normalized(event))
+    }
+
+    // MARK: Cursor
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseMoved,
+                                                         .mouseEnteredAndExited, .cursorUpdate],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func cursorUpdate(with event: NSEvent) { updateCursor() }
+    override func mouseEntered(with event: NSEvent) { updateCursor() }
+    override func mouseMoved(with event: NSEvent) { updateCursor() }
+
+    func updateCursor() {
+        guard let controller, controller.penOn else { return }
+        let height = bounds.height
+        PenCursor.cursor(tool: controller.tool, eraserDiameter: controller.engine.config.eraserRadius * 2 * height).set()
+    }
+}

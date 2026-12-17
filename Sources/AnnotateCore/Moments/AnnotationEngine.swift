@@ -209,6 +209,15 @@ public struct AnnotationEngine: Sendable {
         return wake
     }
 
+    /// The monotonic time at which the ink fades and the pen switches off,
+    /// if a fade is due. Nil while the pen is down.
+    public var expiresAtMs: Int64? {
+        guard !penDown, config.expiryMs > 0, let last = lastActivityMs, penArmed || !document.isEmpty else {
+            return nil
+        }
+        return last + config.expiryMs
+    }
+
     // MARK: Internals
 
     /// Asks for a frame when a burst is open. The last frame wins.
