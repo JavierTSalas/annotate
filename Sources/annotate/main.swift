@@ -2,6 +2,7 @@ import AnnotateCore
 import ArgumentParser
 import Foundation
 
+@available(macOS 10.15, *)
 struct Annotate: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "annotate",

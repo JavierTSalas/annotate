@@ -7,7 +7,7 @@ import ImageIO
 /// Frame to PNG, for moment screenshots.
 public enum ImageEncoding {
     // CIContext is thread-safe. Reuse it: creating one costs tens of ms.
-    nonisolated(unsafe) private static let context = CIContext(options: [.cacheIntermediates: false])
+    private static let context = CIContext(options: [.cacheIntermediates: false])
 
     /// Converts a video frame (BGRA or 4:2:0) to an sRGB image.
     public static func cgImage(from pixelBuffer: CVPixelBuffer) throws -> CGImage {

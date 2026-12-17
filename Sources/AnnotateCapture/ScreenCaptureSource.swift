@@ -51,7 +51,7 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
 
     public func start(settings: RecordingSettings,
                       handler: @escaping @Sendable (SampleBox, MediaKind) -> Void) async throws -> PixelSize {
-        guard locked({ stream == nil }) else { throw CaptureError.alreadyRunning }
+        guard locked({ self.stream == nil }) else { throw CaptureError.alreadyRunning }
         let filter = try await makeFilter()
         let size = Self.pixelSize(of: filter, maxLongEdge: settings.maxLongEdge)
 
@@ -73,19 +73,19 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         config.captureMicrophone = microphone
         if microphone, let microphoneDeviceID { config.microphoneCaptureDeviceID = microphoneDeviceID }
 
-        let stream = SCStream(filter: filter, configuration: config, delegate: self)
-        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
-        if settings.systemAudio { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue) }
-        if microphone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: sampleQueue) }
+        let newStream = SCStream(filter: filter, configuration: config, delegate: self)
+        try newStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+        if settings.systemAudio { try newStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue) }
+        if microphone { try newStream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: sampleQueue) }
 
         locked {
-            self.stream = stream
+            self.stream = newStream
             self.handler = handler
             self.filter = filter
             self.stopError = nil
         }
         do {
-            try await stream.startCapture()
+            try await newStream.startCapture()
         } catch {
             locked {
                 self.stream = nil
