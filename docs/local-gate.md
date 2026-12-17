@@ -39,7 +39,8 @@ A new worktree has an empty `.build`, so FluidAudio and every target compile aga
    - a changed source file: the test classes that name the file or a type it declares;
    - else the test classes named after its folder, else the tests of its target;
    - `Package.swift` or `Package.resolved`: every test.
-4. **Each test runs once.** No repeat runs. Run again only the tests that failed.
+4. **Parallel when possible.** With `scripts/test.sh` (PR 63) the chosen classes run in 3 parallel processes (`ANNOTATE_TEST_JOBS`). `ANNOTATE_GATE_SERIAL=1` runs plain `swift test`.
+   **Each test runs once.** No repeat runs. Run again only the tests that failed.
 5. **Safe.** `ANNOTATE_SILENT=1`: no sounds. Settings, support files, sessions and the agent home
    go to a new temporary folder (the gate prints it), unless you set
    `ANNOTATE_SETTINGS_FILE`, `ANNOTATE_SUPPORT_DIR`, `ANNOTATE_SESSIONS_ROOT` or `ANNOTATE_AGENT_HOME`.

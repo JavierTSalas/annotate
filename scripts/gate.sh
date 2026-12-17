@@ -15,6 +15,9 @@
 #                    same debug build (no install).
 #   --print-filter   Print the chosen tests and stop. Builds nothing.
 #
+# Tests run through scripts/test.sh (parallel, ANNOTATE_TEST_JOBS, default 3) when it
+# exists. ANNOTATE_GATE_SERIAL=1 uses plain `swift test` instead.
+#
 # Why it is fast:
 #   - A slot is a checkout that stays on disk with its .build folder. The next
 #     ref is a `git checkout` in the same folder, so only the changed files
@@ -172,14 +175,20 @@ if ((tests)); then
   export ANNOTATE_SETTINGS_FILE ANNOTATE_SUPPORT_DIR ANNOTATE_SESSIONS_ROOT ANNOTATE_AGENT_HOME
   mkdir -p "$ANNOTATE_SUPPORT_DIR" "$ANNOTATE_SESSIONS_ROOT" "$ANNOTATE_AGENT_HOME"
   log "Test folders: settings $ANNOTATE_SETTINGS_FILE, support $ANNOTATE_SUPPORT_DIR, sessions $ANNOTATE_SESSIONS_ROOT, agent home $ANNOTATE_AGENT_HOME"
+  # scripts/test.sh (when present) runs test classes in parallel processes.
+  # 3 jobs by default: the person's Mac has 8 GB and may run other builds.
+  runner=""
+  [[ -x scripts/test.sh && -z "${ANNOTATE_GATE_SERIAL:-}" ]] && runner=scripts/test.sh
+  export ANNOTATE_TEST_JOBS="${ANNOTATE_TEST_JOBS:-3}"
   if [[ "$sel" == __ALL__ ]]; then
     log "Test: all"
-    swift test --skip-build || status=1
+    if [[ -n "$runner" ]]; then "$runner" full --skip-build || status=1; else swift test --skip-build || status=1; fi
   elif [[ -z "$sel" ]]; then
     log "Test: none (no source or test change)"
   else
     log "Test: $sel"
-    swift test --skip-build --filter "$sel" || status=1
+    if [[ -n "$runner" ]]; then "$runner" fast --skip-build --filter "$sel" || status=1
+    else swift test --skip-build --filter "$sel" || status=1; fi
   fi
   phase tests "$t"
 fi
