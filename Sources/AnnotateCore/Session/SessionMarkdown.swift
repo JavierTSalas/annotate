@@ -51,7 +51,7 @@ public enum SessionMarkdown {
                     out.append("- Said around this moment: nothing")
                 } else {
                     out.append("- Said around this moment:")
-                    for s in said { out.append("  - [\(shortTime(s.startedAt))] \(s.speaker.rawValue): \(s.text)") }
+                    for s in said { out.append("  - [\(shortTime(s.startedAt))] \(s.speaker.rawValue): \(s.text)\(TranscriptFixer.mark(s))") }
                 }
             }
             out.append("")
@@ -69,6 +69,8 @@ public enum SessionMarkdown {
         if !transcript.isEmpty {
             out.append("## Transcript")
             out.append("")
+            out.append(TranscriptFixer.caution)
+            out.append("")
             out.append(renderTranscript(transcript))
         }
         return out.joined(separator: "\n")
@@ -76,7 +78,7 @@ public enum SessionMarkdown {
 
     /// One line per segment: `[04:52:05Z +00:03:06] me: text`.
     public static func renderTranscript(_ segments: [TranscriptSegment]) -> String {
-        segments.map { "[\(shortTime($0.startedAt)) +\(clock($0.offsetMs))] \($0.speaker.rawValue): \($0.text)" }
+        segments.map { "[\(shortTime($0.startedAt)) +\(clock($0.offsetMs))] \($0.speaker.rawValue): \($0.text)\(TranscriptFixer.mark($0))" }
             .joined(separator: "\n") + "\n"
     }
 
