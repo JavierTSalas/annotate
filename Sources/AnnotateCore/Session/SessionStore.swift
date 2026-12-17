@@ -11,6 +11,8 @@ public struct SessionEvent: Codable, Sendable, Equatable {
         case recordingStopped = "recording_stopped"
         case moment
         case sessionEnded = "session_ended"
+        /// The meeting facts changed. The event holds the whole `meeting`.
+        case meeting
     }
 
     public var type: Kind
@@ -21,9 +23,12 @@ public struct SessionEvent: Codable, Sendable, Equatable {
     public var recording: Recording?
     /// Present on `moment`.
     public var moment: Moment?
+    /// Present on `meeting`.
+    public var meeting: MeetingInfo?
 
     public init(type: Kind, at: UTCStamp, session: SessionManifest? = nil,
-                recording: Recording? = nil, moment: Moment? = nil) {
+                recording: Recording? = nil, moment: Moment? = nil, meeting: MeetingInfo? = nil) {
+        self.meeting = meeting
         self.type = type
         self.at = at
         self.session = session
@@ -155,6 +160,16 @@ public final class SessionStore {
         }
     }
 
+    // MARK: Meeting
+
+    /// Stores the meeting facts. Call it again when they change, for
+    /// example when the calendar title arrives or the call ends.
+    public func setMeeting(_ meeting: MeetingInfo, atMonotonicMs ms: Int64) throws {
+        manifest.meeting = meeting
+        try append(SessionEvent(type: .meeting, at: anchor.utc(atMonotonicMs: ms), meeting: meeting))
+        try writeManifest()
+    }
+
     // MARK: Finish
 
     /// Ends the session and writes `session.json` and `SESSION.md`.
@@ -235,6 +250,8 @@ public final class SessionStore {
                 if let m = event.moment { manifest.moments.append(m) }
             case .sessionEnded:
                 manifest.endedAt = event.at
+            case .meeting:
+                if let m = event.meeting { manifest.meeting = m }
             }
         }
         // A session that crashed has no end event. Its last event is the best end time.
@@ -264,6 +281,25 @@ public final class SessionStore {
             manifest.moments[i].saidAround = TranscriptMerger.saidAround(sorted, moment: manifest.moments[i])
         }
         try write(manifest, transcript: sorted, to: folder)
+        return manifest
+    }
+
+    /// Stores meeting facts in a finished session, for example invitees
+    /// that the calendar gave after the stop.
+    @discardableResult
+    public static func attachMeeting(_ meeting: MeetingInfo, folder: URL) throws -> SessionManifest {
+        var manifest = try load(folder: folder)
+        manifest.meeting = meeting
+        let line = SessionEvent(type: .meeting, at: manifest.endedAt ?? manifest.startedAt, meeting: meeting)
+        var data = try AnnotateJSON.encoder(pretty: false).encode(line)
+        data.append(0x0A)
+        let url = folder.appendingPathComponent(eventsName)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+        }
+        try write(manifest, transcript: (try? loadTranscript(folder: folder)) ?? [], to: folder)
         return manifest
     }
 

@@ -68,7 +68,10 @@ jobs:
       - name: Test
         env:
           SWIFT_BACKTRACE: enable=yes,sanitize=yes,threads=all
-        run: swift test 2>&1 | cat
+        # The pipe hides the exit code of `swift test` without pipefail.
+        run: |
+          set -o pipefail
+          swift test 2>&1 | cat
       - name: CLI smoke test
         run: |
           swift run annotate simulate --out /tmp/sessions --start 2026-12-17T04:48:59.120Z --title "Weekly sync"

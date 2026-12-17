@@ -50,6 +50,7 @@ final class AppModel {
                 controller: controller, session: session, hotkeyDisplay: HotkeyCenter.defaultCombo.display,
                 onOpenSessions: { [weak session] in
                     guard let session else { return }
+                    if let open = AppHooks.openSessions { return open(session.root) }
                     try? FileManager.default.createDirectory(at: session.root, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(session.folder ?? session.root)
                 },
@@ -64,7 +65,7 @@ final class AppModel {
     /// Registers the hotkey. Call once the app has finished launching.
     func start() {
         prewarm()
-        hotkeyRegistered = hotkeyDriver.start()
+        hotkeyRegistered = hotkeyDriver.start(combo: .fromSettings(settings.hotkey))
         if !hotkeyRegistered {
             NSLog("Annotate: another app holds \(hotkeyDriver.comboDisplay). The menu bar item still works.")
         }
@@ -108,6 +109,6 @@ final class AppModel {
             recording: session.isRecording, session: session.folder?.path, moments: session.momentCount,
             hotkey: hotkeyDriver.comboDisplay, hotkeyPresses: hotkeys.presses, hotkeyReleases: hotkeys.releases,
             displays: displays,
-            windows: .init(overlays: overlayNumbers, bar: bar.number, wheel: wheel.number))
+            windows: .init(overlays: overlayNumbers, bar: bar.number, wheel: wheel.number, coach: coach.number))
     }
 }
