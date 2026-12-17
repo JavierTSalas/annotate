@@ -60,12 +60,22 @@ log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 # ---- 1. Pick the folder: this checkout, or a warm slot ----------------------
 t=$(now)
 prev=""
+
+# A local branch, tag or commit needs no fetch. Else fetch it from origin.
+resolve() {
+  if git rev-parse -q --verify "$1^{commit}" >/dev/null; then git rev-parse "$1^{commit}"
+  elif git rev-parse -q --verify "origin/$1^{commit}" >/dev/null && ! git fetch -q origin "$1" 2>/dev/null; then
+    git rev-parse "origin/$1^{commit}"
+  else git fetch -q origin "$1" && git rev-parse "FETCH_HEAD^{commit}"
+  fi
+}
+
 if [[ -z "$ref" ]]; then
   dir="$repo"
   cd "$dir"
   # Compare with the base branch, or with origin/HEAD.
-  cmp="${base:-$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo HEAD)}"
-  [[ -n "$base" ]] && cmp="origin/$base"
+  if [[ -n "$base" ]]; then cmp="$(resolve "$base")"
+  else cmp="$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo HEAD)"; fi
   prev="$(git merge-base HEAD "$cmp" 2>/dev/null || git rev-parse HEAD)"
 else
   slots="${ANNOTATE_SLOTS:-$(dirname "$repo")/annotate-slots}"
@@ -76,28 +86,39 @@ else
     git -C "$repo" worktree add --detach "$dir" HEAD >/dev/null
   fi
   cd "$dir"
-  prev="$(git rev-parse HEAD)"
-  # A ref that is a local name or a commit needs no fetch.
-  if ! git rev-parse -q --verify "$ref^{commit}" >/dev/null; then
-    git fetch -q origin "$ref"
-    ref="FETCH_HEAD"
-  fi
-  sha="$(git rev-parse "$ref^{commit}")"
+  # The last commit that passed in this slot. A failed or stopped run does not move it,
+  # so the next run tests the same changes again.
+  passfile="$(git rev-parse --git-dir)/gate-last-pass"
+  sha="$(resolve "$ref")" || { echo "error: cannot find $ref" >&2; exit 1; }
+  basesha=""
+  if [[ -n "$base" ]]; then basesha="$(resolve "$base")" || { echo "error: cannot find $base" >&2; exit 1; }; fi
   # --force: a slot holds no work of its own; a merge left from the last run goes.
   git checkout -q --detach --force "$sha"
-  if [[ -n "$base" ]]; then
-    git fetch -q origin "$base"
-    git -c user.name=gate -c user.email=gate@localhost merge -q --no-edit FETCH_HEAD \
+  if [[ -n "$basesha" ]]; then
+    git -c user.name=gate -c user.email=gate@localhost merge -q --no-edit "$basesha" \
       || { git merge --abort; echo "error: $base does not merge into $sha" >&2; exit 1; }
+    # The tests follow what the pull request changes, not what the slot held before.
+    prev="$basesha"
+  elif [[ -s "$passfile" ]] && git cat-file -e "$(cat "$passfile")^{commit}" 2>/dev/null; then
+    prev="$(cat "$passfile")"
+  else
+    prev=""   # No earlier pass: every test.
   fi
-  log "Slot $slot at $(git rev-parse --short HEAD)$([[ -n "$base" ]] && echo " ($sha + $base)")"
+  log "Slot $slot at $(git rev-parse --short HEAD)$([[ -n "$base" ]] && echo " (${sha:0:7} + $base)")"
 fi
 phase checkout "$t"
 
 # ---- 2. Choose the tests ----------------------------------------------------
-changed="$( { git diff --name-only "$prev" HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u)"
+[[ -n "$prev" ]] || all=1
+changed="$( { git diff --name-only "${prev:-HEAD}" HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u)"
 
 common='Action|Coordinator|Config|Entry|Error|Event|Filter|Group|Header|Helper|Option|Options|Result|Section|Settings|Status|Target|Button|Content|Context|Detail|Layout|Metrics|Preview|Record|Session|Sessions|Source|Storage|Summary|Window'
+# The XCTestCase classes in a test file, as Target.Class.
+classes_of() {
+  local t="${1#Tests/}"; t="${t%%/*}"
+  grep -oE 'class [A-Za-z0-9_]+[[:space:]]*:[[:space:]]*XCTestCase' "$1" 2>/dev/null \
+    | awk -v t="$t" '{print t "." $2}' | tr -d ':'
+}
 choose_tests() {
   local f stem target out=() hits
   while IFS= read -r f; do
@@ -107,7 +128,8 @@ choose_tests() {
       Tests/*/*.swift)
         target="${f#Tests/}"; target="${target%%/*}"
         stem="$(basename "$f" .swift)"
-        if grep -qE "class $stem\b" "$f" 2>/dev/null; then out+=("$target.$stem")
+        local own; own="$(classes_of "$f")"
+        if [[ -n "$own" ]]; then while IFS= read -r c; do out+=("$c"); done <<< "$own"
         else
           # A support file: the test classes of its target that use its types, else the target.
           local sn sh
@@ -115,7 +137,7 @@ choose_tests() {
                   | awk '{print $NF}'; } | awk 'length($0) >= 6' | sort -u | paste -sd'|' -)"
           sh="$(grep -lwE -- "$sn" "Tests/$target"/*Tests.swift 2>/dev/null || true)"
           if [[ -n "$sh" ]]; then
-            while IFS= read -r h; do out+=("$target.$(basename "$h" .swift)"); done <<< "$sh"
+            while IFS= read -r h; do while IFS= read -r c; do [[ -n "$c" ]] && out+=("$c"); done < <(classes_of "$h"); done <<< "$sh"
           else out+=("$target"); fi
         fi ;;
       Sources/*/*.swift|Sources/*/*/*.swift|Sources/*/*/*/*.swift)
@@ -140,9 +162,7 @@ choose_tests() {
         fi
         if [[ -n "$hits" ]]; then
           while IFS= read -r h; do
-            local t2="${h#Tests/}"; t2="${t2%%/*}"
-            local s2; s2="$(basename "$h" .swift)"
-            grep -qE "class $s2\b" "$h" && out+=("$t2.$s2")
+            while IFS= read -r c; do [[ -n "$c" ]] && out+=("$c"); done < <(classes_of "$h")
           done <<< "$hits"
         else
           case "$target" in
@@ -217,6 +237,14 @@ if ((app)) && ((status == 0)); then
   log "Assemble dist/Annotate.app (debug, native, same build)"
   scripts/release/build-app.sh --debug --native
   phase app "$t"
+fi
+
+# A pass moves the slot's mark. --no-tests and --filter do not: they test less.
+if [[ -n "${passfile:-}" && $status == 0 && $tests == 1 && -z "$filter" ]]; then
+  git rev-parse HEAD > "$passfile"
+fi
+if ((tests)) && [[ -z "$sel" ]]; then
+  log "NO TESTS RAN: no source or test file changed since $(git rev-parse --short "${prev:-HEAD}")."
 fi
 
 # ---- Summary ----------------------------------------------------------------
