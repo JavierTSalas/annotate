@@ -135,8 +135,11 @@ public struct ScopedServer: Sendable, Equatable {
     }
 
     public var arguments: [String] {
-        ["mcp", "--root", root.path] + (only.map { ["--only", $0] } ?? []) + (dictionary.map { ["--dictionary", $0.path] } ?? [])
-            + (readOnly ? ["--read-only"] : [])
+        var list: [String] = ["mcp", "--root", root.path]
+        if let only { list += ["--only", only] }
+        if let dictionary { list += ["--dictionary", dictionary.path] }
+        if readOnly { list.append("--read-only") }
+        return list
     }
 }
 

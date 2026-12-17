@@ -397,9 +397,16 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
     /// Each heard form with its term, the longest form first, so that
     /// `cube cuddle rollout` wins over `cube cuddle`.
     public func heardForms() -> [(heard: String, term: DictionaryTerm)] {
-        terms.filter { $0.state == .active }
-            .flatMap { t in t.soundsLike.map { (heard: $0, term: t) } }
-            .sorted { $0.heard.count != $1.heard.count ? $0.heard.count > $1.heard.count : $0.heard < $1.heard }
+        // Plain steps with named types: one chained expression took the compiler 4 s to check.
+        var forms: [(heard: String, term: DictionaryTerm)] = []
+        for term in terms where term.state == .active {
+            for heard in term.soundsLike { forms.append((heard: heard, term: term)) }
+        }
+        forms.sort { (a: (heard: String, term: DictionaryTerm), b: (heard: String, term: DictionaryTerm)) -> Bool in
+            if a.heard.count != b.heard.count { return a.heard.count > b.heard.count }
+            return a.heard < b.heard
+        }
+        return forms
     }
 
     /// The active terms that a text has, as the term or as a heard form.
