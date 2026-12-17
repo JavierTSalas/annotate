@@ -30,6 +30,8 @@ final class FloatingBar {
     private let clearButton: BarButton
     private let recordButton: BarButton
     private let recordDot = NSView()
+    /// The tucked sliver turns into a red gradient while recording.
+    private let recordEdge = RecordingEdgeView()
     private let timerLabel = NSTextField(labelWithString: "00:00")
     private let timerGroup: NSStackView
 
@@ -156,6 +158,9 @@ final class FloatingBar {
         content.addSubview(effect)
         effect.addSubview(stack)
         content.addSubview(rim)
+        recordEdge.translatesAutoresizingMaskIntoConstraints = false
+        recordEdge.alphaValue = 0
+        content.addSubview(recordEdge)
         NSLayoutConstraint.activate([
             effect.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             effect.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -169,6 +174,10 @@ final class FloatingBar {
             rim.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             rim.topAnchor.constraint(equalTo: content.topAnchor),
             rim.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            recordEdge.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            recordEdge.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            recordEdge.topAnchor.constraint(equalTo: content.topAnchor),
+            recordEdge.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         panel.contentView = content
     }
@@ -246,6 +255,7 @@ final class FloatingBar {
         recordButton.alphaValue = recordPending ? 0.6 : 1
         recordDot.alphaValue = recording ? 1 : 0.45
         updateClock()
+        updateRecordEdge()
 
         if timerGroup.isHidden == showTimer {
             timerGroup.isHidden = !showTimer
@@ -322,8 +332,19 @@ final class FloatingBar {
         if !controller.penOn { scheduleTuck() }
     }
 
+    /// True when the tucked sliver shows the red recording gradient.
+    var recordEdgeVisible: Bool { recordEdge.alphaValue > 0 }
+
+    /// The sliver is red while recording and tucked. Same size, no new window.
+    private func updateRecordEdge() {
+        let target: CGFloat = session.isRecording && !isShown ? 1 : 0
+        guard recordEdge.alphaValue != target else { return }
+        recordEdge.alphaValue = target
+    }
+
     private func move(shown: Bool, animated: Bool) {
         isShown = shown
+        updateRecordEdge()
         let target = frame(shown: shown, size: panel.frame.size)
         guard target != targetFrame else { return }
         targetFrame = target
@@ -450,6 +471,36 @@ private final class BarContentView: NSView {
 
 @MainActor
 private final class SeparatorView: NSView {}
+
+/// A red gradient over the bar's trailing sliver, the part that stays on
+/// screen when the bar is tucked. Clipped to the bar's rounded shape.
+@MainActor
+private final class RecordingEdgeView: NSView {
+    private let gradient = CAGradientLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = FloatingBar.cornerRadius
+        layer?.masksToBounds = true
+        gradient.colors = [Theme.recordGradientTop.cgColor, Theme.recordGradientBottom.cgColor]
+        gradient.startPoint = CGPoint(x: 0.5, y: 1)
+        gradient.endPoint = CGPoint(x: 0.5, y: 0)
+        gradient.actions = ["bounds": NSNull(), "position": NSNull()]
+        layer?.addSublayer(gradient)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layout() {
+        super.layout()
+        let w = FloatingBar.sliver
+        gradient.frame = CGRect(x: bounds.width - w, y: 0, width: w, height: bounds.height)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
 
 /// A view that draws but never takes clicks.
 @MainActor

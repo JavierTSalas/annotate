@@ -20,6 +20,9 @@ enum Theme {
     /// The playground backdrop over the screen.
     static var playgroundDim: NSColor { NSColor(srgbRed: 0.04, green: 0.035, blue: 0.05, alpha: 0.62) }
     static var recordRed: NSColor { NSColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1) }
+    /// The recording gradient on the tucked bar sliver, top to bottom.
+    static var recordGradientTop: NSColor { NSColor(srgbRed: 1.0, green: 0.42, blue: 0.33, alpha: 1) }
+    static var recordGradientBottom: NSColor { NSColor(srgbRed: 0.86, green: 0.07, blue: 0.12, alpha: 1) }
 
     // MARK: Ink
 
