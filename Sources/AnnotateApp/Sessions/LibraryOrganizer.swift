@@ -58,7 +58,9 @@ struct LibraryOrganizer: Equatable {
         case .longest: return kept.sorted { ($0.entry.durationMs ?? 0) > ($1.entry.durationMs ?? 0) }
         case .moments: return kept.sorted { $0.entry.moments > $1.entry.moments }
         case .title:
-            return kept.sorted { $0.entry.displayTitle.localizedStandardCompare($1.entry.displayTitle) == .orderedAscending }
+            // One title for each row, not one for each comparison: a title takes work to make.
+            let titled = kept.map { (hit: $0, title: $0.entry.displayTitle) }
+            return titled.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }.map(\.hit)
         }
     }
 

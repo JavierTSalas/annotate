@@ -5,6 +5,9 @@ public enum SessionTitle {
     /// A title that says nothing about the meeting: a Meet code such as
     /// `abc-defg-hij`, or the name of the meeting app. Any useful title wins over it.
     public static func isGeneric(_ title: String) -> Bool {
+        // The list draws and sorts by title, so the common case must cost little:
+        // a plain title longer than every generic name, with no "meet" in it, says something.
+        if isPlain(title), title.utf8.count > longestGenericName, !hasMeet(title.utf8) { return false }
         let t = clean(title).lowercased()
         if t.isEmpty { return true }
         if ["meet", "google meet", "zoom", "zoom meeting", "microsoft teams", "teams", "meeting", "new meeting",
@@ -17,6 +20,7 @@ public enum SessionTitle {
 
     /// Without the browser's sound icon, the unread counter and stray spaces.
     public static func clean(_ title: String) -> String {
+        if isPlain(title) { return title }
         var t = title
         for mark in ["🔊", "🔇", "🔴"] { t = t.replacingOccurrences(of: mark, with: "") }
         t = t.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -27,6 +31,36 @@ public enum SessionTitle {
             }
         }
         return t
+    }
+
+    /// "untitled session", the longest name in the list of `isGeneric`.
+    private static let longestGenericName = 16
+
+    /// True when `clean` changes nothing: ASCII only, no space at an end, no "(3)" counter in front.
+    /// The sound icons and the spaces of other scripts are not ASCII, so they take the full path.
+    private static func isPlain(_ title: String) -> Bool {
+        let bytes = title.utf8
+        guard let first = bytes.first, let last = bytes.last else { return true }
+        if first <= 0x20 || last <= 0x20 || first == UInt8(ascii: "(") { return false }
+        return !bytes.contains { $0 >= 0x80 }
+    }
+
+    /// True when the ASCII text has "meet" in any case: the only way for a long title to be a Meet code.
+    private static func hasMeet(_ bytes: String.UTF8View) -> Bool {
+        var run = 0
+        for b in bytes {
+            let c = b | 0x20
+            if c == UInt8(ascii: "m") {
+                run = 1
+            } else if (run == 1 || run == 2) && c == UInt8(ascii: "e") {
+                run += 1
+            } else if run == 3 && c == UInt8(ascii: "t") {
+                return true
+            } else {
+                run = 0
+            }
+        }
+        return false
     }
 
     /// A name from the first thing that someone said with content: "I don't see the
