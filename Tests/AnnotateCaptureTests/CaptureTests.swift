@@ -169,6 +169,12 @@ final class MixerTests: XCTestCase {
         XCTAssertEqual(mixer.lateFrames, 960)
     }
 
+    func testExactZerosAreNoSound() throws {
+        XCTAssertFalse(ScreenCaptureSource.hasSound(try constant(0, channels: 2, frames: 480, atSample: 0)))
+        // -70 dBFS still counts as sound: a quiet but working tap.
+        XCTAssertTrue(ScreenCaptureSource.hasSound(try constant(0.000_316, channels: 2, frames: 480, atSample: 0)))
+    }
+
     func testClipsToUnitRange() throws {
         let mixer = AudioMixer(origin: origin, sources: [.systemAudio, .microphone])
         try mixer.add(constant(0.9, channels: 2, frames: 100, atSample: 0), from: .systemAudio)

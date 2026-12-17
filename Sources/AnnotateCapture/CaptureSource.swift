@@ -36,4 +36,11 @@ public protocol CaptureSource: AnyObject, Sendable {
     /// One frame of the display now, with no recording. Used for moments when
     /// no recording runs.
     func snapshot(maxLongEdge: Int) async throws -> CGImage
+
+    /// Problems found while recording, for the report. Empty by default.
+    var warnings: [String] { get }
+}
+
+extension CaptureSource {
+    public var warnings: [String] { [] }
 }
