@@ -1,0 +1,143 @@
+# Smart dictionary, speech engine, AI providers, notifications and audio cues
+
+Status: spec for PR 48, third pass. It follows `one-window.md` and uses the same design system.
+The person's words, in short: the custom dictionary must be configurable and not "Claude Code first"
+(Codex, Claude, OpenRouter, whatever is installed; see the Prospector repo for reliable structured
+output). Do a pass on the audio: FluidAudio / Parakeet for speech-to-text with the dictionary. A smart
+dictionary that updates itself from what is shown and said, stays live, and shows in the UI. Nice
+notifications, above all when a recording starts and ends. Beautiful audio cues, "nothing AI slop".
+Smart search on. Better onboarding for it. One coherent, beautiful design system.
+
+Today: speech is Apple `SpeechAnalyzer` / `SpeechTranscriber` only (`Sources/AnnotateSpeech`). Insights
+call `claude -p` only (`SessionInsights.swift`). There are no notifications and no sounds.
+
+## 1. AI providers (not Claude Code first)
+
+`AnnotateCore/AI`: one protocol, many providers, one structured-output path.
+
+```swift
+public protocol AIProvider: Sendable {
+    var id: String { get }                      // "claude_code", "codex", "openrouter", "openai_compatible"
+    func isAvailable() async -> AIAvailability  // installed? signed in? key present?
+    func complete(_ request: AIRequest) async throws -> AIResponse   // system, user, JSON schema, model, timeout
+}
+```
+
+- **Claude Code CLI** (`claude -p --output-format json`), **Codex CLI** (`codex exec` with its output schema
+  option), **OpenRouter** (HTTPS, key in the Keychain, any model id), **OpenAI-compatible endpoint**
+  (base URL + key; covers local servers such as Ollama and LM Studio).
+- Detection finds what is installed (the Mac app does not get the shell PATH; reuse the lookup of
+  `SessionInsights`). No provider is preferred in code: the first run lists what was found and the person
+  picks. Settings > AI shows each provider with its state, a model field and a "Test" button.
+- **Reliable structured output**, as Prospector does it (read that repo first; it is on the person's Mac
+  under ~/Projects, do not copy code that has a different licence): a JSON Schema for every call; native
+  schema mode where the provider has it; else instruct + extract the first JSON value; validate against the
+  schema; on failure one repair turn with the validation errors; then a typed error. Every call has a
+  timeout, a token cap and a log line (provider, model, ms, tokens, outcome). No free text is ever parsed
+  with regexes.
+- Session insights (title, summary, topics, chapters) and the dictionary jobs below all use this path.
+  `session_insights_model` becomes `ai_provider` + `ai_model` (migrate old values: haiku/sonnet → claude_code).
+- Privacy line in the UI for each provider: what leaves the Mac (transcript text, window titles; never audio
+  or video) and where it goes. A CLI provider uses the person's own login. "Off" stays possible.
+
+## 2. Speech engines
+
+`SpeechRecognizing` already is the seam. Add an engine setting `speech_engine`: `apple` | `parakeet`.
+- **Parakeet (FluidAudio)**: Swift package `FluidInference/FluidAudio`, Parakeet TDT v3 on Core ML, on device.
+  Check the current README for the API, the licence of code and models, model size, and its
+  custom-vocabulary / keyword-boosting support, and use that for the dictionary terms. The model downloads
+  once from Hugging Face (a new network host: say so in `docs/privacy.md` and in the UI, with size and a
+  progress bar; never download without a click).
+- **Apple**: stays the default until a model is downloaded. Feed dictionary terms through the
+  contextual-strings support of the Speech framework where the API allows it.
+- Compare both on the person's real sessions (read only): word error on 3 sessions against a hand check of
+  20 dictionary terms, speed, memory. Put the numbers in the report; recommend a default.
+- Re-transcribe: "Transcribe again with <engine>" on a session; the old transcript is kept as a version.
+
+## 3. The smart dictionary
+
+A living list of the words this person's meetings use: product names, people, acronyms, code words.
+
+**Store**: `dictionary.json` in Application Support (and readable by the CLI: `annotate dictionary list|add|remove|export`).
+Each term: `text`, `sounds_like` (misheard forms seen), `kind` (person, product, acronym, code, other),
+`sources` (where it was seen, with counts), `first_seen`, `last_seen`, `uses`, `state`
+(`suggested` | `active` | `ignored`), `pinned`.
+
+**Where terms come from** (all on device unless marked):
+1. People: calendar invitees and participants of sessions.
+2. What is shown: window and page titles of screen context; text in moment screenshots via Vision OCR
+   (only tokens that look like names: CamelCase, ALLCAPS, words with digits, words not in the system lexicon).
+3. What is said: tokens the recognizer gave low confidence, and words next to a correction.
+4. Corrections: when the person edits a transcript line, the pair (heard → meant) is learned at once.
+5. AI pass (provider of section 1, optional): given the term candidates and transcript excerpts, return
+   structured `{term, kind, sounds_like[], confidence, evidence}`. It proposes; it never edits text alone.
+
+**How terms are used**:
+- Before recognition: active terms go to the engine as vocabulary.
+- After recognition: a deterministic pass replaces known `sounds_like` forms (word-bounded, case kept);
+  then the optional AI pass proposes fixes for technical typos ("cube control" → "kubectl") as structured
+  edits `{line, from, to, term, confidence}`. Edits above the threshold apply; the original text stays in
+  the transcript file (`original_text`), so every fix can be undone and is shown with a dotted underline.
+- Search: active terms and their `sounds_like` forms are search synonyms.
+
+**Self-updating rules**: a candidate seen in 2 sessions or from 2 sources becomes `suggested`; a person,
+or a term the person accepts or types, is `active` at once; a suggested term unused for 60 days fades out;
+`ignored` never comes back. Caps: 500 active terms, so the vocabulary stays effective.
+
+**UI** (sidebar item "Dictionary", onboarding card style):
+- Header: count, "Add word", search. Tabs: Active, New (suggested, with a count badge in the sidebar), Ignored.
+- A row: the word, kind chip, "heard as …", where it was seen (thumbnail or session link), uses, last seen.
+  Accept (Return), Ignore (Delete), edit inline. Multi-select. Undo for 10 s.
+- In a transcript: fixed words carry the dotted underline; click shows "Heard: … · Undo · Add to dictionary".
+  Select any word → "Add to dictionary" / "This should be …".
+- After each session a quiet line in the review: "3 new words: Rummage, kubectl, Dana Ruiz · Review".
+
+## 4. Notifications
+
+`UNUserNotificationCenter`, with in-app toasts of the same wording when the window is in front.
+- Recording started: "Recording · Q4 forecast review" (silent banner, no sound of its own; the cue plays).
+- Recording ended: "Saved · 32 min, 4 moments" with actions Open, Show in Finder.
+- Transcript ready: "Transcript ready · 3 new words" with action Review.
+- Sync done or failed (failure only by default). Meeting detected keeps its existing offer.
+- Settings > Notifications: a switch for each kind; all respect Focus. Permission is asked in onboarding
+  with a preview of the real banner, never at a random moment. Never more than one banner per event.
+
+## 5. Audio cues
+
+Short, quiet, musical, made for this product; no stock chimes, no speech, no synthetic "whoosh".
+- A small family in one key (D major, soft mallet/felt-piano timbre, slight room, peak −12 dBFS):
+  **start** two rising notes (D5 → A5, 240 ms), **stop** the mirror (A5 → D5, 300 ms, longer tail),
+  **moment saved** one soft tick (optional, off by default), **new words** a single high A6 grace note,
+  **error** two low muted notes. Each under 400 ms, fade-out without clicks, loudness matched.
+- Synthesize them in a script (`scripts/sounds/make-cues.swift` or Python, additive sine partials with an
+  exponential decay envelope, a little inharmonic partial for the mallet attack), render 48 kHz WAV/CAF
+  into `Resources/Sounds`, commit script and files. Verify by analysis, not by ear alone: duration, peak,
+  no DC offset, no clipping, spectrum centroid in range, start and end at zero.
+- Never in the recording: the start cue ends before the system-audio tap starts; the stop cue starts after
+  the tap stops. A test asserts that order.
+- Settings > Sounds: on/off, volume (default 50 % of system), a Preview button for each cue.
+  Do not play cues during automated tests or the hand pass; the person previews them in Settings.
+
+## 6. Smart search on, and its onboarding
+
+- Smart search (insights + dictionary AI pass) is on when a provider is available. For this person: turn it
+  on now with the provider found on the Mac, and report which.
+- Onboarding gets one new step after the Drive step, "Make it searchable": what it does in one sentence,
+  the providers found with their privacy line, a model choice with a sane default, "Turn on" (coral) and
+  "Not now". Then a notifications step with the banner preview and the start cue Preview button.
+  Same visual language as the other steps; the step count updates. "Show again" from Settings works.
+- The sidebar footer shows provider and state ("Smart search · Codex · up to date"), never just "off".
+
+## 7. Design system
+
+One file of tokens and components (`DesignSystem/`): colors (Palette), type scale, spacing (4-pt grid),
+radii, motion, and the components Button (primary, quiet, small), Card, Chip, SearchField, Row, Toast,
+EmptyState, SectionTitle, Toggle row. Onboarding, the main window, the dictionary, toasts and the permission
+guide all build from it. A gallery test renders every component in light and dark to one snapshot.
+
+## 8. Tests and budgets
+
+- Provider tests with fake transports: schema validation, repair turn, timeout, each provider's request shape.
+- Dictionary tests: learning rules, fade-out, deterministic replace keeps case and boundaries, undo.
+- Every new interaction under 200 ms on a 200-session library and a 500-term dictionary.
+- Accessibility: labels, keyboard for every dictionary action, contrast test covers new colors.
