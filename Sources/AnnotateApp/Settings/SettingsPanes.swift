@@ -1,4 +1,5 @@
 import AnnotateCore
+import AnnotateSpeech
 import AppKit
 import SwiftUI
 
@@ -156,6 +157,7 @@ struct InkPreview: View {
 
 private struct RecordingPane: View {
     let store: SettingsStore
+    private var speech: SpeechModelCenter { .shared }
 
     static let qualities: [(String, Int)] = [("720p", 1_280), ("1080p", 1_920), ("1440p", 2_560), ("4K", 3_840)]
     static let gaps: [(String, Int64)] = [("1.5 seconds", 1_500), ("2.5 seconds", 2_500), ("4 seconds", 4_000), ("6 seconds", 6_000)]
@@ -197,16 +199,37 @@ private struct RecordingPane: View {
                 Text("A moment is one burst of strokes. Annotate saves a screenshot at its end.")
             }
 
-            Section("Transcript") {
-                Toggle("Transcribe after recording", isOn: store.binding(\.transcribeAfterRecording))
-                ChoiceRow("Language", selection: localeBinding) {
-                    Text("System (\(Self.name(Locale.current.identifier)))").tag("system")
-                    Divider()
-                    ForEach(localeChoices, id: \.self) { Text(Self.name($0)).tag($0) }
-                }
-                .disabled(!store.settings.transcribeAfterRecording)
-            }
+            transcript
         }
+    }
+
+    private var speechNote: String {
+        let use = SpeechModelCopy.inUse(store.settings, center: speech) + " Both work on this Mac, and no audio leaves it."
+        return speech.isReady ? "\(use) \(ParakeetModel.credit)" : use
+    }
+
+    private var transcript: some View {
+        Section {
+            Toggle("Transcribe after recording", isOn: store.binding(\.transcribeAfterRecording))
+            ChoiceRow("Language", selection: localeBinding) {
+                Text("System (\(Self.name(Locale.current.identifier)))").tag("system")
+                Divider()
+                ForEach(localeChoices, id: \.self) { Text(Self.name($0)).tag($0) }
+            }
+            .disabled(!store.settings.transcribeAfterRecording)
+            if speech.canRun(locale: store.settings.transcriptLocale) {
+                SpeechModelRow(center: speech)
+                if speech.isReady {
+                    ChoiceRow("Write transcripts with", selection: store.binding(\.speechEngine)) {
+                        Text(ParakeetModel.name).tag(AnnotateSettings.SpeechEngine.parakeet)
+                        Text("Apple's recognizer").tag(AnnotateSettings.SpeechEngine.apple)
+                    }
+                }
+            }
+        } header: { Text("Transcript") } footer: {
+            Text(speechNote)
+        }
+        .onAppear { speech.refresh() }
     }
 
     private var gapChoices: [(String, Int64)] {
@@ -226,6 +249,43 @@ private struct RecordingPane: View {
 
     static func name(_ identifier: String) -> String {
         Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+    }
+}
+
+/// The speech model: download, progress, or ready with its size.
+private struct SpeechModelRow: View {
+    let center: SpeechModelCenter
+
+    var body: some View {
+        LabeledContent {
+            switch center.state {
+            case .downloading(let p):
+                HStack(spacing: 12) {
+                    DownloadBar(progress: p, total: center.downloadBytes).frame(width: 170)
+                    Button("Cancel") { center.cancel() }
+                }
+            case .ready:
+                HStack(spacing: 12) {
+                    StateLabel(text: "Ready, \(SpeechModelCopy.megabytes(center.bytesOnDisk))", good: true)
+                    Button("Remove") { center.remove() }.help("Deletes the model from this Mac. You can download it again.")
+                }
+            case .absent, .failed:
+                Button(SpeechModelCopy.button(center)) { center.download() }
+            }
+        } label: {
+            Text(ParakeetModel.name)
+            Text(detail)
+        }
+    }
+
+    private var detail: String {
+        switch center.state {
+        case .failed(let reason): return reason
+        case .ready: return "Fewer errors in software names, and about 3 times faster."
+        case .downloading: return "You can leave this page. The download goes on."
+        case .absent:
+            return "Fewer errors in software names, and about 3 times faster. One time, from \(ParakeetModel.source), into Annotate's folder."
+        }
     }
 }
 
@@ -302,56 +362,85 @@ private struct SessionsPane: View {
 
     var body: some View {
         Form {
-            Section {
-                ChoiceRow("Write them with", selection: Binding(get: { store.settings.sessionInsightsModel }, set: { m in
-                    if let state { state.chooseWriter(m) } else { store.update { $0.sessionInsightsModel = m } }
-                })) {
-                    ForEach(InsightsModel.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-                ChoiceRow("Hide short clips", selection: Binding(get: { store.settings.hideShorterThanSeconds }, set: { n in
-                    if let state { state.setHideShorterThan(n) } else { store.update { $0.hideShorterThanSeconds = n } }
-                })) {
-                    ForEach(GeneralPane.choices(Self.shortChoices, current: store.settings.hideShorterThanSeconds, unit: "seconds"), id: \.1) { Text($0.0).tag($0.1) }
-                }
-            } header: { Text("Names and summaries") } footer: {
-                Text(store.settings.sessionInsightsModel.usesClaude
-                     ? "Claude reads the words, names, window titles and the text on screen, through Claude Code with your sign-in. It gets no sound, video or screenshots."
-                     + (store.settings.aiConsent.map { " You said yes on \($0.at.date.formatted(date: .abbreviated, time: .shortened)), for \($0.scope == .allSessions ? "all sessions" : "sessions after that")." } ?? " It waits for your yes.")
-                     : "Annotate names each session from what was said and shown. On this Mac, nothing leaves it.")
-            }
-
-            Section {
-                LabeledContent("Folder") {
-                    HStack(spacing: 8) {
-                        Text(Self.abbreviated(store.settings.sessionsRootURL.path))
-                            .font(.system(.body, design: .monospaced))
-                            .lineLimit(1).truncationMode(.middle)
-                            .help(store.settings.sessionsRootURL.path)
-                        Button("Choose…", action: chooseFolder)
-                    }
-                }
-                HStack {
-                    Spacer()
-                    if store.settings.sessionsRoot != nil {
-                        Button("Use default") { store.update { $0.sessionsRoot = nil } }
-                    }
-                    Button("Show in Finder", action: reveal)
-                }
-            } header: { Text("Where sessions live") } footer: {
-                Text("Each session is one folder: the recording, a screenshot for each moment, the transcript, and SESSION.md.")
-            }
-
-            Section {
-                ChoiceRow("Copy sessions to", selection: store.binding(\.syncMode)) {
-                    Text("Nowhere, keep them on this Mac").tag(AnnotateSettings.SyncMode.off)
-                    Text("Google Drive (sign in)").tag(AnnotateSettings.SyncMode.googleSignIn)
-                    Text("Google Drive for desktop folder").tag(AnnotateSettings.SyncMode.driveFolder)
-                }
-                syncDetail
-            } header: { Text("Google Drive") } footer: {
-                Text("Sessions stay on this Mac first. They upload after you stop recording.")
-            }
+            names
+            place
+            drive
             StorageSection(store: store)
+        }
+    }
+
+    private var writer: Binding<InsightsModel> {
+        Binding(get: { store.settings.sessionInsightsModel }, set: { (m: InsightsModel) in
+            if let state { state.chooseWriter(m) } else { store.update { $0.sessionInsightsModel = m } }
+        })
+    }
+
+    private var shortest: Binding<Int> {
+        Binding(get: { store.settings.hideShorterThanSeconds }, set: { (n: Int) in
+            if let state { state.setHideShorterThan(n) } else { store.update { $0.hideShorterThanSeconds = n } }
+        })
+    }
+
+    private var shortChoices: [(String, Int)] {
+        GeneralPane.choices(Self.shortChoices, current: store.settings.hideShorterThanSeconds, unit: "seconds")
+    }
+
+    /// What the writer reads, and the yes that it has.
+    private var writerNote: String {
+        guard store.settings.sessionInsightsModel.usesClaude else {
+            return "Annotate names each session from what was said and shown. On this Mac, nothing leaves it."
+        }
+        let reads = "Claude reads the words, names, window titles and the text on screen, through Claude Code with your sign-in. It gets no sound, video or screenshots."
+        guard let yes = store.settings.aiConsent else { return reads + " It waits for your yes." }
+        let when: String = yes.at.date.formatted(date: .abbreviated, time: .shortened)
+        let what: String = yes.scope == .allSessions ? "all sessions" : "sessions after that"
+        return "\(reads) You said yes on \(when), for \(what)."
+    }
+
+    private var names: some View {
+        Section {
+            ChoiceRow("Write them with", selection: writer) {
+                ForEach(InsightsModel.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            ChoiceRow("Hide short clips", selection: shortest) {
+                ForEach(shortChoices, id: \.1) { Text($0.0).tag($0.1) }
+            }
+        } header: { Text("Names and summaries") } footer: { Text(writerNote) }
+    }
+
+    private var place: some View {
+        Section {
+            LabeledContent("Folder") {
+                HStack(spacing: 8) {
+                    Text(Self.abbreviated(store.settings.sessionsRootURL.path))
+                        .font(.system(.body, design: .monospaced))
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(store.settings.sessionsRootURL.path)
+                    Button("Choose…", action: chooseFolder)
+                }
+            }
+            HStack {
+                Spacer()
+                if store.settings.sessionsRoot != nil {
+                    Button("Use default") { store.update { $0.sessionsRoot = nil } }
+                }
+                Button("Show in Finder", action: reveal)
+            }
+        } header: { Text("Where sessions live") } footer: {
+            Text("Each session is one folder: the recording, a screenshot for each moment, the transcript, and SESSION.md.")
+        }
+    }
+
+    private var drive: some View {
+        Section {
+            ChoiceRow("Copy sessions to", selection: store.binding(\.syncMode)) {
+                Text("Nowhere, keep them on this Mac").tag(AnnotateSettings.SyncMode.off)
+                Text("Google Drive (sign in)").tag(AnnotateSettings.SyncMode.googleSignIn)
+                Text("Google Drive for desktop folder").tag(AnnotateSettings.SyncMode.driveFolder)
+            }
+            syncDetail
+        } header: { Text("Google Drive") } footer: {
+            Text("Sessions stay on this Mac first. They upload after you stop recording.")
         }
     }
 

@@ -271,8 +271,7 @@ private struct RecordPicture: View {
                 }
                 HStack(spacing: 4) {
                     ForEach(0..<26, id: \.self) { i in
-                        let wave = abs(sin(t * .pi * 1.5 + Double(i) * 0.55)) * abs(sin(Double(i) * 0.9 + 1))
-                        Capsule().fill(i % 9 < 5 ? Palette.others : Palette.me).frame(width: 4, height: 6 + 26 * wave)
+                        Capsule().fill(i % 9 < 5 ? Palette.others : Palette.me).frame(width: 4, height: height(i))
                     }
                 }
                 .frame(height: 34)
@@ -280,12 +279,20 @@ private struct RecordPicture: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 6) {
-                Circle().fill(BrandTokens.onCoral).frame(width: 8, height: 8).opacity(0.55 + 0.45 * cos(t * .pi))
+                Circle().fill(BrandTokens.onCoral).frame(width: 8, height: 8).opacity(pulse)
                 Text(String(format: "00:%02d", 12 + Int(t))).font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(BrandTokens.onCoral)
             }
             .padding(.horizontal, 10).frame(height: 26).background(Capsule().fill(Palette.coral)).offset(x: 14, y: -12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var pulse: Double { 0.55 + 0.45 * cos(t * Double.pi) }
+
+    private func height(_ i: Int) -> CGFloat {
+        let n = Double(i)
+        let fast: Double = abs(sin(t * Double.pi * 1.5 + n * 0.55)), slow: Double = abs(sin(n * 0.9 + 1))
+        return CGFloat(6 + 26 * fast * slow)
     }
 
     private func face(_ s: String, _ c: Color, phase: Double) -> some View {

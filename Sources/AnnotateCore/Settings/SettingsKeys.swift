@@ -26,6 +26,14 @@ extension AnnotateSettings {
         case meetingCalendarLink = "meeting_calendar_link"
         case transcriptLocale = "transcript_locale"
         case transcribeAfterRecording = "transcribe_after_recording"
+        case speechEngine = "speech_engine"
+        case soundCues = "sound_cues"
+        case soundVolume = "sound_volume"
+        case soundOnMoment = "sound_on_moment"
+        case notifyRecording = "notify_recording"
+        case notifyTranscript = "notify_transcript"
+        case notifyNewWords = "notify_new_words"
+        case notifySyncFailure = "notify_sync_failure"
         case onboardingCompleted = "onboarding_completed"
         case onboardingStep = "onboarding_step"
         case sessionInsightsModel = "session_insights_model"
@@ -57,6 +65,14 @@ extension AnnotateSettings {
             case .transcriptLocale: return "Transcript language, for example en-US. 'system' means the system language."
             case .transcribeAfterRecording: return "Transcribe when a recording stops: true or false."
             case .onboardingCompleted: return "false shows onboarding at the next start."
+            case .speechEngine: return "Speech to text on this Mac: parakeet (when its model is downloaded, else apple) or apple."
+            case .soundCues: return "Short sounds when a recording starts and ends: true or false."
+            case .soundVolume: return "Loudness of the sounds, 0 to 100."
+            case .soundOnMoment: return "A tick when a moment is saved: true or false."
+            case .notifyRecording: return "A banner when a recording starts and when it is saved: true or false."
+            case .notifyTranscript: return "A banner when the transcript is ready: true or false."
+            case .notifyNewWords: return "Name the new dictionary words in a banner: true or false."
+            case .notifySyncFailure: return "A banner when a session did not sync: true or false."
             case .onboardingStep: return "The onboarding step to resume after a restart. 'none' clears it."
             case .sessionInsightsModel: return "Who writes session names, summaries and tags: off, device (private, on this Mac), or haiku or sonnet (Claude Code with your login)."
             case .appearance: return "Window appearance: system, light or dark."
@@ -99,6 +115,14 @@ extension AnnotateSettings {
         case .meetingCalendarLink: return String(meetingCalendarLink)
         case .transcriptLocale: return transcriptLocale ?? "system"
         case .transcribeAfterRecording: return String(transcribeAfterRecording)
+        case .speechEngine: return speechEngine.rawValue
+        case .soundCues: return String(soundCues)
+        case .soundVolume: return String(soundVolume)
+        case .soundOnMoment: return String(soundOnMoment)
+        case .notifyRecording: return String(notifyRecording)
+        case .notifyTranscript: return String(notifyTranscript)
+        case .notifyNewWords: return String(notifyNewWords)
+        case .notifySyncFailure: return String(notifySyncFailure)
         case .onboardingCompleted: return String(onboardingCompleted)
         case .onboardingStep: return onboardingStep?.rawValue ?? "none"
         case .sessionInsightsModel: return sessionInsightsModel.rawValue
@@ -175,6 +199,16 @@ extension AnnotateSettings {
             guard Self.isLocaleIdentifier(raw) else { throw fail("use a language tag such as en-US, or 'system'") }
             transcriptLocale = raw.replacingOccurrences(of: "_", with: "-")
         case .transcribeAfterRecording: transcribeAfterRecording = try bool()
+        case .speechEngine:
+            guard let engine = SpeechEngine(rawValue: raw.lowercased()) else { throw fail("use apple or parakeet") }
+            speechEngine = engine
+        case .soundCues: soundCues = try bool()
+        case .soundVolume: soundVolume = try int(0...100)
+        case .soundOnMoment: soundOnMoment = try bool()
+        case .notifyRecording: notifyRecording = try bool()
+        case .notifyTranscript: notifyTranscript = try bool()
+        case .notifyNewWords: notifyNewWords = try bool()
+        case .notifySyncFailure: notifySyncFailure = try bool()
         case .onboardingCompleted: onboardingCompleted = try bool()
         case .onboardingStep:
             if raw.isEmpty || raw.lowercased() == "none" { onboardingStep = nil; break }

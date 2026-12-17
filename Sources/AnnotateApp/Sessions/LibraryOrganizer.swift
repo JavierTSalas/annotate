@@ -96,9 +96,10 @@ struct LibraryOrganizer: Equatable {
     private static func ranked(_ names: [String], limit: Int) -> [(name: String, count: Int)] {
         var counts: [String: Int] = [:]
         for n in names where !n.isEmpty { counts[n, default: 0] += 1 }
-        return counts.map { (name: $0.key, count: $0.value) }
-            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
-            .prefix(limit).map { $0 }
+        let sorted = counts.sorted { (a: (key: String, value: Int), b: (key: String, value: Int)) -> Bool in
+            a.value == b.value ? a.key < b.key : a.value > b.value
+        }
+        return sorted.prefix(limit).map { (name: $0.key, count: $0.value) }
     }
 }
 

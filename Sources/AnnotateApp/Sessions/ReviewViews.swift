@@ -783,19 +783,25 @@ struct FollowUps: View {
 struct PeopleCard: View {
     let entry: LibraryEntry
 
+    private var invite: String? {
+        guard let start = entry.scheduledStart else { return nil }
+        let from: String = start.date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        guard let end = entry.scheduledEnd else { return "Invite: " + from }
+        let to: String = end.date.formatted(date: .omitted, time: .shortened)
+        return "Invite: \(from) – \(to)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle(entry.people.count == 1 ? "With" : "People")
             Card(padding: 12) {
                 VStack(alignment: .leading, spacing: 10) {
                     PeopleRows(people: entry.people)
-                    if let start = entry.scheduledStart {
+                    if let invite {
                         Rectangle().fill(Palette.hairline).frame(height: 1)
                         HStack(spacing: 9) {
                             Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(Palette.textTertiary).frame(width: 22)
-                            Text("Invite: " + start.date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-                                 + (entry.scheduledEnd.map { " – " + $0.date.formatted(date: .omitted, time: .shortened) } ?? ""))
-                                .font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary)
+                            Text(invite).font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary)
                         }
                     }
                 }

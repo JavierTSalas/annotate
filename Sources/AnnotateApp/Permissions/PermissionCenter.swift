@@ -153,7 +153,8 @@ final class PermissionCenter {
                                microphoneGranted: microphone == .granted,
                                driveConnected: settings.syncMode != .off,
                                browsersReady: !settings.recordScreenContext || BrowserAutomation.shared.primaryGranted,
-                               systemAudioReady: !settings.recordSystemAudio || systemAudio == .heard)
+                               systemAudioReady: !settings.recordSystemAudio || systemAudio == .heard,
+                               speechReady: SpeechModelCenter.shared.isReady || !SpeechModelCenter.shared.canRun(locale: settings.transcriptLocale))
     }
 
     func refresh() {

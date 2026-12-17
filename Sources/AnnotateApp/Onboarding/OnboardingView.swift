@@ -31,6 +31,7 @@ struct OnboardingView: View {
         case .screenRecording: ScreenRecordingStep(model: model)
         case .microphone: MicrophoneStep(model: model)
         case .systemAudio: SystemAudioStep(model: model)
+        case .speech: SpeechStep(model: model)
         case .context: ContextStep(model: model)
         case .drive: DriveStep(model: model)
         case .meetTip: MeetTipStep(model: model)
@@ -38,7 +39,7 @@ struct OnboardingView: View {
     }
 }
 
-/// Progress dots and "STEP 2 OF 8".
+/// Progress dots and "STEP 2 OF 9".
 struct StepHeader: View {
     let step: OnboardingStep
 

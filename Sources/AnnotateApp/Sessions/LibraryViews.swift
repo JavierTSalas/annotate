@@ -334,23 +334,8 @@ struct InviteRow: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            VStack(spacing: 1) {
-                Text(item.start.date.formatted(.dateTime.weekday(.abbreviated))).font(.system(size: 12, weight: .semibold)).foregroundStyle(next ? Palette.coralText : Palette.textTertiary)
-                Text(item.start.date.formatted(.dateTime.day())).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.text)
-            }
-            .frame(width: 120, height: 60)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline))
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(next ? Palette.text : Palette.textSecondary).lineLimit(1).help(item.title)
-                HStack(spacing: 6) {
-                    Text("\(item.start.date.formatted(date: .omitted, time: .shortened)) – \(item.end.date.formatted(date: .omitted, time: .shortened))")
-                    if !next { Text("·"); Text("Not recorded") }
-                    if next && item.answer == "needsAction" { Text("·"); Text("You have not answered") }
-                }
-                .font(.system(size: 12.5)).foregroundStyle(Palette.textTertiary)
-            }
+            day
+            facts
             Spacer(minLength: 8)
             if hover, next, let url = item.joinURL.flatMap(URL.init(string:)) {
                 Button("Join") { NSWorkspace.shared.open(url) }.buttonStyle(QuietButton())
@@ -373,10 +358,41 @@ struct InviteRow: View {
             if let url = item.joinURL.flatMap(URL.init(string:)) { Button("Join") { NSWorkspace.shared.open(url) } }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(next ? "Coming up" : "Not recorded"): \(item.title), \(item.start.date.formatted(date: .long, time: .shortened))"
-                            + (item.people.isEmpty ? "" : ", with " + SessionFacts.names(item.people)))
+        .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, open)
+    }
+
+    private var day: some View {
+        let weekday = item.start.date.formatted(.dateTime.weekday(.abbreviated)), number = item.start.date.formatted(.dateTime.day())
+        return VStack(spacing: 1) {
+            Text(weekday).font(.system(size: 12, weight: .semibold)).foregroundStyle(next ? Palette.coralText : Palette.textTertiary)
+            Text(number).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.text)
+        }
+        .frame(width: 120, height: 60)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline))
+        .accessibilityHidden(true)
+    }
+
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(next ? Palette.text : Palette.textSecondary).lineLimit(1).help(item.title)
+            Text(line).font(.system(size: 12.5)).foregroundStyle(Palette.textTertiary)
+        }
+    }
+
+    private var line: String {
+        let from = item.start.date.formatted(date: .omitted, time: .shortened), to = item.end.date.formatted(date: .omitted, time: .shortened)
+        var parts: [String] = ["\(from) – \(to)"]
+        if !next { parts.append("Not recorded") } else if item.answer == "needsAction" { parts.append("You have not answered") }
+        return parts.joined(separator: "  ·  ")
+    }
+
+    private var spoken: String {
+        let state: String = next ? "Coming up" : "Not recorded", when: String = item.start.date.formatted(date: .long, time: .shortened)
+        let with: String = item.people.isEmpty ? "" : ", with " + SessionFacts.names(item.people)
+        return "\(state): \(item.title), \(when)\(with)"
     }
 
     private func open() { Task { await state.open(id: item.id) } }

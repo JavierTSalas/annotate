@@ -23,8 +23,7 @@ final class PostSession {
             model.session.onRecordingStarted = {
                 let settings = SettingsStore.shared.settings
                 guard settings.transcribeAfterRecording else { return }
-                let locale = settings.transcriptLocale
-                Task.detached(priority: .utility) { await AppleSpeechRecognizer.prewarm(locale: locale) }
+                Task.detached(priority: .utility) { await SpeechEngines.prewarm(settings.speechEngine, locale: settings.transcriptLocale) }
             }
             // Raw audio is large. It goes after 7 days, with or without a transcript.
             let root = model.session.root
@@ -93,14 +92,18 @@ final class PostSession {
         var outcome = Outcome(folder: folder)
         let name = folder.lastPathComponent
         let hasRecording = (try? SessionStore.load(folder: folder))?.recordings.isEmpty == false
-        if settings.transcribeAfterRecording, hasRecording, AppleSpeechRecognizer.isAvailable {
+        let dictionary = DictionaryStore()
+        let speech = SpeechEngines.choose(settings.speechEngine, locale: settings.transcriptLocale, dictionary: dictionary.load()) { error in
+            log("Parakeet did not run, so Apple's recognizer did: \(error)")
+            Task { @MainActor in SpeechModelCenter.shared.fellBack(error) }
+        }
+        if settings.transcribeAfterRecording, hasRecording, speech.engine == .parakeet || AppleSpeechRecognizer.isAvailable {
             do {
-                let transcriber = OnDeviceTranscriber(recognizer: AppleSpeechRecognizer(),
-                                                      extractor: AVAudioExtractor(),
-                                                      locale: settings.transcriptLocale)
+                let transcriber = OnDeviceTranscriber(recognizer: speech.recognizer, extractor: AVAudioExtractor(),
+                                                      locale: settings.transcriptLocale, dictionary: dictionary)
                 let report = try await transcriber.transcribeSession(folder: folder)
                 outcome.transcriptSegments = report.segments
-                log("transcript of \(name): \(report.segments) lines.")
+                log("transcript of \(name) by \(speech.engine.rawValue): \(report.segments) lines, \(report.fixes ?? 0) words put right.")
             } catch {
                 outcome.transcriptError = "\(error)"
                 log("the transcript of \(name) failed: \(error)")

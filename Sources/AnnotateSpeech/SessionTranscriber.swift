@@ -170,13 +170,15 @@ public struct TranscriptionReport: Sendable, Codable, Equatable {
     public var segments: Int
     public var audioMs: Int64
     public var elapsedMs: Int64
+    /// Words that the dictionary put right.
+    public var fixes: Int?
     /// Elapsed time divided by audio time. 0.1 means one hour takes six minutes.
     public var realTimeFactor: Double {
         audioMs > 0 ? Double(elapsedMs) / Double(audioMs) : 0
     }
 
     enum CodingKeys: String, CodingKey {
-        case folder, tracks, segments, audioMs = "audio_ms", elapsedMs = "elapsed_ms", realTimeFactor = "real_time_factor"
+        case folder, tracks, segments, fixes, audioMs = "audio_ms", elapsedMs = "elapsed_ms", realTimeFactor = "real_time_factor"
     }
 
     public init(folder: String, tracks: [Track], segments: Int, audioMs: Int64, elapsedMs: Int64) {
@@ -194,6 +196,7 @@ public struct TranscriptionReport: Sendable, Codable, Equatable {
         segments = try c.decode(Int.self, forKey: .segments)
         audioMs = try c.decode(Int64.self, forKey: .audioMs)
         elapsedMs = try c.decode(Int64.self, forKey: .elapsedMs)
+        fixes = try c.decodeIfPresent(Int.self, forKey: .fixes)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -203,6 +206,7 @@ public struct TranscriptionReport: Sendable, Codable, Equatable {
         try c.encode(segments, forKey: .segments)
         try c.encode(audioMs, forKey: .audioMs)
         try c.encode(elapsedMs, forKey: .elapsedMs)
+        try c.encodeIfPresent(fixes, forKey: .fixes)
         try c.encode((realTimeFactor * 1000).rounded() / 1000, forKey: .realTimeFactor)
     }
 }
@@ -219,10 +223,14 @@ public struct OnDeviceTranscriber: AudioTranscribing {
     public var progress: ProgressHandler?
     /// Delete the raw audio sidecars once the transcript is saved.
     public var releaseRawAudio: Bool
+    /// The dictionary whose known misheard forms are put right after recognition.
+    /// What the recognizer wrote stays in the transcript, so each fix can be undone.
+    public var dictionary: DictionaryStore?
 
     public init(recognizer: any SpeechRecognizing, extractor: any AudioExtracting,
                 builder: SegmentBuilder = SegmentBuilder(), locale: String? = nil,
-                progress: ProgressHandler? = nil, releaseRawAudio: Bool = true) {
+                progress: ProgressHandler? = nil, releaseRawAudio: Bool = true, dictionary: DictionaryStore? = nil) {
+        self.dictionary = dictionary
         self.releaseRawAudio = releaseRawAudio
         self.recognizer = recognizer
         self.extractor = extractor
@@ -316,11 +324,23 @@ public struct OnDeviceTranscriber: AudioTranscribing {
             }
         }
 
-        let merged = TranscriptMerger.merge(microphone: mine, system: theirs)
+        var merged = TranscriptMerger.merge(microphone: mine, system: theirs)
+        var fixes = 0
+        if let dictionary {
+            let now = UTCStamp.now()
+            let fixed = TranscriptFixer.apply(dictionary.load(), to: merged, now: now)
+            merged = fixed.segments
+            fixes = fixed.fixes
+            if !fixed.used.isEmpty {
+                _ = try? dictionary.update { d in for (term, times) in fixed.used { d.markUsed(term, times: times, now: now) } }
+            }
+        }
         try SessionStore.attachTranscript(merged, folder: folder)
         if releaseRawAudio { RawAudio.release(folder: folder, recordings: recordings) }
         let audioMs = tracks.map(\.audioMs).reduce(0, +)
-        return TranscriptionReport(folder: folder.path, tracks: tracks, segments: merged.count, audioMs: audioMs,
-                                   elapsedMs: Int64(Date().timeIntervalSince(started) * 1000))
+        var report = TranscriptionReport(folder: folder.path, tracks: tracks, segments: merged.count, audioMs: audioMs,
+                                         elapsedMs: Int64(Date().timeIntervalSince(started) * 1000))
+        report.fixes = fixes
+        return report
     }
 }

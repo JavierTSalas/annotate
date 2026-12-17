@@ -234,7 +234,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         // "Not Now" and Next never wait for the proof.
         center.showSystemAudio(.unknown)
         model.next()
-        XCTAssertEqual(model.step, .context)
+        XCTAssertEqual(model.step, .speech)
     }
 
     func testSystemAudioIsPassedOverWhenRecordingItIsOff() {
