@@ -52,7 +52,7 @@ struct NoticesPane: View {
                         CuePreviewButton(cue: cue)
                     } label: {
                         Text(CueSynth.label(cue))
-                        Text("\(CueTiming.durationMs(cue)) ms")
+                        Text(cue.inWords)
                     }
                 }
             } header: { Text("Sounds") } footer: {
@@ -60,6 +60,20 @@ struct NoticesPane: View {
             }
         }
         .whileShown { await notifier.refresh() }
+    }
+}
+
+extension Cue {
+    /// How it sounds, for a person who has not heard it. A test holds it to the notes of the cue.
+    var inWords: String {
+        switch self {
+        case .start: return "Two soft notes, going up"
+        case .stop: return "Two soft notes, going down"
+        case .moment: return "One quiet tick"
+        case .newWords: return "One high note"
+        case .error: return "Two low notes"
+        case .done: return "Three notes, going up"
+        }
     }
 }
 

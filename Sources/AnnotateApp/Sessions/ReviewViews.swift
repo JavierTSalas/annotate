@@ -387,7 +387,7 @@ struct MomentStage: View {
         VStack(spacing: 10) {
             BigScreenshot(url: marker.screenshot)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityLabel("Moment \(marker.number): \(SessionMarkdown.describeInk(marker.moment.strokes))")
+                .accessibilityLabel("Moment \(marker.number): \(SessionsStyle.drawing(marker.moment.strokes))")
             HStack(spacing: 8) {
                 IconButton(symbol: "chevron.left", help: "Previous moment") { step(-1) }.disabled(model.shownMoment == 0)
                 Text("Moment \(marker.number) of \(markers.count)").font(.system(size: 13, weight: .medium).monospacedDigit())
@@ -1021,7 +1021,7 @@ struct MomentCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(SessionsStyle.clock(marker.positionMs)).font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(active ? Palette.coralText : Palette.text)
-                    Text(marker.saidAround.last?.text ?? SessionMarkdown.describeInk(marker.moment.strokes))
+                    Text(marker.saidAround.last?.text ?? SessionsStyle.drawing(marker.moment.strokes))
                         .font(.system(size: 12)).foregroundStyle(Palette.textSecondary).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
                 }
                 .padding(.horizontal, 4).padding(.bottom, 3)

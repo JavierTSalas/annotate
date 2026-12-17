@@ -310,6 +310,11 @@ enum SessionsMetrics {
     static let sidebarWidth: CGFloat = 240
     static let railWidth: CGFloat = 52
     static let panelWidth: CGFloat = 392
+    /// The column of the library, the dictionary and the storage: the same left edge on each page.
+    static let column: CGFloat = 980
+    static let inset: CGFloat = 32
+    /// A page that is not as wide as this puts some rows below each other.
+    static let narrowPage: CGFloat = 760
 }
 
 struct SessionsRootView: View {

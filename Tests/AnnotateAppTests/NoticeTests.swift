@@ -1,4 +1,4 @@
-import AnnotateCore
+@testable import AnnotateCore
 import SwiftUI
 import XCTest
 @testable import AnnotateApp
@@ -25,6 +25,21 @@ final class NoticeAppTests: XCTestCase {
         func stop() async -> Int64? {
             log.events.append("capture.stop")
             return nil
+        }
+    }
+
+    /// Settings says how each cue sounds. The words must be true when the notes change.
+    func testTheWordsOfEachCueMatchItsNotes() {
+        let numbers = ["One": 1, "Two": 2, "Three": 3]
+        for cue in Cue.allCases {
+            let notes = CueSynth.score(cue).notes.sorted { $0.atMs < $1.atMs }, words = cue.inWords
+            XCTAssertEqual(words.split(separator: " ").first.flatMap { numbers[String($0)] }, notes.count, "\(cue): \(words)")
+            let up = notes.last!.hz > notes.first!.hz, down = notes.last!.hz < notes.first!.hz
+            XCTAssertEqual(words.contains("going up"), up, "\(cue): \(words)")
+            if words.contains("going down") { XCTAssertTrue(down, "\(cue): \(words)") }
+            if words.contains("low") { XCTAssertTrue(notes.allSatisfy { $0.hz < 440 }, "\(cue): \(words)") }
+            if words.contains("high") { XCTAssertTrue(notes.allSatisfy { $0.hz > 880 }, "\(cue): \(words)") }
+            XCTAssertNil(words.rangeOfCharacter(from: .decimalDigits), "no numbers: \(words)")
         }
     }
 

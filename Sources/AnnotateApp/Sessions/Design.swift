@@ -153,9 +153,9 @@ struct SegmentedSwitch<Value: Hashable>: View {
                 Button { withAnimation(reduceMotion ? nil : BrandTokens.easeOut) { selection = o.value } } label: {
                     HStack(spacing: 6) {
                         if let symbol = o.symbol { Image(systemName: symbol).font(.system(size: 12, weight: .medium)) }
-                        Text(o.title).font(.system(size: 13, weight: on ? .semibold : .medium))
+                        Text(o.title).font(.system(size: 13, weight: on ? .semibold : .medium)).lineLimit(1).fixedSize()
                         if let count = o.count {
-                            Text("\(count)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Palette.textTertiary)
+                            Text("\(count)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Palette.textTertiary).fixedSize()
                         }
                     }
                     .foregroundStyle(on ? Palette.text : Palette.textSecondary)
@@ -259,15 +259,33 @@ struct EmptyMessage: View {
 /// The header of a page: 52 pt high, and it drags the window.
 struct HeaderRow<Content: View>: View {
     var line = true
+    /// In the column of the page, with the title and the rows below it.
+    var inColumn = false
     @ViewBuilder let content: Content
 
     var body: some View {
         HStack(spacing: 6) { content }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, inColumn ? SessionsMetrics.inset : 16)
+            .frame(maxWidth: inColumn ? SessionsMetrics.column : .infinity)
             .frame(height: SessionsMetrics.header)
             .frame(maxWidth: .infinity)
             .background(WindowDragArea())
             .overlay(alignment: .bottom) { if line { Rectangle().fill(Palette.hairline).frame(height: 1) } }
+    }
+}
+
+extension View {
+    /// The column that the library, the dictionary and the storage share. A row with a ground
+    /// of its own gives its inner padding, so that its text starts at the same edge as a title.
+    func pageColumn(innerPadding: CGFloat = 0) -> some View {
+        padding(.horizontal, SessionsMetrics.inset - innerPadding)
+            .frame(maxWidth: SessionsMetrics.column, alignment: .leading)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// Tells when the page is too narrow for one row.
+    func watchNarrow(_ narrow: Binding<Bool>) -> some View {
+        onGeometryChange(for: Bool.self) { $0.size.width < SessionsMetrics.narrowPage } action: { narrow.wrappedValue = $0 }
     }
 }
 
