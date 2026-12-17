@@ -69,6 +69,13 @@ final class SyncQueueTests: XCTestCase {
         XCTAssertEqual(q.job(id)?.attempts, 0)
     }
 
+    func testDestinationFromSettings() {
+        XCTAssertNil(SyncDestination(.off))
+        XCTAssertEqual(SyncDestination(.googleSignIn), .google)
+        XCTAssertEqual(SyncDestination(.driveFolder), .driveFolder)
+        for d in SyncDestination.allCases { XCTAssertEqual(SyncDestination(d.mode), d) }
+    }
+
     func testBackoffIsCapped() {
         let b = SyncQueue.Backoff(baseMs: 5_000, maxMs: 900_000, maxAttempts: 100)
         XCTAssertEqual(b.delayMs(afterAttempt: 1), 5_000)
@@ -127,7 +134,7 @@ final class SyncQueueTests: XCTestCase {
         let id = q.enqueue(folder: folder, destination: .google, now: t0)
         q.started(id, now: t0)
         let upload = InFlightUpload(path: "recording.mp4", fingerprint: .init(size: 1_000, modifiedMs: 5),
-                                    sessionURL: "https://upload.example/session/1", startedAt: t0, confirmedBytes: 512)
+                                    sessionUrl: "https://upload.example/session/1", startedAt: t0, confirmedBytes: 512)
         q.uploadProgressed(id, upload: upload, now: t0)
         // The app quits here. The next launch:
         q.recoverAfterLaunch(now: at(60))
@@ -146,7 +153,7 @@ final class SyncQueueTests: XCTestCase {
 
         job.files["SESSION.md"] = SyncedFile(fingerprint: .init(size: 100, modifiedMs: 1))
         job.inFlight = InFlightUpload(path: "recording.mp4", fingerprint: .init(size: 900, modifiedMs: 1),
-                                      sessionURL: "u", startedAt: t0, confirmedBytes: 400)
+                                      sessionUrl: "u", startedAt: t0, confirmedBytes: 400)
         XCTAssertEqual(job.pending(in: plan).map(\.path), ["recording.mp4"])
         XCTAssertEqual(job.progress(in: plan), 0.5, accuracy: 0.0001)
 
@@ -201,5 +208,8 @@ final class SyncPlanTests: XCTestCase {
         XCTAssertEqual(SyncPlan.tier(forPath: "moments/x.png"), .screenshot)
         XCTAssertEqual(SyncPlan.tier(forPath: "recording_x.MP4"), .recording)
         XCTAssertEqual(SyncPlan.contentType(forPath: "SESSION.md"), "text/markdown")
+        XCTAssertEqual(SyncPlan.tier(forPath: "review.html"), .text)
+        XCTAssertEqual(SyncPlan.tier(forPath: "review-data.js"), .text)
+        XCTAssertEqual(SyncPlan.contentType(forPath: "review.html"), "text/html")
     }
 }
