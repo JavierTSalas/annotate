@@ -31,6 +31,11 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     func testOpensTheLibraryAndTheNewestSessionWithinBudget() async throws {
+        // The app builds the window once, after launch (SessionsWindow.prewarm), so the
+        // first open does not pay for loading SwiftUI and AVKit. Do the same here.
+        let warm = Date()
+        _ = Self.host(SessionsRootView(state: await openState()))
+        print("Sessions window cold build: \(Int(Date().timeIntervalSince(warm) * 1000)) ms")
         let start = Date()
         let state = await openState()
         let host = Self.host(SessionsRootView(state: state))

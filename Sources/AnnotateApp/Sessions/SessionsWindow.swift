@@ -27,6 +27,16 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         window.present()
     }
 
+    /// Builds the window off screen after launch, so that the first open is
+    /// as fast as the next ones. Nothing shows.
+    static func prewarm(root: URL) {
+        guard shared == nil else { return }
+        let window = SessionsWindow(root: root)
+        shared = window
+        window.window?.contentView?.layoutSubtreeIfNeeded()
+        Task { await window.library.refresh() }
+    }
+
     init(root: URL, syncQueueURL: URL? = SessionLibrary.defaultSyncQueueURL) {
         library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: syncQueueURL))
         state = SessionsState(library: library)
