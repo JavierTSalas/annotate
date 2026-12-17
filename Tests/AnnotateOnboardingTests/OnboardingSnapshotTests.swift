@@ -1,4 +1,5 @@
 import AnnotateCore
+import AnnotateDrive
 import AppKit
 import SwiftUI
 import XCTest
@@ -90,7 +91,115 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertNil(OnboardingFlow.resume(settings: model.store.settings, facts: .init()))
     }
 
+    // MARK: Drive step
+
+    func testDriveOptionRules() {
+        let account = GoogleConnect.Account(email: "you@example.com")
+        XCTAssertEqual(DriveOption.choose(account: account, canSignIn: true, hasFolder: true),
+                       .connected(email: "you@example.com"))
+        XCTAssertEqual(DriveOption.choose(account: nil, canSignIn: true, hasFolder: true), .signIn)
+        XCTAssertEqual(DriveOption.choose(account: nil, canSignIn: false, hasFolder: true), .folder)
+        XCTAssertEqual(DriveOption.choose(account: nil, canSignIn: false, hasFolder: false), .localOnly)
+        // No state has an empty title, text or button.
+        let options: [DriveOption] = [.connected(email: nil), .signIn, .folder, .localOnly]
+        for option in options {
+            XCTAssertFalse(DriveCopy.title(option).isEmpty)
+            XCTAssertFalse(DriveCopy.text(option, calendar: true).isEmpty)
+            XCTAssertFalse(DriveCopy.primary(option, connecting: false, syncIsOn: false).isEmpty)
+        }
+    }
+
+    /// Renders the Drive step for each thing a Mac can have, and presses the primary button.
+    func testDriveStepRendersEachOption() async throws {
+        let dir = settingsFile.deletingLastPathComponent()
+        let cloud = dir.appendingPathComponent("CloudStorage")
+        let tokenFile = dir.appendingPathComponent("tokens.json")
+        let liveCloud = DriveFolderLocator.cloudStorage
+        let liveClient = GoogleConnect.client
+        let liveTokens = GoogleConnect.tokenStore
+        defer {
+            DriveFolderLocator.cloudStorage = liveCloud
+            GoogleConnect.client = liveClient
+            GoogleConnect.tokenStore = liveTokens
+            SettingsStore.shared.update { $0.syncMode = .off }
+        }
+        DriveFolderLocator.cloudStorage = cloud
+        GoogleConnect.client = { nil }
+        GoogleConnect.tokenStore = { FileTokenStore(url: tokenFile) }
+        SettingsStore.shared.update { $0.syncMode = .off }
+
+        // 1. No Google client and no Drive app: one button, and it moves on.
+        var model = OnboardingModel(flow: OnboardingFlow(start: .drive))
+        XCTAssertEqual(model.driveOption, .localOnly)
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-local.png")
+        model.connectDrive()
+        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.store.settings.syncMode, .off)
+
+        // 2. Google Drive for desktop is installed.
+        try FileManager.default.createDirectory(
+            at: cloud.appendingPathComponent("GoogleDrive-you@example.com/My Drive"), withIntermediateDirectories: true)
+        model = OnboardingModel(flow: OnboardingFlow(start: .drive))
+        XCTAssertEqual(model.driveOption, .folder)
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-folder.png")
+        model.connectDrive()
+        XCTAssertEqual(model.store.settings.syncMode, .driveFolder)
+        SettingsStore.shared.update { $0.syncMode = .off }
+
+        // 3. This build can sign in to Google. Sign-in wins over the folder.
+        GoogleConnect.client = { OAuthClient(id: "test-client") }
+        model = OnboardingModel(flow: OnboardingFlow(start: .drive))
+        await model.reloadDriveAccount()
+        XCTAssertEqual(model.driveOption, .signIn)
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-sign-in.png")
+
+        // 4. A sign-in exists on this Mac, for example from `annotate sync login`.
+        try FileTokenStore(url: tokenFile).save(OAuthTokens(accessToken: "a", refreshToken: "r", expiresAt: .now(),
+                                                            email: "you@example.com"))
+        await model.reloadDriveAccount()
+        XCTAssertEqual(model.driveOption, .connected(email: "you@example.com"))
+        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-6-drive-connected.png")
+        model.connectDrive()
+        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)
+    }
+
+    func testGoogleSignInTurnsSyncOnAndMovesOn() async throws {
+        let liveClient = GoogleConnect.client
+        defer {
+            GoogleConnect.client = liveClient
+            SettingsWindow.connectGoogleDrive = nil
+            SettingsStore.shared.update { $0.syncMode = .off }
+        }
+        GoogleConnect.client = { nil }
+        SettingsWindow.connectGoogleDrive = { "you@example.com" }
+        SettingsStore.shared.update { $0.syncMode = .off }
+        let model = OnboardingModel(flow: OnboardingFlow(start: .drive))
+        XCTAssertEqual(model.driveOption, .signIn)
+        model.connectDrive()
+        XCTAssertTrue(model.connectingDrive)
+        XCTAssertNotNil(model.driveStatus)
+        for _ in 0..<100 where model.step == .drive { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertFalse(model.connectingDrive)
+        XCTAssertEqual(model.driveAccount, GoogleConnect.Account(email: "you@example.com"))
+        XCTAssertEqual(model.store.settings.syncMode, .googleSignIn)
+    }
+
+    func testNotNowLeavesSyncOff() {
+        let liveClient = GoogleConnect.client
+        defer { GoogleConnect.client = liveClient }
+        GoogleConnect.client = { OAuthClient(id: "test-client") }
+        SettingsStore.shared.update { $0.syncMode = .off }
+        let model = OnboardingModel(flow: OnboardingFlow(start: .drive))
+        model.skipDrive()
+        XCTAssertEqual(model.step, .meetTip)
+        XCTAssertEqual(model.store.settings.syncMode, .off)
+    }
+
     // MARK: Helpers
+
+    private static let design = CGSize(width: 560, height: 520)
 
     private func render<V: View>(_ view: V, size: CGSize?, appearance: NSAppearance.Name = .darkAqua) throws -> Data {
         let host = NSHostingView(rootView: view)

@@ -41,6 +41,14 @@ enum Onboarding {
 
     static func close() { window?.close() }
 
+    /// Comes back in front, for example after a sign-in in the browser.
+    static func bringToFront() {
+        guard let window else { return }
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+    }
+
     private static func present(_ flow: OnboardingFlow) {
         if let window, let model {
             model.flow = flow
