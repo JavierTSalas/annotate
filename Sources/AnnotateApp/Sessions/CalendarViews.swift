@@ -90,7 +90,7 @@ struct CalendarWeekView: View {
 
     private var dayHeader: some View {
         HStack(spacing: 0) {
-            Color.clear.frame(width: gutter)
+            Color.clear.frame(width: gutter, height: 1)
             ForEach(model.days, id: \.self) { day in
                 let today = model.calendar.isDateInToday(day)
                 VStack(spacing: 2) {
@@ -105,6 +105,7 @@ struct CalendarWeekView: View {
                 .padding(.vertical, 8)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var grid: some View {

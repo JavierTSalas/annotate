@@ -238,6 +238,13 @@ final class ReviewModel {
         pb.setString(text, forType: .string)
     }
 
+    /// The recording when it was moved to Drive and is not on this Mac.
+    var offloadedRecording: (path: String, size: Int64)? {
+        guard review.recordingURL == nil, let file = review.recording?.file,
+              let off = OffloadManifest.load(folder: review.folder).files[file] else { return nil }
+        return (file, off.fingerprint.size)
+    }
+
     func openInFinder() {
         NSWorkspace.shared.activateFileViewerSelecting([review.folder])
     }
