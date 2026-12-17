@@ -102,6 +102,7 @@ final class PostSession {
         let name = folder.lastPathComponent
         let hasRecording = (try? SessionStore.load(folder: folder))?.recordings.isEmpty == false
         let dictionary = DictionaryStore()
+        let wordsBefore = dictionary.load()
         let speech = SpeechEngines.choose(settings.speechEngine, locale: settings.transcriptLocale, dictionary: dictionary.load()) { error in
             log("Parakeet did not run, so Apple's recognizer did: \(error)")
             Task { @MainActor in SpeechModelCenter.shared.fellBack(error) }
@@ -112,6 +113,7 @@ final class PostSession {
                                                       locale: settings.transcriptLocale, dictionary: dictionary)
                 let report = try await transcriber.transcribeSession(folder: folder)
                 outcome.transcriptSegments = report.segments
+                outcome.newWords = DictionaryNews.newWords(before: wordsBefore, after: dictionary.load())
                 log("transcript of \(name) by \(speech.engine.rawValue): \(report.segments) lines, \(report.fixes ?? 0) words put right.")
             } catch {
                 outcome.transcriptError = "\(error)"

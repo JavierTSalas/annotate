@@ -16,6 +16,8 @@ final class SessionHost {
     var beforeCapture: (@MainActor () async -> Void)?
     /// Runs when the capture has stopped: the stop sound is never in the recording.
     var afterCapture: (@MainActor () -> Void)?
+    /// Runs after a moment is saved: the optional tick.
+    var onMomentSaved: (@MainActor () -> Void)?
     /// Called after a moment commits or a session opens or ends.
     var onChange: (() -> Void)?
     /// Starts and stops screen capture for a recording. Set by `AppRecording`.
@@ -105,6 +107,7 @@ final class SessionHost {
             do {
                 try store.commit(draft, screen: screen)
                 self.momentsSaved += 1
+                self.onMomentSaved?()
             } catch {
                 self.lastError = "Cannot save a moment: \(error)"
             }
