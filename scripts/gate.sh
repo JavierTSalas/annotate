@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# The local gate: build and test a change on this Mac in about a minute.
+#
+#   scripts/gate.sh                      # this checkout as it is, changed tests only
+#   scripts/gate.sh <ref> [--base <ref>] # a branch or commit, in a warm slot
+#
+# Options:
+#   --base <ref>     Merge this branch into <ref> locally first (no push). Also the
+#                    branch to compare with when the slot has no earlier run.
+#   --slot <n>       Warm slot to use (default 1). Use at most 3 at once on an 8 GB Mac.
+#   --filter <expr>  Run these tests (swift test --filter) instead of the chosen ones.
+#   --all            Run every test.
+#   --no-tests       Build only.
+#   --app            After the tests, assemble and sign dist/Annotate.app from the
+#                    same debug build (no install).
+#   --print-filter   Print the chosen tests and stop. Builds nothing.
+#
+# Why it is fast:
+#   - A slot is a checkout that stays on disk with its .build folder. The next
+#     ref is a `git checkout` in the same folder, so only the changed files
+#     compile. A new worktree for each pull request has an empty .build and
+#     compiles everything again (FluidAudio included): minutes, not seconds.
+#   - One `swift build --build-tests`, then `swift test --skip-build`.
+#   - Only the tests that the change touches run, each once.
+#
+# It never pushes, never deletes a folder, never runs `swift package clean`,
+# and plays no sounds (ANNOTATE_SILENT=1).
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ref="" base="" slot=1 filter="" all=0 tests=1 app=0 print_only=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --base) base="$2"; shift ;;
+    --slot) slot="$2"; shift ;;
+    --filter) filter="$2"; shift ;;
+    --all) all=1 ;;
+    --no-tests) tests=0 ;;
+    --app) app=1 ;;
+    --print-filter) print_only=1 ;;
+    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "error: unknown option $1" >&2; exit 2 ;;
+    *) [[ -z "$ref" ]] || { echo "error: one ref only" >&2; exit 2; }; ref="$1" ;;
+  esac
+  shift
+done
+
+now() { date +%s; }
+t0=$(now)
+declare -a timings=()
+phase() { timings+=("$(printf '%-10s %4ss' "$1" "$(( $(now) - $2 ))")"); }
+log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
+
+# ---- 1. Pick the folder: this checkout, or a warm slot ----------------------
+t=$(now)
+prev=""
+if [[ -z "$ref" ]]; then
+  dir="$repo"
+  cd "$dir"
+  # Compare with the base branch, or with origin/HEAD.
+  cmp="${base:-$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || echo HEAD)}"
+  [[ -n "$base" ]] && cmp="origin/$base"
+  prev="$(git merge-base HEAD "$cmp" 2>/dev/null || git rev-parse HEAD)"
+else
+  slots="${ANNOTATE_SLOTS:-$(dirname "$repo")/annotate-slots}"
+  dir="$slots/slot-$slot"
+  if [[ ! -d "$dir" ]]; then
+    log "Make warm slot $dir (first use: a full build)"
+    mkdir -p "$slots"
+    git -C "$repo" worktree add --detach "$dir" HEAD >/dev/null
+  fi
+  cd "$dir"
+  prev="$(git rev-parse HEAD)"
+  # A ref that is a local name or a commit needs no fetch.
+  if ! git rev-parse -q --verify "$ref^{commit}" >/dev/null; then
+    git fetch -q origin "$ref"
+    ref="FETCH_HEAD"
+  fi
+  sha="$(git rev-parse "$ref^{commit}")"
+  # --force: a slot holds no work of its own; a merge left from the last run goes.
+  git checkout -q --detach --force "$sha"
+  if [[ -n "$base" ]]; then
+    git fetch -q origin "$base"
+    git -c user.name=gate -c user.email=gate@localhost merge -q --no-edit FETCH_HEAD \
+      || { git merge --abort; echo "error: $base does not merge into $sha" >&2; exit 1; }
+  fi
+  log "Slot $slot at $(git rev-parse --short HEAD)$([[ -n "$base" ]] && echo " ($sha + $base)")"
+fi
+phase checkout "$t"
+
+# ---- 2. Choose the tests ----------------------------------------------------
+changed="$( { git diff --name-only "$prev" HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u)"
+
+choose_tests() {
+  local f stem target out=() hits
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    case "$f" in
+      Package.swift|Package.resolved) echo "__ALL__"; return ;;
+      Tests/*/*.swift)
+        target="${f#Tests/}"; target="${target%%/*}"
+        stem="$(basename "$f" .swift)"
+        # A support file (no test class of its name) means the whole target.
+        if grep -qE "class $stem\b" "$f" 2>/dev/null; then out+=("$target.$stem"); else out+=("$target"); fi ;;
+      Sources/*/*.swift|Sources/*/*/*.swift|Sources/*/*/*/*.swift)
+        target="${f#Sources/}"; target="${target%%/*}"
+        stem="$(basename "$f" .swift)"
+        # Test files that name this file or a type it declares or extends.
+        local names
+        names="$( { echo "$stem"; grep -hoE '^[[:space:]]*(public |internal |private |fileprivate |final |@MainActor )*(class|struct|enum|actor|protocol|extension) [A-Z][A-Za-z0-9_]*' "$f" 2>/dev/null \
+                    | awk '{print $NF}'; } | sort -u | paste -sd'|' -)"
+        hits="$(grep -rlwE -- "$names" Tests --include='*.swift' 2>/dev/null || true)"
+        # Else test files named after the folder (Sources/AnnotateApp/Sessions -> *Sessions*Tests).
+        if [[ -z "$hits" ]]; then
+          local folder; folder="$(basename "$(dirname "$f")")"
+          [[ "$folder" != "$target" ]] && hits="$(ls Tests/*/*"$folder"*Tests.swift 2>/dev/null || true)"
+        fi
+        if [[ -n "$hits" ]]; then
+          while IFS= read -r h; do
+            local t2="${h#Tests/}"; t2="${t2%%/*}"
+            local s2; s2="$(basename "$h" .swift)"
+            if grep -qE "class $s2\b" "$h"; then out+=("$t2.$s2"); else out+=("$t2"); fi
+          done <<< "$hits"
+        else
+          case "$target" in
+            AnnotateApp) out+=("AnnotateAppTests" "AnnotateOnboardingTests") ;;
+            annotate) out+=("AnnotateCoreTests") ;;
+            *) out+=("${target}Tests") ;;
+          esac
+        fi ;;
+    esac
+  done <<< "$changed"
+  ((${#out[@]})) && printf '%s\n' "${out[@]}" | sort -u | paste -sd'|' - || true
+}
+
+if [[ -n "$filter" ]]; then sel="$filter"
+elif ((all)); then sel="__ALL__"
+else sel="$(choose_tests)"
+fi
+# On Linux only the portable targets exist.
+if [[ "${GATE_PLATFORM:-$(uname -s)}" != Darwin && -n "$sel" && "$sel" != __ALL__ ]]; then
+  sel="$(tr '|' '\n' <<< "$sel" | grep -E '^AnnotateCoreTests' | paste -sd'|' - || true)"
+fi
+
+if ((print_only)); then
+  echo "changed files: $(wc -l <<< "$changed" | tr -d ' ')"
+  echo "tests: ${sel:-none}"
+  exit 0
+fi
+
+# ---- 3. Build once ----------------------------------------------------------
+t=$(now)
+log "Build (incremental)"
+swift build --build-tests 2>&1 | grep -vE '^\[[0-9]+/[0-9]+\] (Compiling|Write|Emitting|Linking|Applying)' || { echo "error: build failed" >&2; exit 1; }
+phase build "$t"
+
+# ---- 4. Test ----------------------------------------------------------------
+status=0
+if ((tests)); then
+  t=$(now)
+  export ANNOTATE_SILENT=1
+  if [[ "$sel" == __ALL__ ]]; then
+    log "Test: all"
+    swift test --skip-build || status=1
+  elif [[ -z "$sel" ]]; then
+    log "Test: none (no source or test change)"
+  else
+    log "Test: $sel"
+    swift test --skip-build --filter "$sel" || status=1
+  fi
+  phase tests "$t"
+fi
+
+# ---- 5. App from the same build ---------------------------------------------
+if ((app)) && ((status == 0)); then
+  t=$(now)
+  log "Assemble dist/Annotate.app (debug, native, same build)"
+  scripts/release/build-app.sh --debug --native
+  phase app "$t"
+fi
+
+# ---- Summary ----------------------------------------------------------------
+echo
+log "Gate $([[ $status == 0 ]] && echo PASS || echo FAIL) in $(( $(now) - t0 ))s at $(git rev-parse --short HEAD) ($dir)"
+printf '    %s\n' "${timings[@]}"
+exit $status
