@@ -15,7 +15,7 @@ No OAuth client is in the repository. Make one once:
 5. Give them to Annotate, then sign in:
 
 ```sh
-annotate sync config --client-id ID --client-secret SECRET
+annotate sync config --mode google --client-id ID --client-secret SECRET
 annotate sync login
 ```
 
@@ -26,6 +26,8 @@ Do not use a client in **Testing** status. Google expires its refresh tokens aft
 ### Scope
 
 Annotate asks for `drive.file` only. It can see and change only the files that it creates. It cannot read your other Drive files.
+
+Annotate creates `My Drive/Annotate` once and keeps its id in `drive.json`. Every later sync reuses that folder, so you share it one time. If you delete it, the next sync makes a new one.
 
 ### Folder layout in Drive
 
@@ -55,18 +57,22 @@ Uploads are resumable. After a network loss, Annotate asks Drive how many bytes 
 ### Commands
 
 ```sh
-annotate sync config [--destination google|drive_folder] [--client-id ID] [--client-secret SECRET] [--drive-folder PATH] [--auto on|off]
+annotate sync config [--mode off|google|drive-folder] [--client-id ID] [--client-secret SECRET] [--folder PATH] [--json]
 annotate sync login
 annotate sync logout
 annotate sync status [--json]
-annotate sync now [SESSION] [--destination google|drive_folder] [--json]
+annotate sync now [SESSION] [--destination google|drive-folder] [--json]
 annotate sync retry [JOB]
+annotate sync share EMAIL [--role reader|commenter|writer] [--no-email]
+annotate sync pull [--from PATH] [--to PATH] [--json]
 ```
 
-- `sync now SESSION` adds the session to the queue and runs the queue. Without `SESSION`, it runs the jobs that are due.
-- `sync status` shows the account, the destination and each job.
-- `sync retry` runs failed jobs again. `JOB` limits it to one job.
+- `sync config --mode` sets `sync_mode` in `settings.json`. The app reads the same value.
+- `sync now SESSION` adds the session to the queue and runs the queue. Without `SESSION`, it runs the jobs that are due. Exit code 1 when a job does not finish.
+- `sync status` shows the account, the mode and each job.
+- `sync retry` queues failed and waiting jobs again. `JOB` limits it to one job.
 - `sync logout` revokes the grant at Google and deletes the local tokens.
+- `sync share` and `sync pull`: see "Share sessions with a teammate".
 
 ### Sync queue
 
@@ -88,21 +94,58 @@ Each job is one session and one destination. Its states:
 | `done` | All files are at the destination |
 | `failed` | Stopped. Run `annotate sync retry`. |
 
-### Drive-folder fallback
+### Drive-folder mode
 
 Use this mode when you have no OAuth client. It needs Google Drive for desktop.
 
 ```sh
-annotate sync config --destination drive_folder
+annotate sync config --mode drive-folder
 ```
 
-Annotate finds `~/Library/CloudStorage/GoogleDrive-*/My Drive`. To choose another folder:
+Annotate finds `~/Library/CloudStorage/GoogleDrive-*/My Drive` and copies each finished session into `My Drive/Annotate/<session id>/`. To use another synced folder, for example a shared one:
 
 ```sh
-annotate sync config --destination drive_folder --drive-folder "PATH/My Drive"
+annotate sync config --mode drive-folder --folder "~/Library/CloudStorage/GoogleDrive-me@example.com/My Drive/Team sessions"
 ```
 
-Annotate copies the finished session into `My Drive/Annotate/<session id>/`. Google's app uploads it. Annotate shows no upload progress in this mode.
+Each file is copied to a hidden temporary name and then renamed, so Google's app never uploads half a file. Google's app does the upload. Annotate shows no upload progress in this mode.
+
+## Share sessions with a teammate
+
+Annotate has no server. Sessions go from your Mac to Drive, and from Drive to your teammate's Mac. Your teammate opens `SESSION.md` or `review.html` from their copy.
+
+The `drive.file` scope decides which flows work:
+
+| Flow | Works | Why |
+| --- | --- | --- |
+| Google mode, you share the `Annotate` folder that Annotate made | Yes | Annotate created the folder, so it can write into it. |
+| Google mode, upload into a folder that someone else made | No | `drive.file` cannot write into a folder that Annotate did not create. |
+| Drive-folder mode into any synced folder, shared ones too | Yes | Google Drive for desktop does the upload with your full Drive access. |
+| Teammate pulls through Google Drive for desktop | Yes | Their Drive app downloads the files. Annotate reads them on disk. |
+| Teammate pulls through the Drive API with `drive.file` | No | Their Annotate did not create your files, so it cannot see them. |
+
+### Steps
+
+You:
+
+```sh
+annotate sync share buddy@example.com              # Google mode: shares My Drive/Annotate as reader
+```
+
+In Drive-folder mode, share the folder in the Drive web page instead.
+
+Your teammate:
+
+1. Install Google Drive for desktop and sign in.
+2. In Drive on the web, open **Shared with me**, right-click the `Annotate` folder, and select **Organize > Add shortcut**. Put the shortcut in **My Drive**.
+3. Pull the sessions:
+
+```sh
+annotate sync config --folder "~/Library/CloudStorage/GoogleDrive-buddy@example.com/My Drive/Annotate"
+annotate sync pull
+```
+
+`sync pull` copies each complete session that is new or changed into the local sessions folder (`~/Movies/Annotate` by default). A session is complete when `session.json` reads and its recordings exist. Sessions that are still uploading are skipped and come with the next pull. Pull never deletes and never writes to Drive.
 
 ## Environment variables
 
