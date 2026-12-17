@@ -88,6 +88,16 @@ Pen off: template outline A. Pen live: the full-color gradient A (not a template
 is obvious. Recording: the A with a small coral dot. Render both at 18 pt @1x and @2x; update
 `Brand/menubar/*.svg|png` and `MarkIcon.swift`, and the docs image test.
 
+### Menu bar panel
+
+A click on the A opens a small panel (288 pt wide, `StatusPanel.swift`) in the onboarding look,
+light and dark from `Palette`. Top to bottom: the gradient A, "Annotate" and one status word
+(Ready, Pen live, or the moment count while recording); a coral **Record** button ("Stop 12:04"
+while recording); a card with the Pen switch, its hotkey and Screen / Whiteboard / Playground;
+"Open Sessions"; a footer with Settings and Quit. Ink lifetime and About moved out: they live in
+Settings > General. The panel is built once at launch, shows without animation, and every change
+redraws under 200 ms (`StatusPanelTests`). Esc or a click outside closes it.
+
 ## 7. Accessibility
 
 - Every control has a label; icon buttons have help text; rows are one element with a full sentence
