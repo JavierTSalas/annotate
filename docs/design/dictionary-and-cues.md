@@ -29,6 +29,9 @@ public protocol AIProvider: Sendable {
 - Detection finds what is installed (the Mac app does not get the shell PATH; reuse the lookup of
   `SessionInsights`). No provider is preferred in code: the first run lists what was found and the person
   picks. Settings > AI shows each provider with its state, a model field and a "Test" button.
+  "Test" runs `AISelfTest.run(provider:model:)`: one call with a fixed sentence and no text of a session,
+  no retry, at most one repair turn. The row then shows `Report.line`: "Works. 1.2 s, <model>." or the
+  problem, ready to read. The click beside the name of the destination is the yes for that one call.
 - **Reliable structured output**, the way the Prospector repo does it (`src/agent/schema.ts`,
   `src/agent/providers/openrouter.ts`, `retry.ts`). The pattern, to write again in Swift (copy no code):
   1. The answer is never free text. Each job has one terminal tool, for example `submit_dictionary_terms`,
