@@ -97,6 +97,7 @@ phase checkout "$t"
 # ---- 2. Choose the tests ----------------------------------------------------
 changed="$( { git diff --name-only "$prev" HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u)"
 
+common='Action|Coordinator|Config|Entry|Error|Event|Filter|Group|Header|Helper|Option|Options|Result|Section|Settings|Status|Target|Button|Content|Context|Detail|Layout|Metrics|Preview|Record|Session|Sessions|Source|Storage|Summary|Window'
 choose_tests() {
   local f stem target out=() hits
   while IFS= read -r f; do
@@ -106,26 +107,42 @@ choose_tests() {
       Tests/*/*.swift)
         target="${f#Tests/}"; target="${target%%/*}"
         stem="$(basename "$f" .swift)"
-        # A support file (no test class of its name) means the whole target.
-        if grep -qE "class $stem\b" "$f" 2>/dev/null; then out+=("$target.$stem"); else out+=("$target"); fi ;;
+        if grep -qE "class $stem\b" "$f" 2>/dev/null; then out+=("$target.$stem")
+        else
+          # A support file: the test classes of its target that use its types, else the target.
+          local sn sh
+          sn="$( { echo "$stem"; grep -hoE '^[[:space:]]*(final |private |fileprivate |@MainActor )*(class|struct|enum|actor|protocol|func) [A-Za-z][A-Za-z0-9_]*' "$f" 2>/dev/null \
+                  | awk '{print $NF}'; } | awk 'length($0) >= 6' | sort -u | paste -sd'|' -)"
+          sh="$(grep -lwE -- "$sn" "Tests/$target"/*Tests.swift 2>/dev/null || true)"
+          if [[ -n "$sh" ]]; then
+            while IFS= read -r h; do out+=("$target.$(basename "$h" .swift)"); done <<< "$sh"
+          else out+=("$target"); fi
+        fi ;;
       Sources/*/*.swift|Sources/*/*/*.swift|Sources/*/*/*/*.swift)
         target="${f#Sources/}"; target="${target%%/*}"
         stem="$(basename "$f" .swift)"
-        # Test files that name this file or a type it declares or extends.
+        # Test classes that name this file or a type it declares. Extensions and
+        # short, common names (View, Row, Entry...) would match unrelated tests.
         local names
-        names="$( { echo "$stem"; grep -hoE '^[[:space:]]*(public |internal |private |fileprivate |final |@MainActor )*(class|struct|enum|actor|protocol|extension) [A-Z][A-Za-z0-9_]*' "$f" 2>/dev/null \
-                    | awk '{print $NF}'; } | sort -u | paste -sd'|' -)"
-        hits="$(grep -rlwE -- "$names" Tests --include='*.swift' 2>/dev/null || true)"
-        # Else test files named after the folder (Sources/AnnotateApp/Sessions -> *Sessions*Tests).
+        names="$( { echo "$stem"; grep -hoE '^[[:space:]]*(public |internal |private |fileprivate |final |@MainActor )*(class|struct|enum|actor|protocol) [A-Z][A-Za-z0-9_]*' "$f" 2>/dev/null \
+                    | awk '{print $NF}'; } | awk 'length($0) >= 6' \
+                    | grep -vxE "$common" | sort -u | paste -sd'|' -)"
+        hits=""
+        [[ -n "$names" ]] && hits="$(grep -rlwE -- "$names" Tests --include='*Tests.swift' 2>/dev/null || true)"
+        # Else test classes named after the folder in the same target's tests (Sessions -> Sessions*Tests, Agents -> Agent*Tests).
         if [[ -z "$hits" ]]; then
-          local folder; folder="$(basename "$(dirname "$f")")"
-          [[ "$folder" != "$target" ]] && hits="$(ls Tests/*/*"$folder"*Tests.swift 2>/dev/null || true)"
+          local folder; folder="$(basename "$(dirname "$f")")"; folder="${folder%s}"
+          local tdirs="Tests/${target}Tests"
+          [[ "$target" == AnnotateApp ]] && tdirs="Tests/AnnotateAppTests Tests/AnnotateOnboardingTests"
+          if [[ "$folder" != "${target%s}" ]]; then
+            hits="$(for d in $tdirs; do ls "$d/$folder"*Tests.swift 2>/dev/null; done || true)"
+          fi
         fi
         if [[ -n "$hits" ]]; then
           while IFS= read -r h; do
             local t2="${h#Tests/}"; t2="${t2%%/*}"
             local s2; s2="$(basename "$h" .swift)"
-            if grep -qE "class $s2\b" "$h"; then out+=("$t2.$s2"); else out+=("$t2"); fi
+            grep -qE "class $s2\b" "$h" && out+=("$t2.$s2")
           done <<< "$hits"
         else
           case "$target" in
