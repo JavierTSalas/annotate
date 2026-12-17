@@ -124,7 +124,8 @@ final class SessionHost {
                 try await capture.start(store: store)
             } catch {
                 lastError = "The recording did not start: \(error)"
-                onChange?()
+                // No recording: close the session now, so that no empty folder stays open.
+                await end()
                 return
             }
         }
