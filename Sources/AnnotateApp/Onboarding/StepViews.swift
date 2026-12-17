@@ -24,7 +24,7 @@ struct DrawStep: View {
                         Image(systemName: "arrow.up.left").font(.system(size: 12, weight: .semibold))
                         Text("Circle the sun to continue").font(.system(size: 13, weight: .medium))
                     }
-                    .foregroundStyle(BrandTokens.coralHover)
+                    .foregroundStyle(BrandTokens.coralText)
                     .frame(height: 40)
                     .transition(.opacity)
                 }
@@ -374,7 +374,7 @@ struct HotkeyStep: View {
             }
             Text(statusText)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(tryout.state == .idle ? BrandTokens.textSecondary : BrandTokens.coralHover)
+                .foregroundStyle(tryout.state == .idle ? BrandTokens.textSecondary : BrandTokens.coralText)
                 .contentTransition(.opacity)
                 .animation(BrandTokens.easeOut, value: tryout.state)
         }
@@ -499,7 +499,7 @@ struct ScreenRecordingStep: View {
                         Text("Annotate").font(.system(size: 15, weight: .medium))
                         Spacer()
                         Capsule()
-                            .fill(found ? BrandTokens.coral : Color.white.opacity(0.16))
+                            .fill(found ? BrandTokens.coral : BrandTokens.line(light: 0.14, dark: 0.16))
                             .frame(width: 44, height: 26)
                             .overlay(Circle().fill(.white).padding(3).frame(width: 26), alignment: found ? .trailing : .leading)
                             .animation(BrandTokens.easeOut, value: found)
@@ -595,7 +595,7 @@ struct MicrophoneStep: View {
                 BrandTokens.ground
                 VStack(alignment: .leading, spacing: 18) {
                     trackRow("Me", color: BrandTokens.coral, live: status == .granted ? level.level : nil, seed: 1)
-                    trackRow("Others", color: Color.white.opacity(0.55), live: nil, seed: 7)
+                    trackRow("Others", color: BrandTokens.line(light: 0.4, dark: 0.55), live: nil, seed: 7)
                     Text("Two tracks. Two speakers in the transcript.")
                         .font(.system(size: 13)).foregroundStyle(BrandTokens.textTertiary)
                 }
@@ -863,7 +863,7 @@ struct MeetTipStep: View {
         VStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(BrandTokens.raised)
-                .overlay(RoundedRectangle(cornerRadius: 5).fill(Color.white.opacity(0.1)).padding(inset))
+                .overlay(RoundedRectangle(cornerRadius: 5).fill(BrandTokens.line(light: 0.07, dark: 0.1)).padding(inset))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(selected ? BrandTokens.coral : BrandTokens.hairline, lineWidth: selected ? 2.5 : 1))
                 .frame(height: 96)

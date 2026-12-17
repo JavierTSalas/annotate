@@ -129,7 +129,7 @@ private struct BrowserChip: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 36)
-        .background(Capsule().fill(Color.white.opacity(0.06)))
+        .background(Capsule().fill(BrandTokens.line(light: 0.05, dark: 0.06)))
         .overlay(Capsule().strokeBorder(border))
         .contentShape(Capsule())
         .animation(BrandTokens.easeOut, value: granted)
