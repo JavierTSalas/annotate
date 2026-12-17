@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; object-src 'none'; frame-src 'none'">
+<title>Meeting review · Annotate</title>
+<!--
+  Annotate meeting review. One self-contained page: no CDN, no network.
+  It reads review-data.js from the same folder. Source: Viewer/review.html.
+  Generate it with: annotate sessions render SESSION
+-->
+<style>
+:root {
+  --coral: #FF5B45; --coral-hover: #FF7A66; --coral-press: #E2412D;
+  --ground: #0A0A0C; --surface: #141417; --raised: #1F1F23; --hairline: rgba(255,255,255,.08);
+  --text: #F5F5F7; --text2: #A1A1A8; --text3: #8A8A93; --on-coral: #0A0A0C;
+  --me: #E4E4EA; --others: #6E9BFF;
+  --ease: cubic-bezier(.2,.9,.25,1);
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, "Segoe UI", sans-serif;
+  --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--ground); color: var(--text); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.label { font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); }
+.muted { color: var(--text2); }
+.hidden { display: none !important; }
+
+/* Header */
+header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; border-bottom: 1px solid var(--hairline); background: var(--surface); position: sticky; top: 0; z-index: 20; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text2); text-decoration: none; flex: none; }
+.brand svg { width: 26px; height: 26px; }
+.titles { min-width: 0; flex: 1; }
+.titles h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta { color: var(--text2); font-size: 13px; display: flex; gap: 14px; flex-wrap: wrap; }
+.talk { flex: none; width: 260px; }
+.talk-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--raised); margin: 6px 0 4px; }
+.talk-bar span { display: block; height: 100%; }
+.talk-legend { display: flex; justify-content: space-between; font-size: 13px; color: var(--text2); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; background: var(--raised); border: 1px solid var(--hairline); font-size: 13px; transition: transform 80ms var(--ease), background 120ms; white-space: nowrap; }
+.btn:hover { background: #2A2A30; }
+.btn:active { transform: scale(.96); }
+
+/* Layout */
+main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; padding: 20px 24px 40px; max-width: 1680px; margin: 0 auto; }
+@media (max-width: 1100px) { main { grid-template-columns: 1fr; } .side { position: static !important; height: 560px !important; } .talk { display: none; } }
+.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 14px; }
+.col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+/* Player */
+.player { overflow: hidden; }
+.stage { position: relative; background: #000; aspect-ratio: 16 / 10; max-height: 58vh; width: 100%; display: flex; align-items: center; justify-content: center; }
+.stage video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; cursor: pointer; }
+.stage-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 24px; color: var(--text2); background: var(--surface); }
+.stage-msg strong { color: var(--text); font-size: 17px; font-weight: 600; }
+.stage-msg img { max-width: 70%; max-height: 60%; border-radius: 8px; border: 1px solid var(--hairline); }
+.controls { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--hairline); }
+.icon-btn { width: 34px; height: 34px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: var(--text); transition: transform 80ms var(--ease), background 120ms; }
+.icon-btn:hover { background: var(--raised); }
+.icon-btn:active { transform: scale(.96); }
+.icon-btn svg { width: 18px; height: 18px; fill: currentColor; }
+.play { background: var(--text); color: var(--ground); }
+.play:hover { background: #fff; }
+.clock { color: var(--text2); }
+.clock b { color: var(--text); font-weight: 400; }
+.spacer { flex: 1; }
+select { font: inherit; font-size: 13px; color: var(--text); background: var(--raised); border: 1px solid var(--hairline); border-radius: 8px; padding: 6px 8px; }
+.kbd-hint { color: var(--text3); font-size: 12px; }
+
+/* Timeline */
+.timeline { padding: 14px 16px 10px; }
+.tl-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.lanes { position: relative; }
+.lane { display: grid; grid-template-columns: 84px 1fr; align-items: center; height: 30px; }
+.lane-name { font-size: 13px; color: var(--text2); white-space: nowrap; }
+.track { position: relative; height: 16px; background: rgba(255,255,255,.035); border-radius: 4px; cursor: pointer; }
+.lane.moments .track { height: 22px; background: none; }
+.seg { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; min-width: 2px; opacity: .85; }
+.seg.me { background: var(--me); }
+.seg.others { background: var(--others); }
+.seg.dim { opacity: .18; }
+.seg.hit { opacity: 1; box-shadow: 0 0 0 1px var(--text); }
+.marker { position: absolute; top: 0; width: 22px; height: 22px; margin-left: -11px; border-radius: 6px 6px 6px 1px; background: var(--coral); color: var(--on-coral); font: 600 11px/22px var(--sans); text-align: center; transform: rotate(0); transition: transform 80ms var(--ease); }
+.marker:hover, .marker.active { transform: scale(1.15); }
+.marker.active { box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--coral); }
+.hitmark { position: absolute; top: -3px; width: 2px; height: 22px; background: #FFD28A; margin-left: -1px; pointer-events: none; }
+.axis { position: relative; height: 18px; margin-left: 84px; color: var(--text3); }
+.axis span { position: absolute; transform: translateX(-50%); font-size: 11px; font-family: var(--mono); }
+.axis span:first-child { transform: none; }
+.playhead { position: absolute; top: 0; bottom: 18px; width: 2px; margin-left: -1px; background: var(--coral); pointer-events: none; box-shadow: 0 0 8px rgba(255,91,69,.6); }
+.hoverline { position: absolute; top: 0; bottom: 18px; width: 1px; background: rgba(255,255,255,.35); pointer-events: none; }
+.hovertime { position: absolute; top: -22px; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--hairline); border-radius: 6px; padding: 0 6px; font-size: 11px; pointer-events: none; white-space: nowrap; }
+.tip { position: fixed; z-index: 50; width: 280px; background: var(--raised); border: 1px solid var(--hairline); border-radius: 12px; padding: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.5); pointer-events: none; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.tip .shot { border-radius: 6px; }
+.tip p { margin: 6px 2px 0; font-size: 13px; }
+
+/* Screenshot with ink box */
+.shot { position: relative; aspect-ratio: 16 / 10; background: #000 center / contain no-repeat; border-radius: 8px; overflow: hidden; }
+.shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.shot .inkbox { position: absolute; border: 2px dashed rgba(255,91,69,.9); border-radius: 6px; display: none; }
+.shot.noimg .inkbox { display: block; }
+.shot.noimg::after { content: "No screenshot"; position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: var(--text3); }
+.shot.noimg { background: repeating-linear-gradient(45deg, #17171b, #17171b 10px, #1b1b20 10px, #1b1b20 20px); }
+
+/* Moments */
+.moments-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 2px; }
+.moments-head h2, .side h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.moment { padding: 12px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; transition: border-color 120ms; scroll-margin-top: 90px; }
+.moment:hover { border-color: rgba(255,255,255,.2); }
+.moment.active { border-color: var(--coral); }
+.mtop { display: flex; align-items: center; gap: 10px; }
+.mnum { width: 24px; height: 24px; border-radius: 6px 6px 6px 1px; background: var(--coral); color: var(--on-coral); font-weight: 600; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.mtime { color: var(--coral-hover); }
+.mink { font-size: 13px; color: var(--text2); }
+.said { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.said li { display: grid; grid-template-columns: 58px 1fr; gap: 8px; }
+.said .who { font-size: 12px; font-weight: 600; padding-top: 2px; }
+.who.me { color: var(--me); } .who.others { color: var(--others); }
+.mactions { display: flex; gap: 8px; margin-top: auto; }
+.empty { padding: 24px; color: var(--text2); text-align: center; }
+
+/* Transcript side panel */
+.side { position: sticky; top: 90px; height: calc(100vh - 110px); display: flex; flex-direction: column; overflow: hidden; }
+.side-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 10px; }
+.searchrow { display: flex; gap: 8px; align-items: center; }
+.search { flex: 1; position: relative; }
+.search input { width: 100%; font: inherit; font-size: 14px; color: var(--text); background: var(--ground); border: 1px solid var(--hairline); border-radius: 8px; padding: 7px 10px 7px 30px; }
+.search svg { position: absolute; left: 9px; top: 9px; width: 14px; height: 14px; fill: var(--text3); }
+.count { font-size: 12px; color: var(--text3); min-width: 64px; text-align: right; }
+.lines { position: relative; overflow-y: auto; flex: 1; padding: 8px 8px 40px; scroll-behavior: smooth; }
+.line { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: background 120ms; }
+.line:hover { background: rgba(255,255,255,.04); }
+.line.active { background: rgba(255,255,255,.07); box-shadow: inset 2px 0 0 var(--coral); }
+.line .t { color: var(--text3); padding-top: 2px; }
+.line .who { display: block; font-size: 12px; font-weight: 600; }
+.line .text { color: var(--text); }
+.line.past .text { color: var(--text2); }
+.line.miss { display: none; }
+.mline { display: flex; align-items: center; gap: 8px; margin: 4px 10px; padding: 6px 8px; border-radius: 8px; border: 1px dashed rgba(255,91,69,.45); font-size: 13px; color: var(--coral-hover); cursor: pointer; }
+.mline .mnum { width: 20px; height: 20px; font-size: 11px; }
+mark { background: rgba(255,210,138,.28); color: inherit; border-radius: 3px; box-shadow: 0 0 0 1px rgba(255,210,138,.5); }
+mark.current { background: rgba(255,210,138,.6); }
+.follow { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px); opacity: 0; background: var(--text); color: var(--ground); padding: 8px 14px; border-radius: 10px; font-size: 14px; font-weight: 500; transition: all 150ms var(--ease); pointer-events: none; z-index: 60; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.fatal { max-width: 560px; margin: 15vh auto; padding: 32px; text-align: center; }
+.fatal code { font-family: var(--mono); font-size: 13px; background: var(--raised); padding: 2px 6px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 100ms !important; scroll-behavior: auto !important; } }
+</style>
+<script src="review-data.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  "use strict";
+  var D = window.ANNOTATE_REVIEW;
+  var app = document.getElementById("app");
+
+  // ---------- helpers ----------
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      var v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k === "html") n.innerHTML = v;
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
+      else if (k === "style") n.style.cssText = v;
+      else n.setAttribute(k, v === true ? "" : v);
+    }
+    (kids || []).forEach(function (c) { if (c != null) n.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function svg(path, vb) { return '<svg viewBox="' + (vb || "0 0 24 24") + '" aria-hidden="true"><path d="' + path + '"/></svg>'; }
+  var ICON = {
+    play: svg("M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"),
+    pause: svg("M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"),
+    back: svg("M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"),
+    fwd: svg("M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"),
+    full: svg("M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"),
+    search: svg("M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.42 1.4-5.39-5.38A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"),
+    link: svg("M10.6 13.4a1 1 0 0 1 0-1.4l3.5-3.5a1 1 0 1 1 1.4 1.4L12 13.4a1 1 0 0 1-1.4 0zM8 18a3 3 0 0 1-2.1-5.1l2.5-2.5 1.4 1.4-2.5 2.5a1 1 0 0 0 1.4 1.4l2.5-2.5 1.4 1.4-2.5 2.5A3 3 0 0 1 8 18zm6.2-4.4-1.4-1.4 2.5-2.5a1 1 0 0 0-1.4-1.4l-2.5 2.5-1.4-1.4 2.5-2.5a3 3 0 0 1 4.2 4.2z"),
+    copy: svg("M8 3h10a2 2 0 0 1 2 2v12h-2V5H8zM5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm0 2v10h10V9z")
+  };
+  var MARK = '<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#FF5B45" stop-opacity=".25"/><stop offset=".45" stop-color="#FF5B45"/></linearGradient></defs><path d="M10 52 L32 12 L54 52" fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  function pad(n, w) { n = String(n); while (n.length < w) n = "0" + n; return n; }
+  function clock(ms) {
+    ms = Math.max(0, Math.floor(ms || 0));
+    var s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+    s = s % 60;
+    return (h ? h + ":" + pad(m, 2) : m) + ":" + pad(s, 2);
+  }
+  function name(sp) { return sp === "me" ? "Me" : sp === "others" ? "Others" : sp; }
+  function toast(text) {
+    var t = document.getElementById("toast");
+    t.textContent = text; t.classList.add("show");
+    clearTimeout(toast.timer); toast.timer = setTimeout(function () { t.classList.remove("show"); }, 1600);
+  }
+  function copy(text, done) {
+    function fallback() {
+      var ta = el("textarea", { style: "position:fixed;opacity:0" }); ta.value = text;
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); toast(done); } catch (e) { toast("Copy failed"); }
+      ta.remove();
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { toast(done); }, fallback);
+    else fallback();
+  }
+  function pageURL(hash) { return location.href.split("#")[0] + "#" + hash; }
+  function shotURL(path) { return path ? path.split("/").map(encodeURIComponent).join("/") : null; }
+
+  if (!D) {
+    app.appendChild(el("div", { class: "card fatal" }, [
+      el("h1", { text: "No session data" }),
+      el("p", { class: "muted", html: "This page reads <code>review-data.js</code> from its folder. The file is missing. It may still sync from Drive. To make it again, run <code>annotate sessions render SESSION</code>." })
+    ]));
+    return;
+  }
+
+  var segs = D.segments || [], moments = D.moments || [];
+  var durMs = D.duration_ms || 0;
+  function extent() {
+    var last = 0;
+    segs.forEach(function (s) { last = Math.max(last, s.end_ms); });
+    moments.forEach(function (m) { last = Math.max(last, m.at_ms); });
+    return Math.max(durMs, last, 1000);
+  }
+  document.title = D.session.title + " · Annotate";
+
+  // ---------- header ----------
+  var started = new Date(D.session.started_at);
+  var dateText = isNaN(started) ? D.session.started_at : started.toLocaleString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  var lengthNode = el("span", { class: "mono", text: durMs ? clock(durMs) : "" });
+  var talk = {}; (D.talk || []).forEach(function (t) { talk[t.speaker] = t; });
+  var talkNode = null;
+  if (D.has_transcript) {
+    var me = Math.round(((talk.me || {}).share || 0) * 100), others = 100 - me;
+    talkNode = el("div", { class: "talk", title: "Share of talk time" }, [
+      el("div", { class: "label", text: "Talk time" }),
+      el("div", { class: "talk-bar" }, [el("span", { style: "width:" + me + "%;background:var(--me)" }), el("span", { style: "width:" + others + "%;background:var(--others)" })]),
+      el("div", { class: "talk-legend" }, [
+        el("span", {}, [el("i", { class: "dot", style: "background:var(--me)" }), "Me " + me + "%"]),
+        el("span", {}, [el("i", { class: "dot", style: "background:var(--others)" }), "Others " + others + "%"])
+      ])
+    ]);
+  }
+  var header = el("header", {}, [
+    el("span", { class: "brand", html: MARK, title: "Annotate" }),
+    el("div", { class: "titles" }, [
+      el("h1", { text: D.session.title }),
+      el("div", { class: "meta" }, [
+        el("span", { text: dateText }), lengthNode,
+        el("span", { text: moments.length + (moments.length === 1 ? " moment" : " moments") }),
+        D.has_transcript ? null : el("span", { text: "No transcript" })
+      ])
+    ]),
+    talkNode,
+    el("button", { class: "btn", html: ICON.link + "Copy link at " , onclick: function () { copy(pageURL("t=" + (P.time() / 1000).toFixed(1)), "Link copied"); } }, [el("span", { class: "mono", id: "linktime", text: "0:00" })])
+  ]);
+  app.appendChild(header);
+
+  // ---------- player ----------
+  var main = el("main"), left = el("div", { class: "col" });
+  main.appendChild(left); app.appendChild(main);
+
+  var stage = el("div", { class: "stage" });
+  var video = null, stageMsg = null;
+  var P = { t: 0, playing: false, hasVideo: false };
+  P.time = function () { return P.hasVideo ? video.currentTime * 1000 : P.t; };
+  P.seek = function (ms, play) {
+    ms = Math.max(0, Math.min(ms, extent()));
+    if (P.hasVideo) { video.currentTime = ms / 1000; if (play) video.play().catch(function () {}); }
+    else P.t = ms;
+    update(true);
+  };
+  P.toggle = function () {
+    if (!P.hasVideo) return;
+    if (video.paused) video.play().catch(function () {}); else video.pause();
+  };
+  P.rate = function (r) { if (P.hasVideo) video.playbackRate = r; };
+
+  function showStageMsg(title, text, img) {
+    if (stageMsg) stageMsg.remove();
+    stageMsg = el("div", { class: "stage-msg" }, [img ? el("img", { src: img, alt: "" }) : null, el("strong", { text: title }), el("span", { text: text })]);
+    stage.appendChild(stageMsg);
+  }
+
+  if (D.video) {
+    video = el("video", { preload: "metadata", playsinline: true, src: D.video.file.split("/").map(encodeURIComponent).join("/") });
+    stage.appendChild(video);
+    P.hasVideo = true;
+    video.addEventListener("click", function () { P.toggle(); });
+    video.addEventListener("loadedmetadata", function () {
+      // Play the mix. Safari exposes audio tracks; other browsers play track 1, the mix.
+      var want = (D.video.audio_track || 1) - 1;
+      if (video.audioTracks && video.audioTracks.length > want) for (var i = 0; i < video.audioTracks.length; i++) video.audioTracks[i].enabled = (i === want);
+      if (!durMs && isFinite(video.duration)) { durMs = video.duration * 1000; lengthNode.textContent = clock(durMs); drawTimeline(); }
+      applyHash();
+    });
+    video.addEventListener("error", function () {
+      P.hasVideo = false; video.classList.add("hidden");
+      showStageMsg("The recording does not play", "The file " + D.video.file + " is missing or still syncing, or this browser cannot play it. The timeline, moments and transcript still work.");
+      update(true);
+      applyHash();
+    });
+    ["play", "pause", "timeupdate", "ratechange", "seeked"].forEach(function (e) { video.addEventListener(e, function () { update(e !== "timeupdate"); }); });
+  } else {
+    var firstShot = moments.length ? shotURL(moments[0].screenshot) : null;
+    showStageMsg("No recording", moments.length ? "This session has moments only. Click a moment or a line to see it." : "This session has no recording.", firstShot);
+  }
+
+  var playBtn = el("button", { class: "icon-btn play", "aria-label": "Play", title: "Play or pause (space, K)", html: ICON.play, onclick: function () { P.toggle(); } });
+  var nowNode = el("b", { text: "0:00" });
+  var rateSel = el("select", { "aria-label": "Speed", title: "Speed" });
+  [0.75, 1, 1.25, 1.5, 1.75, 2].forEach(function (r) { var o = el("option", { value: r, text: r + "×" }); if (r === 1) o.selected = true; rateSel.appendChild(o); });
+  rateSel.addEventListener("change", function () { P.rate(parseFloat(rateSel.value)); });
+  var controls = el("div", { class: "controls" }, [
+    el("button", { class: "icon-btn", "aria-label": "Back 10 seconds", title: "Back 10 s (J)", html: ICON.back, onclick: function () { P.seek(P.time() - 10000); } }),
+    playBtn,
+    el("button", { class: "icon-btn", "aria-label": "Forward 10 seconds", title: "Forward 10 s (L)", html: ICON.fwd, onclick: function () { P.seek(P.time() + 10000); } }),
+    el("span", { class: "clock mono" }, [nowNode, el("span", { id: "durclock", text: " / " + clock(extent()) })]),
+    el("span", { class: "spacer" }),
+    el("span", { class: "kbd-hint", text: "Space · J K L · ← → · / to search" }),
+    rateSel,
+    el("button", { class: "icon-btn", "aria-label": "Full screen", title: "Full screen", html: ICON.full, onclick: function () { var t = video || stage; (t.requestFullscreen || t.webkitRequestFullscreen || t.webkitEnterFullscreen || function () {}).call(t); } })
+  ]);
+  if (!D.video) controls.querySelectorAll("button, select").forEach(function (b) { if (b.getAttribute("aria-label") !== "Back 10 seconds" && b.getAttribute("aria-label") !== "Forward 10 seconds") b.disabled = true; });
+  left.appendChild(el("section", { class: "card player", "aria-label": "Recording" }, [stage, controls]));
+
+  // ---------- timeline ----------
+  var tlCard = el("section", { class: "card timeline", "aria-label": "Timeline" });
+  var lanes = el("div", { class: "lanes" });
+  var playhead = el("div", { class: "playhead" }), hoverline = el("div", { class: "hoverline hidden" }, [el("span", { class: "hovertime mono" })]);
+  var tip = el("div", { class: "tip hidden" });
+  document.body.appendChild(tip);
+  tlCard.appendChild(el("div", { class: "tl-head" }, [el("span", { class: "label", text: "Timeline" }), el("span", { class: "label", id: "tlhint", text: "" })]));
+  tlCard.appendChild(lanes);
+  left.appendChild(tlCard);
+  var segNodes = [], markerNodes = [];
+
+  function pct(ms) { return (100 * ms / extent()).toFixed(4) + "%"; }
+  function trackTime(track, ev) {
+    var r = track.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * extent();
+  }
+  function shotNode(m, big) {
+    var box = m.ink_box;
+    var node = el("div", { class: "shot" + (m.screenshot ? "" : " noimg") });
+    if (box) node.appendChild(el("div", { class: "inkbox", style: "left:" + box[0] * 100 + "%;top:" + box[1] * 100 + "%;width:" + (box[2] - box[0]) * 100 + "%;height:" + (box[3] - box[1]) * 100 + "%" }));
+    if (m.screenshot) {
+      var img = el("img", { src: shotURL(m.screenshot), alt: "Screenshot of moment " + m.index, loading: big ? "lazy" : "eager" });
+      img.addEventListener("error", function () { img.remove(); node.classList.add("noimg"); });
+      img.addEventListener("load", function () { if (img.naturalWidth < 8) { img.remove(); node.classList.add("noimg"); } });
+      node.appendChild(img);
+    }
+    return node;
+  }
+  function drawTimeline() {
+    lanes.innerHTML = ""; segNodes = []; markerNodes = [];
+    var speakers = ["me", "others"];
+    if (D.has_transcript) speakers.forEach(function (sp) {
+      var track = el("div", { class: "track", "data-speaker": sp });
+      segs.forEach(function (s, i) {
+        if (s.speaker !== sp) return;
+        var n = el("div", { class: "seg " + sp, style: "left:" + pct(s.at_ms) + ";width:" + pct(s.end_ms - s.at_ms), title: name(sp) + " · " + clock(s.at_ms) + " · " + s.text });
+        n.dataset.i = i; segNodes[i] = n; track.appendChild(n);
+      });
+      lanes.appendChild(el("div", { class: "lane" }, [el("span", { class: "lane-name" }, [el("i", { class: "dot", style: "background:var(--" + sp + ")" }), name(sp)]), track]));
+    });
+    var mtrack = el("div", { class: "track" });
+    moments.forEach(function (m, i) {
+      var n = el("button", { class: "marker", style: "left:" + pct(m.at_ms), text: String(m.index), "aria-label": "Moment " + m.index + " at " + clock(m.at_ms) });
+      n.addEventListener("click", function (ev) { ev.stopPropagation(); goMoment(m, true); });
+      n.addEventListener("mouseenter", function () { showTip(m, n); });
+      n.addEventListener("mouseleave", function () { tip.classList.add("hidden"); });
+      n.addEventListener("focus", function () { showTip(m, n); });
+      n.addEventListener("blur", function () { tip.classList.add("hidden"); });
+      markerNodes[i] = n; mtrack.appendChild(n);
+    });
+    lanes.appendChild(el("div", { class: "lane moments" }, [el("span", { class: "lane-name" }, ["Moments"]), mtrack]));
+    var axis = el("div", { class: "axis" });
+    var total = extent(), steps = [10e3, 15e3, 30e3, 60e3, 120e3, 300e3, 600e3, 900e3, 1800e3, 3600e3], step = steps[steps.length - 1];
+    for (var k = 0; k < steps.length; k++) if (total / steps[k] <= 8) { step = steps[k]; break; }
+    for (var t = 0; t <= total; t += step) axis.appendChild(el("span", { style: "left:" + pct(t), text: clock(t) }));
+    lanes.appendChild(axis);
+    lanes.appendChild(playhead); lanes.appendChild(hoverline);
+    lanes.querySelectorAll(".track").forEach(function (track) {
+      track.addEventListener("click", function (ev) { P.seek(trackTime(track, ev)); });
+      track.addEventListener("mousemove", function (ev) {
+        var t = trackTime(track, ev), lr = lanes.getBoundingClientRect(), tr = track.getBoundingClientRect();
+        hoverline.style.left = (tr.left - lr.left + (t / extent()) * tr.width) + "px";
+        hoverline.firstChild.textContent = clock(t); hoverline.classList.remove("hidden");
+      });
+      track.addEventListener("mouseleave", function () { hoverline.classList.add("hidden"); });
+    });
+    var dc = document.getElementById("durclock"); if (dc) dc.textContent = " / " + clock(extent());
+    markSearch();
+    update(true);
+  }
+  function showTip(m, anchor) {
+    tip.innerHTML = "";
+    tip.appendChild(shotNode(m));
+    tip.appendChild(el("p", {}, [el("span", { class: "mono mtime", text: clock(m.at_ms) }), "  " + m.ink]));
+    var r = anchor.getBoundingClientRect();
+    tip.classList.remove("hidden");
+    var x = Math.min(window.innerWidth - 292, Math.max(12, r.left + r.width / 2 - 140));
+    var y = r.top - tip.offsetHeight - 10; if (y < 8) y = r.bottom + 10;
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+
+  // ---------- moments ----------
+  var mgrid = el("div", { class: "mgrid" }), cardNodes = [];
+  left.appendChild(el("section", { class: "col", "aria-label": "Moments", style: "gap:12px" }, [
+    el("div", { class: "moments-head" }, [el("h2", { text: "Moments" }), el("span", { class: "label", text: moments.length + " marked" })]),
+    moments.length ? mgrid : el("div", { class: "card empty", text: "No moments in this session. A moment is saved each time you draw." })
+  ]));
+  moments.forEach(function (m, i) {
+    var said = el("ul", { class: "said" });
+    (m.said_around || []).forEach(function (s) {
+      said.appendChild(el("li", {}, [el("span", { class: "who " + s.speaker, text: name(s.speaker) }), el("span", { text: s.text })]));
+    });
+    var card = el("article", { class: "card moment", id: "moment-" + m.id, tabindex: "0", "aria-label": "Moment " + m.index + " at " + clock(m.at_ms) }, [
+      el("div", { class: "mtop" }, [el("span", { class: "mnum", text: String(m.index) }), el("span", { class: "mono mtime", text: clock(m.at_ms) }), el("span", { class: "mink", text: m.ink + (m.mode === "whiteboard" ? " · whiteboard" : "") })]),
+      shotNode(m, true),
+      (m.said_around || []).length ? said : el("div", { class: "mink", text: D.has_transcript ? "Nothing was said around this moment." : "No transcript yet." }),
+      el("div", { class: "mactions" }, [
+        el("button", { class: "btn", html: ICON.copy + "Copy for agent", title: "Copy this moment as Markdown", onclick: function (ev) { ev.stopPropagation(); copy(m.markdown, "Moment copied as Markdown"); } }),
+        el("button", { class: "btn", html: ICON.link + "Copy link", onclick: function (ev) { ev.stopPropagation(); copy(pageURL("moment=" + m.id), "Link copied"); } })
+      ])
+    ]);
+    card.addEventListener("click", function () { goMoment(m, true); });
+    card.addEventListener("keydown", function (ev) { if (ev.key === "Enter") goMoment(m, true); });
+    cardNodes[i] = card; mgrid.appendChild(card);
+  });
+  function goMoment(m, scrollCard) {
+    P.seek(m.start_ms);
+    setActiveMoment(m);
+    if (scrollCard) { var c = document.getElementById("moment-" + m.id); if (c) c.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+  }
+  var activeMoment = null;
+  function setActiveMoment(m) {
+    activeMoment = m;
+    moments.forEach(function (x, i) {
+      var on = m && x.id === m.id;
+      cardNodes[i].classList.toggle("active", on);
+      if (markerNodes[i]) markerNodes[i].classList.toggle("active", on);
+    });
+  }
+
+  // ---------- transcript ----------
+  var side = el("aside", { class: "card side", "aria-label": "Transcript" });
+  var searchInput = el("input", { type: "search", placeholder: "Search the transcript", "aria-label": "Search the transcript", autocomplete: "off" });
+  var countNode = el("span", { class: "count" });
+  var linesNode = el("div", { class: "lines", tabindex: "-1" });
+  var followBtn = el("button", { class: "btn follow hidden", text: "Follow playback", onclick: function () { following = true; followBtn.classList.add("hidden"); update(true); } });
+  side.appendChild(el("div", { class: "side-head" }, [
+    el("div", { style: "display:flex;justify-content:space-between;align-items:baseline" }, [el("h2", { text: "Transcript" }), el("span", { class: "label", text: segs.length + " lines" })]),
+    el("div", { class: "searchrow" }, [el("label", { class: "search" }, [el("span", { html: ICON.search }), searchInput]), countNode])
+  ]));
+  side.appendChild(linesNode); side.appendChild(followBtn);
+  main.appendChild(side);
+
+  var lineNodes = [], textNodes = [];
+  var items = segs.map(function (s, i) { return { t: s.at_ms, seg: i }; })
+    .concat(moments.map(function (m, i) { return { t: m.at_ms, mom: i }; }))
+    .sort(function (a, b) { return a.t - b.t || (a.seg != null ? -1 : 1); });
+  items.forEach(function (it) {
+    if (it.seg != null) {
+      var s = segs[it.seg], tn = el("span", { class: "text", text: s.text });
+      var row = el("div", { class: "line", "data-i": it.seg }, [el("span", { class: "t mono", text: clock(s.at_ms) }), el("div", {}, [el("span", { class: "who " + s.speaker, text: name(s.speaker) }), tn])]);
+      row.addEventListener("click", function () { P.seek(s.at_ms, true); });
+      lineNodes[it.seg] = row; textNodes[it.seg] = tn; linesNode.appendChild(row);
+    } else {
+      var m = moments[it.mom];
+      var ml = el("div", { class: "mline", title: "Go to moment " + m.index }, [el("span", { class: "mnum", text: String(m.index) }), el("span", { class: "mono", text: clock(m.at_ms) }), el("span", { text: "Moment · " + m.ink })]);
+      ml.addEventListener("click", function () { goMoment(m, true); });
+      linesNode.appendChild(ml);
+    }
+  });
+  if (!segs.length) linesNode.appendChild(el("div", { class: "empty", text: "No transcript yet. Run annotate transcribe SESSION, then annotate sessions render SESSION." }));
+  if (!segs.length) { searchInput.disabled = true; }
+
+  var following = true, autoScrolling = false;
+  linesNode.addEventListener("scroll", function () {
+    if (autoScrolling) return;
+    if (P.hasVideo && !video.paused) { following = false; followBtn.classList.remove("hidden"); }
+  });
+
+  // Scrolls the transcript only, never the page.
+  function scrollLine(n, frac) {
+    autoScrolling = true;
+    linesNode.scrollTop = Math.max(0, n.offsetTop - linesNode.clientHeight * frac);
+    clearTimeout(scrollLine.timer); scrollLine.timer = setTimeout(function () { autoScrolling = false; }, 600);
+  }
+
+  // search
+  var hits = [], hitPos = -1;
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function markSearch() {
+    var q = searchInput.value.trim();
+    hits = []; hitPos = -1;
+    var re = q ? new RegExp(escapeRe(q), "gi") : null;
+    segs.forEach(function (s, i) {
+      var tn = textNodes[i]; if (!tn) return;
+      tn.innerHTML = "";
+      if (!re) { tn.textContent = s.text; lineNodes[i].classList.remove("miss"); return; }
+      var last = 0, m, found = false; re.lastIndex = 0;
+      while ((m = re.exec(s.text))) {
+        found = true;
+        tn.appendChild(document.createTextNode(s.text.slice(last, m.index)));
+        tn.appendChild(el("mark", { text: m[0] }));
+        last = m.index + m[0].length;
+        if (m[0].length === 0) re.lastIndex++;
+      }
+      tn.appendChild(document.createTextNode(s.text.slice(last)));
+      if (found) hits.push(i);
+    });
+    segNodes.forEach(function (n, i) { if (!n) return; n.classList.toggle("dim", !!re && hits.indexOf(i) < 0); n.classList.toggle("hit", !!re && hits.indexOf(i) >= 0); });
+    lanes.querySelectorAll(".hitmark").forEach(function (n) { n.remove(); });
+    var mtrack = lanes.querySelector(".lane.moments .track");
+    if (mtrack) hits.forEach(function (i) { mtrack.appendChild(el("i", { class: "hitmark", style: "left:" + pct(segs[i].at_ms) })); });
+    countNode.textContent = q ? (hits.length ? hits.length + (hits.length === 1 ? " line" : " lines") : "No match") : "";
+    document.getElementById("tlhint").textContent = q ? "Matches for \u201C" + q + "\u201D" : "";
+  }
+  function nextHit(dir) {
+    if (!hits.length) return;
+    hitPos = (hitPos + dir + hits.length) % hits.length;
+    var i = hits[hitPos];
+    lineNodes.forEach(function (n) { if (n) n.querySelectorAll("mark").forEach(function (mk) { mk.classList.remove("current"); }); });
+    lineNodes[i].querySelectorAll("mark").forEach(function (mk) { mk.classList.add("current"); });
+    following = false; followBtn.classList.remove("hidden");
+    scrollLine(lineNodes[i], 0.5);
+    P.seek(segs[i].at_ms);
+    countNode.textContent = (hitPos + 1) + " of " + hits.length;
+  }
+  searchInput.addEventListener("input", markSearch);
+  searchInput.addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter") { ev.preventDefault(); nextHit(ev.shiftKey ? -1 : 1); }
+    if (ev.key === "Escape") { searchInput.value = ""; markSearch(); searchInput.blur(); }
+  });
+
+  // ---------- sync ----------
+  var lastActive = -1;
+  function update(force) {
+    var t = P.time();
+    playhead.style.left = "calc(84px + (100% - 84px) * " + Math.min(1, t / extent()).toFixed(5) + ")";
+    nowNode.textContent = clock(t);
+    document.getElementById("linktime").textContent = clock(t);
+    var playing = P.hasVideo && !video.paused;
+    if (playBtn.dataset.state !== String(playing)) { playBtn.innerHTML = playing ? ICON.pause : ICON.play; playBtn.setAttribute("aria-label", playing ? "Pause" : "Play"); playBtn.dataset.state = String(playing); }
+    if (P.hasVideo && rateSel.value !== String(video.playbackRate)) rateSel.value = String(video.playbackRate);
+    // The active line: the last line that has started.
+    var a = -1;
+    for (var i = 0; i < segs.length; i++) { if (segs[i].at_ms <= t + 150) a = i; else break; }
+    if (a !== lastActive || force) {
+      lineNodes.forEach(function (n, i) { if (n) { n.classList.toggle("active", i === a); n.classList.toggle("past", i < a); } });
+      if (a >= 0 && following) scrollLine(lineNodes[a], 1 / 3);
+      lastActive = a;
+    }
+  }
+  setInterval(function () { if (P.hasVideo && !video.paused) update(false); }, 200);
+
+  // ---------- links: #t=194.3 and #moment=<id> ----------
+  function applyHash() {
+    var h = decodeURIComponent(location.hash.replace(/^#/, ""));
+    var mt = /^t=([0-9.]+)$/.exec(h), mm = /^moment=(.+)$/.exec(h);
+    if (mt) { following = true; P.seek(parseFloat(mt[1]) * 1000); }
+    else if (mm) {
+      var m = moments.filter(function (x) { return x.id === mm[1]; })[0];
+      if (m) goMoment(m, true); else toast("No moment " + mm[1]);
+    }
+  }
+  window.addEventListener("hashchange", applyHash);
+
+  // ---------- keyboard ----------
+  document.addEventListener("keydown", function (ev) {
+    var tag = (ev.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "select" || tag === "textarea" || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var k = ev.key;
+    if (k === " " && tag === "button") return;
+    if (k === " " || k === "k" || k === "K") { ev.preventDefault(); P.toggle(); }
+    else if (k === "ArrowLeft") { ev.preventDefault(); P.seek(P.time() - (ev.shiftKey ? 1000 : 5000)); }
+    else if (k === "ArrowRight") { ev.preventDefault(); P.seek(P.time() + (ev.shiftKey ? 1000 : 5000)); }
+    else if (k === "j" || k === "J") P.seek(P.time() - 10000);
+    else if (k === "l" || k === "L") P.seek(P.time() + 10000);
+    else if (k === "/") { ev.preventDefault(); searchInput.focus(); searchInput.select(); }
+    else if (k === "n" || k === "p") {
+      var t = P.time(), list = moments.slice();
+      var m = k === "n" ? list.filter(function (x) { return x.start_ms > t + 500; })[0] : list.reverse().filter(function (x) { return x.start_ms < t - 500; })[0];
+      if (m) goMoment(m, true);
+    }
+  });
+
+  drawTimeline();
+  if (!D.video || !P.hasVideo) applyHash();
+  window.addEventListener("resize", function () { update(true); });
+  window.__review = { player: P, data: D };
+})();
+</script>
+</body>
+</html>
