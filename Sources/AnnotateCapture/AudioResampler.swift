@@ -22,6 +22,14 @@ public struct AudioTrackReport: Sendable, Codable, Equatable {
     public var dropped: Int = 0
     /// True when the source delivered nothing and the track holds silence.
     public var silenceFilled: Bool = false
+    /// Frames of silence written into breaks and at the end, so the track
+    /// keeps the timeline of the video.
+    public var silenceFrames: Int64 = 0
+    /// Frames cut because they overlapped audio already written.
+    public var overlapFrames: Int64 = 0
+    /// Seconds from the start of the recording of each break of 100 ms or
+    /// more that was filled with silence. At most 50.
+    public var gapsAt: [Double] = []
 
     public init(source: String, index: Int) {
         self.source = source
@@ -134,6 +142,21 @@ private final class OneShotInput: @unchecked Sendable {
 
 /// Conversions between Core Media and AVFAudio buffers.
 public enum AudioBuffers {
+    /// A copy of a float, non-interleaved buffer without its first `count` frames.
+    public static func dropFirst(_ pcm: AVAudioPCMBuffer, _ count: Int) throws -> AVAudioPCMBuffer {
+        guard count > 0 else { return pcm }
+        let left = max(0, Int(pcm.frameLength) - count)
+        guard let out = AVAudioPCMBuffer(pcmFormat: pcm.format, frameCapacity: AVAudioFrameCount(max(1, left))),
+              let src = pcm.floatChannelData, let dst = out.floatChannelData else {
+            throw CaptureError.writer("cannot slice an audio buffer")
+        }
+        out.frameLength = AVAudioFrameCount(left)
+        for c in 0..<Int(pcm.format.channelCount) {
+            dst[c].update(from: src[c].advanced(by: count), count: left)
+        }
+        return out
+    }
+
     /// A silent buffer of a float, non-interleaved format.
     public static func silence(format: AVAudioFormat, frames: AVAudioFrameCount, at time: CMTime) throws -> CMSampleBuffer {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {

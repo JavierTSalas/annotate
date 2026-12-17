@@ -314,6 +314,64 @@ final class RecorderTests: XCTestCase {
         }
     }
 
+    /// Reads a mono or stereo track as float samples of channel 0.
+    private func samples(of url: URL, audioTrack index: Int) async throws -> [Float] {
+        let asset = AVURLAsset(url: url)
+        let track = try await asset.loadTracks(withMediaType: .audio)[index - 1]
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false, AVNumberOfChannelsKey: 1,
+            AVSampleRateKey: 48_000,
+        ])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var all: [Float] = []
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let length = CMBlockBufferGetDataLength(block)
+            var chunk = [Float](repeating: 0, count: length / 4)
+            _ = chunk.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+            all += chunk
+        }
+        return all
+    }
+
+    private func rms(_ s: [Float], from: Double, to: Double) -> Float {
+        let a = max(0, Int(from * 48_000)), b = min(s.count, Int(to * 48_000))
+        guard b > a else { return -1 }
+        return (s[a..<b].reduce(0) { $0 + $1 * $1 } / Float(b - a)).squareRoot()
+    }
+
+    /// macOS sends no system audio while nothing plays. The break must stay a
+    /// break of silence in tracks 1 and 2, and later audio must stay at its time.
+    func testABreakInSystemAudioKeepsTheTimeline() async throws {
+        var options = SyntheticCaptureSource.Options()
+        options.systemAudioBreaks = [1.0...2.0]
+        var settings = RecordingSettings()
+        settings.microphone = false
+        settings.meetingAudio = false
+        let (recorder, _) = try makeRecorder(settings, options: options)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(3.5))
+        let result = try await recorder.stop()
+        let seconds = Double(result.durationMs) / 1000
+
+        for index in [1, 2] {
+            let s = try await samples(of: result.file, audioTrack: index)
+            // AAC adds up to a few thousand frames of priming and padding.
+            XCTAssertEqual(Double(s.count) / 48_000, seconds, accuracy: 0.1, "track \(index) length")
+            // The synthetic source starts a little before frame 0, so the break
+            // is at 1.0 s to 2.0 s minus that lead. Test well inside each part.
+            XCTAssertGreaterThan(rms(s, from: 0.3, to: 0.7), 0.05, "track \(index) before the break")
+            XCTAssertLessThan(rms(s, from: 1.3, to: 1.7), 0.01, "track \(index) in the break")
+            XCTAssertGreaterThan(rms(s, from: 2.5, to: 3.0), 0.05, "track \(index) after the break")
+        }
+        let system = try XCTUnwrap(result.audio.first { $0.source == "system" })
+        XCTAssertEqual(system.gapsAt.count, 1, "\(system)")
+        XCTAssertGreaterThan(system.silenceFrames, 40_000)
+    }
+
     func testStartTwiceFails() async throws {
         let (recorder, _) = try makeRecorder()
         try await recorder.start()

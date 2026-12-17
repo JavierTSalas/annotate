@@ -18,6 +18,9 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
         public var microphoneSampleRate = 24_000.0
         /// Audio buffer length in seconds.
         public var audioChunk = 0.02
+        /// Seconds from the start during which system audio sends nothing,
+        /// as macOS does while nothing plays.
+        public var systemAudioBreaks: [ClosedRange<Double>] = []
         public init() {}
     }
 
@@ -168,6 +171,11 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
                                          channels: channels, interleaved: false),
               let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
               let data = pcm.floatChannelData else { return }
+        let startSeconds = Double(clock.written) / rate
+        if kind == .systemAudio, options.systemAudioBreaks.contains(where: { $0.contains(startSeconds) }) {
+            audioClock[kind] = (clock.start, due)
+            return
+        }
         pcm.frameLength = AVAudioFrameCount(count)
         for i in 0..<Int(count) {
             let t = Double(clock.written + Int64(i)) / rate
