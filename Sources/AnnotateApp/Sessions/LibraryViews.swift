@@ -237,6 +237,10 @@ struct SessionRow: View {
                     if state.library.isPinned(e.id) { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Palette.coralText).accessibilityLabel("Pinned") }
                     Text(Highlighter.mark(e.displayTitle, words: words)).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
                         .help(e.displayTitle)
+                    if e.keptFromAI == true {
+                        Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
+                            .help("No AI service gets the text of this session").accessibilityLabel("Kept away from AI services")
+                    }
                     if state.insights.current == e.id {
                         Text("Naming…").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
                     } else if let why = e.titleSource.explanation, e.titleSource != .time {

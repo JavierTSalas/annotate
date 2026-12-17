@@ -132,7 +132,8 @@ final class InsightsTests: XCTestCase {
         XCTAssertEqual(ClaudeLocator.find(env: ["ANNOTATE_CLAUDE_PATH": fake.path], home: root), fake)
 
         let folder = try copyExample()
-        let made = try await InsightsMaker.make(folder: folder, runner: ClaudeCodeRunner(executable: fake, model: .sonnet))
+        let made = try await InsightsMaker.make(folder: folder, runner: ClaudeCodeRunner(executable: fake, model: .sonnet),
+                                                consent: TextConsent(provider: "claude_code", destination: "Anthropic", scope: .allSessions))
         XCTAssertEqual(made.model, "sonnet")
         XCTAssertEqual(SessionInsights.load(folder: folder), made)
         XCTAssertFalse(InsightsMaker.needsInsights(folder: folder))
@@ -188,6 +189,81 @@ final class InsightsTests: XCTestCase {
             XCTAssertEqual("\(error)", "Update Claude Code to use it with Annotate.")
         }
         XCTAssertEqual(try String(contentsOf: starts, encoding: .utf8), "start\n")
+    }
+
+    private func yes(_ scope: TextConsent.Scope, _ provider: String = "claude_code") -> TextConsent {
+        TextConsent(provider: provider, destination: "Anthropic", scope: scope)
+    }
+
+    /// The one door to Claude Code: no yes, a yes to someone else, a yes for newer sessions
+    /// only, or a marked session. In each case the process does not start.
+    func testNoTextLeavesWithoutAYes() async throws {
+        let starts = root.appendingPathComponent("starts")
+        let runner = ClaudeCodeRunner(executable: try script("echo start >> '\(starts.path)'\ncat"), model: .haiku)
+        let folder = try copyExample()
+        func attempt(_ consent: TextConsent?) async -> ClaudeCodeRunner.Failure? {
+            do { _ = try await InsightsMaker.make(folder: folder, runner: runner, consent: consent); return nil } catch { return error as? ClaudeCodeRunner.Failure }
+        }
+        var got = [await attempt(nil), await attempt(yes(.allSessions, "codex")), await attempt(yes(.newSessions))]
+        XCTAssertEqual(got, [.noConsent, .noConsent, .noConsent])
+        try SessionPrivacy.set(true, folder: folder)
+        got = [await attempt(yes(.allSessions))]
+        XCTAssertEqual(got, [.kept])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: starts.path), "the process started")
+        let entry = SessionLibrary(root: root, syncQueueURL: nil).refresh().first
+        XCTAssertEqual(entry?.keptFromAI, true)
+        try SessionPrivacy.set(false, folder: folder)
+        XCTAssertFalse(SessionPrivacy.isMarked(folder: folder))
+    }
+
+    /// An answer that comes after the setting changed is dropped.
+    func testALateAnswerIsNotSaved() async throws {
+        let body = #"{"type":"result","is_error":false,"structured_output":"# + answer.replacingOccurrences(of: "\n", with: " ") + "}"
+        let slow = try script("cat > /dev/null\nsleep 0.4\ncat <<'JSON'\n\(body)\nJSON")
+        let folder = try copyExample()
+        actor Setting { var current = true; func change() { current = false } }
+        let setting = Setting(), agreed = yes(.allSessions)
+        let run = Task {
+            try await InsightsMaker.make(folder: folder, runner: ClaudeCodeRunner(executable: slow, model: .haiku), consent: agreed,
+                                         isCurrent: { await setting.current })
+        }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        await setting.change()
+        do { _ = try await run.value; XCTFail("the late answer was kept") } catch {}
+        XCTAssertNil(SessionInsights.load(folder: folder))
+    }
+
+    /// A process that ignores the polite stop is ended too.
+    func testAStubbornProcessIsStopped() async throws {
+        let pidFile = root.appendingPathComponent("pid")
+        let stubborn = try script("trap '' TERM\necho $$ > '\(pidFile.path)'\nwhile true; do sleep 0.1; done")
+        let run = Task { try await ClaudeCodeRunner(executable: stubborn, model: .haiku).run(prompt: "hello") }
+        var pid: Int32 = 0
+        for _ in 0..<400 where pid == 0 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            pid = (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+        }
+        XCTAssertGreaterThan(pid, 0)
+        run.cancel()
+        do { _ = try await run.value; XCTFail("a cancelled run gave an answer") } catch {}
+        for _ in 0..<200 where kill(pid, 0) == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertNotEqual(kill(pid, 0), 0)
+    }
+
+    func testTheYesIsStoredWithTheSettings() throws {
+        var s = AnnotateSettings()
+        XCTAssertNil(s.textConsent)
+        let at = now
+        s.textConsent = TextConsent(provider: "claude_code", destination: "Anthropic", scope: .newSessions, givenAt: at)
+        let url = root.appendingPathComponent("settings.json")
+        try s.save(to: url)
+        XCTAssertEqual(try AnnotateSettings.load(from: url).textConsent, s.textConsent)
+        XCTAssertTrue(s.textConsent!.covers(provider: "claude_code", startedAt: UTCStamp("2026-12-17T06:00:00.000Z")!))
+        XCTAssertFalse(s.textConsent!.covers(provider: "claude_code", startedAt: UTCStamp("2026-12-17T05:59:59.999Z")!))
+        XCTAssertFalse(s.textConsent!.covers(provider: "codex", startedAt: UTCStamp("2026-12-18T06:00:00.000Z")!))
+        // A file that someone broke means no.
+        try Data(#"{"text_consent":{"provider":"claude_code"}}"#.utf8).write(to: url)
+        XCTAssertNil(try AnnotateSettings.load(from: url).textConsent)
     }
 
     /// The run sees a private folder with its own files only, and the folder goes away.

@@ -113,6 +113,11 @@ public enum InsightsModel: String, Codable, Sendable, CaseIterable {
     /// True when Claude Code sends the words of a session to Anthropic, with the person's own login.
     public var usesClaude: Bool { self == .haiku || self == .sonnet }
 
+    /// The service that gets the text, as `TextConsent` names it. Nil when nothing leaves this Mac.
+    public var provider: String? { usesClaude ? "claude_code" : nil }
+    /// Who is behind that service.
+    public var destination: String? { usesClaude ? "Anthropic" : nil }
+
     /// True when insights that `maker` wrote are good enough for this setting. A
     /// person who moves from the Mac's model to Claude gets the better names.
     public func accepts(maker: String) -> Bool { !(usesClaude && maker == InsightsModel.device.rawValue) }
@@ -315,6 +320,9 @@ public struct ClaudeCodeRunner: Sendable {
         case notForClaude
         case exit(Int32, String)
         case timeout
+        /// The person gave no yes for this session, or marked it to stay away from AI services.
+        case noConsent
+        case kept
         /// This Claude Code does not know a flag that keeps it apart from the person's setup.
         /// There is no plain run in its place.
         case tooOld
@@ -325,6 +333,8 @@ public struct ClaudeCodeRunner: Sendable {
             case .notForClaude: return "This setting keeps the words on this Mac. Nothing was sent to Claude Code."
             case .exit(let code, let err): return "Claude Code stopped with code \(code). \(err)"
             case .timeout: return "Claude Code did not answer in time."
+            case .noConsent: return "Nothing was sent. Say yes first: Settings › Sessions & Drive, or --send-text."
+            case .kept: return "Nothing was sent. This session is marked to stay away from AI services."
             case .tooOld: return "Update Claude Code to use it with Annotate."
             }
         }
@@ -368,6 +378,13 @@ public struct ClaudeCodeRunner: Sendable {
         return support.appendingPathComponent("agent-context", isDirectory: true)
     }
 
+    /// Ends the process: first politely, and after a second for sure.
+    private static func stop(_ p: Process) {
+        p.terminate()
+        for _ in 0..<40 where p.isRunning { usleep(25_000) }
+        if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+    }
+
     /// True for the message of a command line that does not know an option.
     static func saysUnknownOption(_ text: String) -> Bool {
         let t = text.lowercased()
@@ -379,7 +396,8 @@ public struct ClaudeCodeRunner: Sendable {
         guard model != .off else { throw Failure.off }
         guard model.usesClaude else { throw Failure.notForClaude }
         let exe = executable, args = arguments, limit = timeout
-        return try await Task.detached(priority: .utility) {
+        let work = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
             let env = ProcessInfo.processInfo.environment
             let work = Self.contextFolder(env: env).appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -400,9 +418,11 @@ public struct ClaudeCodeRunner: Sendable {
             try p.run()
             let deadline = Date().addingTimeInterval(limit)
             while p.isRunning {
-                if Date() > deadline { p.terminate(); throw Failure.timeout }
-                try await Task.sleep(nanoseconds: 100_000_000)
+                if Date() > deadline { Self.stop(p); throw Failure.timeout }
+                // Cancelled, for example when the person picks "On this Mac": stop at once.
+                do { try await Task.sleep(nanoseconds: 50_000_000) } catch { Self.stop(p); throw error }
             }
+            try Task.checkCancellation()
             let out = (try? Data(contentsOf: outURL)) ?? Data()
             guard p.terminationStatus == 0 else {
                 // Claude Code prints some failures as the JSON result on standard output.
@@ -413,7 +433,8 @@ public struct ClaudeCodeRunner: Sendable {
                 throw Failure.exit(p.terminationStatus, tail.trimmingCharacters(in: .whitespacesAndNewlines))
             }
             return out
-        }.value
+        }
+        return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 }
 
@@ -504,11 +525,26 @@ public enum InsightsMaker {
 
     /// Writes with Claude Code, and saves `insights.json`.
     @discardableResult
-    public static func make(folder: URL, runner: ClaudeCodeRunner, onScreen: [(offsetMs: Int64?, text: String)] = [],
-                            knownTags: [String] = []) async throws -> SessionInsights {
+    ///
+    /// This is the one door for the text of a session to Claude Code. It stays shut without a
+    /// `consent` that covers the session, and for a session with the `SessionPrivacy` mark.
+    /// `isCurrent` is asked again before the answer is saved: an answer that comes after a
+    /// change of the setting is dropped.
+    public static func make(folder: URL, runner: ClaudeCodeRunner, consent: TextConsent?,
+                            onScreen: [(offsetMs: Int64?, text: String)] = [], knownTags: [String] = [],
+                            isCurrent: @Sendable () async -> Bool = { true }) async throws -> SessionInsights {
+        guard runner.model != .off else { throw ClaudeCodeRunner.Failure.off }
+        guard let provider = runner.model.provider else { throw ClaudeCodeRunner.Failure.notForClaude }
+        guard !SessionPrivacy.isMarked(folder: folder) else { throw ClaudeCodeRunner.Failure.kept }
         let input = try self.input(folder: folder, onScreen: onScreen, knownTags: knownTags)
+        guard let consent, consent.covers(provider: provider, startedAt: input.manifest.startedAt) else {
+            throw ClaudeCodeRunner.Failure.noConsent
+        }
+        guard await isCurrent() else { throw CancellationError() }
         let out = try await runner.run(prompt: input.prompt())
         let insights = try InsightsParser.parse(out, model: runner.model.rawValue, source: input.source, now: .now())
+        try Task.checkCancellation()
+        guard await isCurrent(), !SessionPrivacy.isMarked(folder: folder) else { throw CancellationError() }
         try insights.save(folder: folder)
         return insights
     }

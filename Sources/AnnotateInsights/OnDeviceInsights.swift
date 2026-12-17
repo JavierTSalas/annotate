@@ -183,7 +183,10 @@ public enum SessionEnricher {
         case nothingToSay
     }
 
-    public static func enrich(_ entry: LibraryEntry, library: SessionLibrary, model: InsightsModel, claude: URL?) async throws -> Outcome {
+    /// `consent` is the yes of the person for a model that gets the text outside this Mac.
+    /// `isCurrent` is asked before a result is saved: the result of an old setting is dropped.
+    public static func enrich(_ entry: LibraryEntry, library: SessionLibrary, model: InsightsModel, claude: URL?, consent: TextConsent? = nil,
+                              isCurrent: @Sendable () async -> Bool = { true }) async throws -> Outcome {
         await ScreenReader.readNew(entry, library: library)
         guard model != .off else { return .nothingToSay }
         let tags = InsightsMaker.knownTags(library.entries)
@@ -193,9 +196,12 @@ public enum SessionEnricher {
         if model.usesClaude {
             guard let claude else { throw OnDeviceInsights.Failure.unavailable("Claude Code is not on this Mac.") }
             let runner = ClaudeCodeRunner(executable: claude, model: model)
-            return .written(try await InsightsMaker.make(folder: entry.folder, runner: runner, onScreen: input.onScreen, knownTags: tags))
+            return .written(try await InsightsMaker.make(folder: entry.folder, runner: runner, consent: consent, onScreen: input.onScreen,
+                                                           knownTags: tags, isCurrent: isCurrent))
         }
         let insights = try await OnDeviceInsights.make(input)
+        try Task.checkCancellation()
+        guard await isCurrent() else { throw CancellationError() }
         try insights.save(folder: entry.folder)
         return .written(insights)
     }

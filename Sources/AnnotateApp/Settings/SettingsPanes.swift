@@ -304,7 +304,7 @@ private struct SessionsPane: View {
         Form {
             Section {
                 ChoiceRow("Write them with", selection: Binding(get: { store.settings.sessionInsightsModel }, set: { m in
-                    if let state { state.insights.setModel(m) } else { store.update { $0.sessionInsightsModel = m } }
+                    if let state { state.chooseWriter(m) } else { store.update { $0.sessionInsightsModel = m } }
                 })) {
                     ForEach(InsightsModel.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
@@ -315,7 +315,8 @@ private struct SessionsPane: View {
                 }
             } header: { Text("Names and summaries") } footer: {
                 Text(store.settings.sessionInsightsModel.usesClaude
-                     ? "Claude Code reads the words, the window titles and the text on screen with your own account. It gets no sound and no video."
+                     ? "Claude reads the words, names, window titles and the text on screen, through Claude Code with your sign-in. It gets no sound, video or screenshots."
+                     + (store.settings.textConsent.map { " You said yes on \($0.givenAt.date.formatted(date: .abbreviated, time: .shortened)), for \($0.scope == .allSessions ? "all sessions" : "sessions after that")." } ?? " It waits for your yes.")
                      : "Annotate names each session from what was said and shown. On this Mac, nothing leaves it.")
             }
 

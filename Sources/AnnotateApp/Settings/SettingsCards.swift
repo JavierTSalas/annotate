@@ -80,7 +80,7 @@ struct CardToggleStyle: ToggleStyle {
         .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
     }
 
-    private struct Switch: View {
+    struct Switch: View {
         let isOn: Bool
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -94,6 +94,20 @@ struct CardToggleStyle: ToggleStyle {
                 .opacity(enabled ? 1 : 0.4)
                 .animation(reduceMotion ? nil : BrandTokens.easeOut, value: isOn)
         }
+    }
+}
+
+/// The same switch in a line of text, with its name after it.
+struct InlineToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 10) {
+            CardToggleStyle.Switch(isOn: configuration.isOn)
+            configuration.label
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { configuration.isOn.toggle() }
+        .accessibilityElement(children: .combine)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
     }
 }
 
@@ -113,10 +127,53 @@ struct ChoiceRow<Value: Hashable, Content: View>: View {
 
     var body: some View {
         LabeledContent {
-            Picker(title, selection: $selection) { content }.labelsHidden().pickerStyle(.menu).fixedSize()
+            ChoiceMenu(title, selection: $selection) { content }
         } label: {
             Text(title)
             if let detail { Text(detail) }
+        }
+    }
+}
+
+/// A pop-up menu that SwiftUI draws. The system pop-up button costs 7 to 20 ms each,
+/// and a settings page has up to four of them.
+struct ChoiceMenu<Value: Hashable, Content: View>: View {
+    let title: String
+    @Binding var selection: Value
+    @ViewBuilder let content: Content
+    @State private var hovering = false
+
+    init(_ title: String, selection: Binding<Value>, @ViewBuilder content: () -> Content) {
+        self.title = title
+        _selection = selection
+        self.content = content()
+    }
+
+    var body: some View {
+        Menu {
+            Picker(title, selection: $selection) { content }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 8) {
+                current.lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Palette.textTertiary)
+            }
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
+            .padding(.leading, 12).padding(.trailing, 9).frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Palette.raised : Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.stroke))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .onHover { hovering = $0 }
+        .accessibilityHint(title)
+    }
+
+    /// The words of the choice that is set.
+    private var current: some View {
+        Group(subviews: content) { choices in
+            ForEach(choices) { choice in
+                if choice.containerValues.tag(for: Value.self) == selection { choice }
+            }
         }
     }
 }

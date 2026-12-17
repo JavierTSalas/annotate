@@ -26,6 +26,10 @@ struct SettingsFileOption: ParsableArguments {
 
     var url: URL {
         if let path { return URL(fileURLWithPath: (path as NSString).expandingTildeInPath) }
+        return Self.defaultURL
+    }
+
+    static var defaultURL: URL {
         if let env = ProcessInfo.processInfo.environment["ANNOTATE_SETTINGS_FILE"], !env.isEmpty {
             return URL(fileURLWithPath: (env as NSString).expandingTildeInPath)
         }

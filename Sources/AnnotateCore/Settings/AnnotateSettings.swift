@@ -62,6 +62,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var onboardingStep: OnboardingStep?
     /// Who writes names, summaries and follow-ups. `device` is private: nothing leaves this Mac.
     public var sessionInsightsModel: InsightsModel = .device
+    /// The yes of the person to a writer that sends text off this Mac. Nil means no.
+    public var textConsent: TextConsent?
     /// The library hides sessions shorter than this many seconds. 0 shows every one.
     public var hideShorterThanSeconds: Int = 60
     /// The appearance of the Sessions and Settings windows.
@@ -103,6 +105,7 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         onboardingStep = (try? c.decodeIfPresent(OnboardingStep.self, forKey: .onboardingStep)) ?? nil
         hideShorterThanSeconds = try c.decodeIfPresent(Int.self, forKey: .hideShorterThanSeconds) ?? d.hideShorterThanSeconds
         sessionInsightsModel = (try? c.decodeIfPresent(InsightsModel.self, forKey: .sessionInsightsModel)) ?? d.sessionInsightsModel
+        textConsent = (try? c.decodeIfPresent(TextConsent.self, forKey: .textConsent)) ?? nil
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
     }
 

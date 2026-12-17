@@ -99,7 +99,8 @@ extension Sessions {
             discussion: """
             Saves insights.json in each session folder. --model device uses the language model of macOS: private, \
             nothing leaves this Mac. haiku and sonnet run `claude -p` with no tools: the words and the text on the \
-            screen go to the model of your Claude Code login. The default is the session_insights_model setting. \
+            screen go to the model of your Claude Code login. That needs your yes: in the app, or --send-text for this \
+            run. Sessions marked to stay away from AI services are never sent. The default is the session_insights_model setting. \
             Set ANNOTATE_CLAUDE_PATH when claude is not on the PATH.
             """)
         @Argument(help: "Session folders. With --all, every session that needs insights.") var sessions: [String] = []
@@ -108,6 +109,8 @@ extension Sessions {
         @Option(help: "device (private, on this Mac), haiku or sonnet. Default: the setting.") var model: String?
         @Flag(help: "Print the prompt and the claude command. Send nothing.") var dryRun = false
         @Flag(help: "Make insights again even when they are current.") var force = false
+        @Flag(help: "For haiku and sonnet: yes, send the words, names, window titles and screen text of these sessions to Anthropic.")
+        var sendText = false
 
         private func openLibrary(_ folder: URL) throws -> SessionLibrary {
             let root = folder.deletingLastPathComponent()
@@ -127,7 +130,7 @@ extension Sessions {
         }
 
         func run() async throws {
-            let settings = (try? AnnotateSettings.load()) ?? AnnotateSettings()
+            let settings = (try? AnnotateSettings.load(from: SettingsFileOption.defaultURL)) ?? AnnotateSettings()
             let chosen = try model.map {
                 guard let m = InsightsModel(rawValue: $0.lowercased()), m != .off else {
                     throw ValidationError("Use --model device, haiku or sonnet.")
@@ -154,6 +157,9 @@ extension Sessions {
                 return
             }
             guard chosen != .off else { throw ClaudeCodeRunner.Failure.off }
+            let consent = chosen.provider.flatMap { provider in
+                sendText ? TextConsent(provider: provider, destination: chosen.destination ?? provider, scope: .allSessions) : settings.textConsent
+            }
             let exe = ClaudeLocator.find()
             if chosen.usesClaude, exe == nil {
                 throw ValidationError("Claude Code (claude) was not found. Install it, or set ANNOTATE_CLAUDE_PATH.")
@@ -167,13 +173,13 @@ extension Sessions {
                     guard let entry = library.entries.first(where: { $0.folder.lastPathComponent == folder.lastPathComponent }) else {
                         throw ValidationError("\(folder.path) is not a session.")
                     }
-                    guard case .written(let i) = try await SessionEnricher.enrich(entry, library: library, model: chosen, claude: exe) else {
+                    guard case .written(let i) = try await SessionEnricher.enrich(entry, library: library, model: chosen, claude: exe, consent: consent) else {
                         print("\(folder.lastPathComponent): \(entry.displayTitle) (too little to summarize)")
                         continue
                     }
                     #else
                     guard chosen.usesClaude, let exe else { throw ValidationError("Use --model haiku or --model sonnet here.") }
-                    let i = try await InsightsMaker.make(folder: folder, runner: ClaudeCodeRunner(executable: exe, model: chosen))
+                    let i = try await InsightsMaker.make(folder: folder, runner: ClaudeCodeRunner(executable: exe, model: chosen), consent: consent)
                     #endif
                     print("\(folder.lastPathComponent): \(i.title ?? "-") · \(i.tags.joined(separator: ", ")) (\(Int(Date().timeIntervalSince(start))) s)")
                 } catch {

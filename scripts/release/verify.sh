@@ -55,12 +55,21 @@ spctl --assess --type execute "$TARGET" 2>/dev/null \
 "$TARGET/Contents/Helpers/annotate" --help >/dev/null || fail "CLI does not run"
 pass "CLI runs"
 
+# What belongs to the person: settings, Drive state, sessions, and the clipboard.
+person() {
+    for d in "$HOME/Library/Application Support/Annotate" "$HOME/Movies/Annotate"; do
+        [[ -d "$d" ]] && find "$d" -type f -exec stat -f "%m %z %N" {} + 2>/dev/null
+    done | sort | shasum
+    osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSPasteboard.generalPasteboard.changeCount' 2>/dev/null || true
+}
+
 # Launch smoke test: the app must stay up for 3 s, or exit 0.
 # It gets settings, sessions and a support folder of its own, never those of the person.
 SMOKE="$(mktemp -d)"
 trap 'rm -rf "$SMOKE"' EXIT
 mkdir -p "$SMOKE/sessions"
 printf '{"onboarding_completed": true, "sessions_root": "%s"}\n' "$SMOKE/sessions" > "$SMOKE/settings.json"
+BEFORE="$(person)"
 ANNOTATE_SETTINGS_FILE="$SMOKE/settings.json" ANNOTATE_SUPPORT_DIR="$SMOKE" \
     "$TARGET/Contents/MacOS/$APP_NAME" >/tmp/annotate-launch.log 2>&1 &
 PID=$!
@@ -72,3 +81,5 @@ else
     wait "$PID" && pass "app launches and exits 0" \
         || { cat /tmp/annotate-launch.log >&2; fail "app crashed on launch"; }
 fi
+[[ "$(person)" == "$BEFORE" ]] && pass "settings, sessions and clipboard are as before" \
+    || echo "info settings, sessions or the clipboard changed during the launch test (Annotate or you may have done it)"

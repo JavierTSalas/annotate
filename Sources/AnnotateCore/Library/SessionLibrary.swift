@@ -145,6 +145,8 @@ public struct LibraryEntry: Codable, Sendable, Equatable, Identifiable {
     public var isEmpty: Bool { !hasRecording && !hasTranscript && moments == 0 && recordingElsewhere != true }
     /// The recording is in Drive and not on this Mac.
     public var recordingElsewhere: Bool?
+    /// The person marked it: no AI service gets its text. See `SessionPrivacy`.
+    public var keptFromAI: Bool?
     /// A quick test or a mistake, not something to keep: empty, or shorter than
     /// `minMs` with no meeting, no name that a person gave, and no action item.
     public func isShort(_ minMs: Int64) -> Bool {
@@ -541,7 +543,8 @@ public final class SessionLibrary: @unchecked Sendable {
     /// The state of every file that a library row comes from. Nil when the folder is not a session.
     private static func stamp(_ folder: URL) -> String? {
         guard let manifest = fileStamp(folder.appendingPathComponent(SessionStore.manifestName)) else { return nil }
-        let rest = [SessionStore.transcriptName, SessionInsights.fileName, SessionWork.fileName, "review.html", OffloadManifest.fileName]
+        let rest = [SessionStore.transcriptName, SessionInsights.fileName, SessionWork.fileName, "review.html", OffloadManifest.fileName,
+                    SessionPrivacy.fileName]
             .map { fileStamp(folder.appendingPathComponent($0)) ?? "-" }
         return ([manifest] + rest).joined(separator: " ")
     }
@@ -601,6 +604,7 @@ public final class SessionLibrary: @unchecked Sendable {
             people: people, sync: .local, insights: insights,
             needsInsights: InsightsMaker.hasContent(manifest: manifest, transcript: transcript) && insights?.source != source)
         entry.spoken = SessionTitle.spoken(transcript)
+        if SessionPrivacy.isMarked(folder: folder) { entry.keptFromAI = true }
         let away = OffloadManifest.load(folder: folder).files
         if !hasRecording, manifest.recordings.contains(where: { away[$0.file] != nil }) { entry.recordingElsewhere = true }
         entry.context = SessionTitle.context(screens: seenOn, moments: manifest.moments, end: manifest.endedAt ?? lastSign)

@@ -162,7 +162,10 @@ struct SessionMenu: View {
         ForEach(ShareAction.files(entry)) { a in Button(a.title) { a.run(entry) } }
         if state.insights.model != .off, !entry.isEmpty {
             Divider()
-            Button("Write the Name Again") { state.insights.redo(entry) }
+            Button("Write the Name Again") { state.writeAgain(entry) }
+        }
+        if !entry.isEmpty {
+            Toggle("Keep Away from AI Services", isOn: Binding(get: { entry.keptFromAI == true }, set: { state.keepFromAI($0, entry) }))
         }
         Divider()
         Button("Move to Trash", role: .destructive) { state.moveToTrash([entry]) }

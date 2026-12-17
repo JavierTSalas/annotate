@@ -91,15 +91,13 @@ struct StorageView: View {
     private var policy: some View {
         HStack(spacing: 10) {
             Text("Keep recordings on this Mac for").foregroundStyle(Palette.textSecondary)
-            Picker("Days", selection: Binding(get: { model.keepDays }, set: { model.setKeepDays($0) })) {
+            ChoiceMenu("Keep recordings on this Mac for", selection: Binding(get: { model.keepDays }, set: { model.setKeepDays($0) })) {
                 ForEach(StorageModel.keepChoices, id: \.self) { d in Text(d == 365 ? "1 year" : "\(d) days").tag(d) }
                 if !StorageModel.keepChoices.contains(model.keepDays) { Text("\(model.keepDays) days").tag(model.keepDays) }
             }
-            .labelsHidden().fixedSize()
             Toggle("Move older ones to Drive automatically", isOn: Binding(get: { model.autoOffload },
                                                                             set: { model.setAutoOffload($0) }))
-                .toggleStyle(.switch).controlSize(.small)
-                .foregroundStyle(Palette.textSecondary)
+                .toggleStyle(InlineToggleStyle()).foregroundStyle(Palette.textSecondary).padding(.leading, 8)
             Spacer()
         }
         .font(.system(size: 13))

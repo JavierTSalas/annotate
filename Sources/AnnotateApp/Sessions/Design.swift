@@ -320,7 +320,7 @@ struct FlowLayout: Layout {
 /// Puts text on the clipboard.
 @MainActor
 func copyToClipboard(_ text: String) {
-    let pb = NSPasteboard.general
+    let pb = Clipboard.board
     pb.clearContents()
     pb.setString(text, forType: .string)
 }
@@ -333,4 +333,10 @@ extension View {
             .background { shape.fill(Palette.surface).shadow(color: .black.opacity(shadow), radius: blur, y: blur * 0.4) }
             .overlay(shape.strokeBorder(line).allowsHitTesting(false))
     }
+}
+
+/// Where "Copy" writes. A test run gets a pasteboard of its own, never the one of the person.
+@MainActor
+enum Clipboard {
+    static let board: NSPasteboard = NSClassFromString("XCTestCase") == nil ? .general : .withUniqueName()
 }

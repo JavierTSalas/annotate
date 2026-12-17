@@ -34,6 +34,8 @@ final class SessionsState {
     var sheet: Sheet?
     /// The guide that shows a new person around. Nil when closed.
     var guide: Guide?
+    /// The open question whether text may leave this Mac. Nothing is sent before the answer.
+    var consent: ConsentRequest?
     /// Where the buttons are that the guide points at.
     var guideTargets: [GuideTarget: CGRect] = [:]
     /// A short message at the bottom, for example after a move to the Trash.
@@ -151,6 +153,37 @@ final class SessionsState {
         if review != nil { closeSession() }
         invite = nil
         self.page = page
+    }
+
+    /// Picks who writes names. A writer that sends text off this Mac opens the question first.
+    func chooseWriter(_ m: InsightsModel) {
+        guard let provider = m.provider else { insights.setModel(m); return }
+        if settings.settings.textConsent?.provider == provider { insights.setModel(m) } else { consent = ConsentRequest(model: m) }
+    }
+
+    /// Writes one name again. An older session that the yes does not cover asks for itself.
+    func writeAgain(_ e: LibraryEntry) {
+        if insights.mustAsk(e) { consent = ConsentRequest(model: insights.model, only: e) } else { insights.redo(e) }
+    }
+
+    /// The button in the question. This is the only way from a click to text that leaves this Mac.
+    func agree(_ request: ConsentRequest, scope: TextConsent.Scope) {
+        consent = nil
+        guard let provider = request.model.provider, let destination = request.model.destination else { return }
+        if let e = request.only {
+            insights.redo(e, once: TextConsent(provider: provider, destination: destination, scope: .allSessions))
+        } else {
+            insights.setModel(request.model, consent: TextConsent(provider: provider, destination: destination, scope: scope))
+        }
+    }
+
+    /// Keeps the text of a session away from AI services, or allows it again.
+    func keepFromAI(_ on: Bool, _ e: LibraryEntry) {
+        do {
+            try insights.keepFromAI(on, e)
+            say(on ? "No AI service gets this session" : "AI services may read this session")
+        } catch { say("That did not work: \(error.localizedDescription)") }
+        Task { await library.refresh() }
     }
 
     func endGuide() {

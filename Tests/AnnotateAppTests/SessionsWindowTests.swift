@@ -286,9 +286,13 @@ final class SessionsWindowTests: XCTestCase {
         for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             try keep(Self.png(Self.host(SharePanel(entry: entry, onConnect: {}, onClose: {}), size: CGSize(width: 316, height: 430), appearance: look)), "share-\(name).png")
             try keep(Self.png(Self.host(AgentSheet(model: state.agents) {}, size: CGSize(width: 520, height: 420), appearance: look)), "agent-sheet-\(name).png")
+            let ask = ConsentSheet(request: ConsentRequest(model: .sonnet), state: state)
+            try keep(Self.png(Self.host(ask, size: CGSize(width: 540, height: 520), appearance: look)), "consent-\(name).png")
+            let once = ConsentSheet(request: ConsentRequest(model: .sonnet, only: entry), state: state)
+            try keep(Self.png(Self.host(once, size: CGSize(width: 540, height: 480), appearance: look)), "consent-once-\(name).png")
         }
         SessionActions.copyPath(entry)
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), entry.folder.path)
+        XCTAssertEqual(Clipboard.board.string(forType: .string), entry.folder.path)
         let notes = SessionActions.notes(entry)
         XCTAssertTrue(notes.hasPrefix("Q4 forecast review\n"))
         XCTAssertTrue(notes.contains("With Dana Ruiz, Lee Park, Sam"))
@@ -330,7 +334,7 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertTrue(window.handle(Self.key(53, "\u{1B}")))         // Esc leaves the field, then the session
         XCTAssertNil(state.focus)
         XCTAssertTrue(window.handle(Self.key(8, "c", [.command, .option])))
-        XCTAssertEqual(NSPasteboard.general.string(forType: .string), review.entry.folder.path)
+        XCTAssertEqual(Clipboard.board.string(forType: .string), review.entry.folder.path)
         XCTAssertTrue(window.handle(Self.key(53, "\u{1B}")))
         XCTAssertFalse(state.isSessionOpen)
         XCTAssertFalse(window.handle(Self.key(0, "a")))
@@ -394,7 +398,7 @@ final class SessionsWindowTests: XCTestCase {
         let state = await openState()
         let review = try XCTUnwrap(state.review)
         review.copyMoment(review.review.markers[0])
-        let text = try XCTUnwrap(NSPasteboard.general.string(forType: .string))
+        let text = try XCTUnwrap(Clipboard.board.string(forType: .string))
         XCTAssertTrue(text.contains("moment 1"))
         XCTAssertTrue(text.contains(".png"))
     }

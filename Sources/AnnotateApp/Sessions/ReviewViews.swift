@@ -741,7 +741,7 @@ struct SummaryPanel: View {
             if let ins = e.insights {
                 HStack(spacing: 6) {
                     Text(ins.model == InsightsModel.device.rawValue ? "Written on this Mac" : "Written by Claude Code (\(ins.model))")
-                    Button("Write again") { state.insights.redo(e) }.buttonStyle(.plain).foregroundStyle(Palette.coralText)
+                    Button("Write again") { state.writeAgain(e) }.buttonStyle(.plain).foregroundStyle(Palette.coralText)
                 }
                 .font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
             }

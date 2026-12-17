@@ -127,8 +127,14 @@ private struct GuideCard: View {
     }
 
     private var writer: some View {
-        SegmentedSwitch(options: [(InsightsModel.device, "On this Mac, private", "lock", nil), (.sonnet, "With Claude, better", "sparkles", nil)],
-                        selection: Binding(get: { state.insights.model.usesClaude ? .sonnet : .device }, set: { state.insights.setModel($0) }))
+        let model = state.insights.model
+        return VStack(alignment: .leading, spacing: 8) {
+            SegmentedSwitch(options: [(InsightsModel.off, "Off", nil, nil), (.device, "On this Mac, private", "lock", nil), (.sonnet, "With Claude", "sparkles", nil)],
+                            selection: Binding(get: { model.usesClaude ? .sonnet : model }, set: { state.chooseWriter($0) }))
+            Text(model == .off ? "No names are written." : model == .device ? "Nothing leaves this Mac."
+                 : "The words and the text on screen go to Claude, with your own account.")
+                .font(.system(size: 12)).foregroundStyle(Palette.textTertiary)
+        }
     }
 
     private var title: String {

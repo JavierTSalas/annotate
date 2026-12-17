@@ -312,6 +312,7 @@ struct SessionsRootView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: state.isSessionOpen)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: state.search.isOpen)
         .sheet(item: $state.sheet) { _ in AgentSheet(model: state.agents) { state.sheet = nil } }
+        .sheet(item: $state.consent) { ConsentSheet(request: $0, state: state) }
         .onChange(of: state.focus) { _, f in
             searchFocused = f == .search
             transcriptFocused = f == .transcript

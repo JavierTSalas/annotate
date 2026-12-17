@@ -220,7 +220,9 @@ struct NamesFooter: View {
     private var worker: InsightsWorker { state.insights }
 
     var body: some View {
-        Button { state.show(.settings(.sync)) } label: {
+        Button {
+            if let m = worker.waitsForYes { state.consent = ConsentRequest(model: m) } else { state.show(.settings(.sync)) }
+        } label: {
             HStack(spacing: 9) {
                 Group {
                     if case .running = worker.status { ProgressView().controlSize(.mini) } else {
@@ -235,7 +237,7 @@ struct NamesFooter: View {
             .padding(.horizontal, 17).frame(minHeight: 42).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(worker.statusText + ". Click for the settings.")
+        .help(worker.statusText + (worker.waitsForYes == nil ? ". Click for the settings." : ". Click to see what it sends."))
     }
 
     private var trouble: Bool {
