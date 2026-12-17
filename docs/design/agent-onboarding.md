@@ -118,6 +118,12 @@ Claude desktop, Cursor, VS Code, and "Other".
   `codex mcp --help`, the Cursor and Claude desktop config files); verify, do not guess.
 - "Run it for me" starts the agent's CLI in the background with the prompt and the Annotate server, shows
   a compact live log line ("Claude Code · reading moment 3…") from the MCP calls, and a Stop button.
+  The run uses the controlled context (`LocalAgentContext.swift`), and the agent sees the demo only.
+  Built: `DemoSession.runJob(folder:annotate:dictionary:)` gives the job. Its one tool is
+  `annotate mcp --root <sessions> --only <demo folder name> --dictionary <support>/demo-dictionary.json`:
+  the server lists and opens the demo and no other session, also not by a path or by `latest`, and it
+  serves a dictionary of its own, because the dictionary of the person holds the names of real people.
+  `DemoChecks` reads both dictionaries. Reset and Remove delete the dictionary of the run.
 
 ## 5. The agent features the demo shows off (build these)
 

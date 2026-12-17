@@ -54,9 +54,22 @@ public enum DemoChecks {
                                 answer: String? = nil) -> DemoProgress {
         guard let session = try? AgentSession(folder: folder) else { return DemoProgress() }
         let hasWork = FileManager.default.fileExists(atPath: WorkStore.url(folder).path)
+        // A run that Annotate started writes to a dictionary of its own. A connected agent writes to the real one.
+        let stores = dictionary.map { [$0, DemoSession.runDictionary(beside: $0)] } ?? []
+        let term = stores.lazy.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+            .compactMap { $0.load().term(DemoMeeting.meant) }.first { learned($0) }
+        var dictionaryWithTerm: SmartDictionary?
+        if let term {
+            dictionaryWithTerm = SmartDictionary()
+            dictionaryWithTerm?.terms = [term]
+        }
         return progress(manifest: session.manifest, transcript: session.transcript, work: hasWork ? WorkStore.load(session) : nil,
-                        dictionary: dictionary.flatMap { FileManager.default.fileExists(atPath: $0.url.path) ? $0.load() : nil },
-                        activity: activity?.load().sessions[session.manifest.id], answer: answer)
+                        dictionary: dictionaryWithTerm, activity: activity?.load().sessions[session.manifest.id], answer: answer)
+    }
+
+    /// True when the term for `kubectl` came from the demo, or has the heard form of the demo.
+    static func learned(_ term: DictionaryTerm) -> Bool {
+        term.state != .ignored && (term.demo == true || term.soundsLike.contains(DemoMeeting.heard))
     }
 
     /// The state of the five checks. Pure: the same input gives the same output.
@@ -85,9 +98,7 @@ public enum DemoChecks {
         let meant = DemoMeeting.meant.lowercased(), heard = DemoMeeting.heard
         let line = transcript.first { ($0.originalText ?? $0.text).lowercased().contains(heard) || $0.offsetMs == DemoMeeting.heardLineMs }
         let fixedLine = line.map { $0.text.lowercased().contains(meant) } ?? false
-        let term = dictionary?.term(DemoMeeting.meant)
-        let learned = term.map { $0.state != .ignored && ($0.demo == true || $0.soundsLike.contains(heard)) } ?? false
-        if fixedLine || learned { p.done.append(.misheard) }
+        if fixedLine || dictionary?.term(DemoMeeting.meant).map(learned) == true { p.done.append(.misheard) }
 
         if let text = work?.summary?.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { p.done.append(.summary) }
 

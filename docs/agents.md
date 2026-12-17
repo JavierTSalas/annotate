@@ -167,6 +167,8 @@ Claude Desktop and other clients that take a JSON config:
 ```
 
 Add `"--root", "/path/to/sessions"` to `args` for another folder.
+Add `"--only", "<folder name of a session>"` to serve one session and no other.
+Add `"--dictionary", "/path/to/file.json"` to serve another dictionary file, or `"--no-dictionary"` for none.
 Add `"--max-edge", "1024"` for smaller screenshots.
 
 ### Check it by hand

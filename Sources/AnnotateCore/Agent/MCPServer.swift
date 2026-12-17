@@ -23,6 +23,10 @@ public final class MCPServer: Sendable {
     public static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     public let root: URL
+
+    /// The one session that this server serves, when it serves one only.
+
+    let only: String?
     public let scaler: ImageScaling
     public let maxImageEdge: Int
     public let readOnly: Bool
@@ -36,9 +40,12 @@ public final class MCPServer: Sendable {
     /// The client name from `initialize`, recorded as the author of work entries.
     private let client = ClientName()
 
+    /// - Parameter only: the folder name of the one session that this server serves. Nil: each session of `root`.
+    ///   The demo run of the agent guide uses it, so that the agent sees the demo and no real session.
     public init(root: URL, scaler: ImageScaling = NoImageScaling(), maxImageEdge: Int = 1568,
                 readOnly: Bool = false, frames: FrameExtracting? = nil, dictionary: DictionaryStore? = nil,
-                activity: AgentActivityLog? = nil, isKnownWord: (@Sendable (String) -> Bool)? = nil) {
+                activity: AgentActivityLog? = nil, isKnownWord: (@Sendable (String) -> Bool)? = nil, only: String? = nil) {
+        self.only = only
         self.root = root
         self.scaler = scaler
         self.maxImageEdge = maxImageEdge
@@ -402,9 +409,27 @@ public final class MCPServer: Sendable {
         }
     }
 
+    /// This server serves one session, and the client asked for another.
+    private struct NotServed: Error, CustomStringConvertible {
+        let only: String
+        var description: String { "This server serves one session only: \(only). Use it as the session." }
+    }
+
     /// Opens a session for a tool. A session with the mark of `SessionPrivacy` does not open.
+    /// A server for one session opens that session and no other, also not by a path.
     private func open(_ ref: String) throws -> AgentSession {
-        let s = try AgentSession.open(ref, root: root)
+        var s: AgentSession
+        if let only {
+            let folder = root.appendingPathComponent(only, isDirectory: true)
+            if ref.trimmingCharacters(in: .whitespaces) == "latest" {
+                s = try AgentSession(folder: folder)
+            } else {
+                s = try AgentSession.open(ref, root: root)
+                guard s.folder.standardizedFileURL.path == folder.standardizedFileURL.path else { throw NotServed(only: only) }
+            }
+        } else {
+            s = try AgentSession.open(ref, root: root)
+        }
         guard !SessionPrivacy.isMarked(folder: s.folder) else { throw KeptFromAI() }
         return s
     }
@@ -442,7 +467,7 @@ public final class MCPServer: Sendable {
 
     private func listSessions() throws -> JSONValue {
         // A session that the person keeps away from AI services is not listed, not even by name.
-        let all = AgentSession.list(root: root)
+        let all = AgentSession.list(root: root).filter { only == nil || $0.id == only }
         let rows = all.filter { !SessionPrivacy.isMarked(folder: URL(fileURLWithPath: $0.path, isDirectory: true)) }
         var text = rows.isEmpty ? "No sessions in \(root.path)." : rows.map {
             "\($0.id) · \($0.moments) moments · \($0.recordings) recordings · transcript \($0.transcript ? "yes" : "no")"
