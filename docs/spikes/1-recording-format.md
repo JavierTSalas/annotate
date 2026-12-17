@@ -1,0 +1,171 @@
+# Spike 1: Recording format
+
+**Workstream:** B. Capture and recording.
+**Status:** Provisional. The CI part and the real-Mac part are pending.
+
+## Question
+
+1. **Kill recovery.** `AVAssetWriter` writes a fragmented MP4: HEVC video and two AAC 48 kHz tracks, with `movieFragmentInterval` set. Does the file survive `kill -9`? Does it play up to the last fragment?
+2. **Players.** Does the file play in QuickTime Player? Does it play in the web preview of Google Drive?
+3. **Second audio track.** Drive may preview only the first audio track. Track 1 is system audio, track 2 is the microphone. Is that acceptable?
+4. **Size.** How many GB does one hour use at 2560 x 1440, 30 fps?
+5. **Writer.** Why not `SCRecordingOutput`?
+
+## Background
+
+### What the code writes
+
+`ScreenRecorder` in `Sources/AnnotateCapture/ScreenRecorder.swift` writes the file.
+
+| Item | Value |
+| --- | --- |
+| Container | MP4 (`AVFileType.mp4`), fragmented |
+| Fragment interval | `RecordingSettings.fragmentIntervalSeconds`, default 2 s. CLI: `--fragment-seconds`. |
+| Video | HEVC. H.264 when no HEVC encoder exists. 30 fps. Long edge at most 2560 px. |
+| Key frames | At most every 60 frames (2 s). No frame reordering. |
+| Audio track 1 | System audio. AAC, 48 kHz, stereo, 128 kbit/s. |
+| Audio track 2 | Microphone. AAC, 48 kHz, mono, 64 kbit/s. |
+| Missing source | The track holds silence. Track numbers never move. |
+
+### Size estimate
+
+`RecordingSettings.bitRate` gives about 0.07 bits per pixel per frame for HEVC:
+
+- Video: 2560 x 1440 x 30 x 0.07 ≈ 7.7 Mbit/s ≈ 3.48 GB per hour.
+- Audio: 128 + 64 = 192 kbit/s ≈ 0.09 GB per hour.
+- Total: about 3.5 GB per hour (decimal GB). This is the upper bound.
+
+The bit rate is an average target, not a fixed rate. Screen content is mostly static, so the encoder can use fewer bits. The real size is probably lower. Measure it.
+
+Note: the summary line of `annotate capture record` prints "GB per hour" as MB / 1024. That is GiB, about 7% less than decimal GB.
+
+### Why not `SCRecordingOutput`
+
+macOS 15 added `SCRecordingOutput`. It writes a file directly from an `SCStream`. We do not use it:
+
+- Developers report corrupt files when the stream also captures the microphone. See [Apple Developer Forums thread 805892](https://developer.apple.com/forums/thread/805892).
+- It gives no control of the track layout. We need system audio on track 1 and the microphone on track 2, both at 48 kHz.
+- It gives no control of fragments. Kill recovery needs fragments.
+- It gives no sample buffers to the app. `FrameProviding` needs the newest frame, and the resampler needs each audio buffer.
+
+## Method
+
+### Part A: CI (synthetic source)
+
+CI has no Screen Recording permission. `SyntheticCaptureSource` makes frames and audio. The writer path is the same as on a real Mac.
+
+| Check | Where | What it does |
+| --- | --- | --- |
+| Killed file plays | `testKilledRecordingPlays` in `Tests/AnnotateCaptureTests/CaptureTests.swift` | Records with 0.5 s fragments. Copies the live file after 3 s, while the writer is open. The copy is the file that a killed process leaves. Expects: playable, 2 audio tracks, video longer than 1.5 s, more than 30 decoded frames. |
+| Two tracks after a normal stop | `testRecordingPassesVerifyWithTwoAudioTracks` | Records, stops, checks the session with `sessions verify`. |
+| Real `kill -9` | Step "Kill recovery" in `.github/workflows/ci.yml` | Starts `annotate capture record --synthetic --seconds 60 --fragment-seconds 1`. Sends `kill -9` after 8 s. Runs `sessions rebuild`, `sessions verify`, and `capture inspect --audio-tracks 2 --min-seconds 3 --decode`. |
+
+CI cannot test QuickTime, Drive or real screen content.
+
+### Part B: real Mac
+
+Use a Mac with macOS 26. Use the repository in `/Users/jsalas/Projects`. Do the steps in a remote session.
+
+**B1. Build and check.**
+
+```sh
+swift build
+BIN="$(swift build --show-bin-path)/annotate"
+"$BIN" doctor
+```
+
+`doctor` must print `OK`. Grant Screen Recording and Microphone permission to the terminal if it reports a problem. Record the encoder line and the recording size.
+
+**B2. Normal recording, 60 s.**
+
+```sh
+"$BIN" capture record --seconds 60 --out ~/Movies/AnnotateSpike
+S="$(ls -d ~/Movies/AnnotateSpike/*/ | tail -1)"
+"$BIN" sessions verify "$S"
+"$BIN" capture inspect "$S"recording_*.mp4 --audio-tracks 2 --min-seconds 59 --decode
+```
+
+Play a video with sound during the recording, and speak. Then both tracks hold signal.
+
+**B3. Kill recovery.**
+
+```sh
+"$BIN" capture record --seconds 600 --out ~/Movies/AnnotateKill &
+PID=$!
+sleep 30
+kill -9 "$PID"
+wait "$PID"
+K="$(ls -d ~/Movies/AnnotateKill/*/ | tail -1)"
+"$BIN" sessions rebuild "$K"
+"$BIN" sessions verify "$K"
+"$BIN" capture inspect "$K"recording_*.mp4 --audio-tracks 2 --min-seconds 26 --decode
+```
+
+Expected video duration: 30 s minus the start time, minus at most one fragment (2 s).
+Do the procedure 3 times. Also do it once with `--fragment-seconds 1`.
+
+**B4. QuickTime Player.**
+
+Open the files from B2 and B3:
+
+```sh
+open -a "QuickTime Player" "$S"recording_*.mp4
+open -a "QuickTime Player" "$K"recording_*.mp4
+```
+
+Check: the file opens, it plays to the end, seek works, sound plays. Open Window > Movie Inspector and record the tracks that it shows.
+
+**B5. Google Drive web preview.**
+
+1. Upload both files to Drive in a browser.
+2. Open each file in the Drive preview. Wait for the processing to finish.
+3. Check: the video plays, it plays to the end, seek works.
+4. Check which audio track plays. Speak on the microphone and play a different sound on the system during B2, so you can tell the tracks apart.
+5. Record whether a track selector is present.
+
+**B6. Size per hour.**
+
+```sh
+mkdir -p ~/Movies/AnnotateHour
+"$BIN" capture record --seconds 3600 --out ~/Movies/AnnotateHour --json > ~/Movies/AnnotateHour/result.json
+```
+
+Use the Mac normally during the hour: slides, a browser, a video for 5 minutes. Read `recording.bytes`, `recording.startedHostMs` and `recording.endedHostMs` from the JSON. Duration in ms = `endedHostMs` minus `startedHostMs`. GB per hour = bytes / 1e9 x 3 600 000 / duration in ms.
+Also record `droppedVideoFrames`.
+
+## Result
+
+All values are TBD.
+
+| # | Check | Expected | Status | Value |
+| --- | --- | --- | --- | --- |
+| 1 | `testKilledRecordingPlays` passes | Playable, 2 audio tracks, > 30 frames | CI: pending | TBD |
+| 2 | CI step "Kill recovery" passes | `verify` and `inspect` exit 0 | CI: pending | TBD |
+| 3 | `annotate doctor` | `OK`, HEVC hardware encoder | Real Mac: pending | TBD |
+| 4 | 60 s recording passes `inspect --decode` | 2 audio tracks, about 1800 frames | Real Mac: pending | TBD |
+| 5 | `kill -9` after 30 s, 3 runs | Plays to within 2 s of the kill | Real Mac: pending | TBD |
+| 6 | `kill -9` with 1 s fragments | Plays to within 1 s of the kill | Real Mac: pending | TBD |
+| 7 | QuickTime Player, normal file | Plays, seeks, sound | Real Mac: pending | TBD |
+| 8 | QuickTime Player, killed file | Plays, seeks, sound | Real Mac: pending | TBD |
+| 9 | Drive preview, normal file | Plays, seeks | Real Mac: pending | TBD |
+| 10 | Drive preview, killed file | Plays, seeks | Real Mac: pending | TBD |
+| 11 | Drive preview, audio track | Which track plays. Track selector present or not. | Real Mac: pending | TBD |
+| 12 | Size per hour, 2560 x 1440 | Less than 3.5 GB | Real Mac: pending | TBD |
+| 13 | Dropped video frames in 1 hour | 0 or near 0 | Real Mac: pending | TBD |
+
+## Decision
+
+**Provisional.** Keep fragmented MP4 with 2 s fragments. Confirm or change after the real-Mac part.
+
+If a check fails, use one of these fallbacks:
+
+- **(a) Remux after stop.** Write the fragmented MP4 during the recording. After a normal stop, copy it to a non-fragmented MP4 with `AVAssetExportSession` and the passthrough preset. No re-encode. Replace the file when the copy is complete. A killed recording keeps the fragmented file.
+  - Good: the shared file is a plain MP4 that every player reads. Kill recovery stays.
+  - Bad: the stop takes longer, and the disk needs twice the size for a short time.
+- **(b) QuickTime container (`.mov`).** Write `AVFileType.mov` with the same fragment interval.
+  - Good: QuickTime reads it natively. Fragments also work in `.mov`.
+  - Bad: Drive preview and other players can be weaker with `.mov`. The session format names the file `.mp4`, so AnnotateCore and `sessions verify` must change.
+
+**Recommendation:** If QuickTime or Drive fails on the fragmented file, use (a). It keeps the file name, the session format and kill recovery.
+
+If Drive plays only track 1, accept it. Track 1 is system audio, which holds the other people in the call. The microphone track is still in the file for the transcript and for desktop players.

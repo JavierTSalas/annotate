@@ -101,7 +101,7 @@ struct Capture: AsyncParsableCommand {
                 "\(r.file.lastPathComponent): \(r.size.width)x\(r.size.height) \(r.codec.rawValue), "
                     + "\(String(format: "%.1f", Double(r.durationMs) / 1000)) s, \(r.videoFrames) frames "
                     + "(\(r.droppedVideoFrames) dropped), \(String(format: "%.1f", mb)) MB "
-                    + "(\(String(format: "%.2f", perHour)) GB per hour)",
+                    + "(\(String(format: "%.2f", perHour)) GiB per hour)",
             ]
             for a in r.audio {
                 lines.append("  audio \(a.index) \(a.source): \(a.frames) frames, input rates \(a.inputSampleRates), "
