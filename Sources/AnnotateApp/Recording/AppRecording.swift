@@ -104,6 +104,13 @@ final class AppRecording: SessionCapture {
         do {
             let result = try await recorder.stop()
             lastResult = result
+            for warning in result.warnings { NSLog("Annotate: recording warning: \(warning)") }
+            // The tap gave silence while other apps played, or did not start:
+            // the System Audio Recording permission is likely missing. The
+            // guide opens the setting and closes when it hears sound.
+            if result.systemAudioSource == "screencapturekit", !result.warnings.isEmpty, !PermissionGuide.isVisible {
+                PermissionGuide.show(.system(.systemAudio))
+            }
             return result.endedHostMs
         } catch {
             NSLog("Annotate: the recording did not stop cleanly: \(error)")
