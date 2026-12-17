@@ -102,10 +102,11 @@ final class NoticeTests: XCTestCase {
             .syncDone: Notices.syncDone(sessions: 1).cue,
             .syncFailed: Notices.syncFailed(reason: "No", session: nil).cue,
             .agentFinished: Notices.agentFinished(agent: "A", items: 1, openQuestions: 0, session: session).cue,
+            .newWords: Notices.newWords(["Rummage"]).cue,
         ]
         let expected: [NoticeKind: Cue?] = [
             .recordingStarted: .start, .recordingEnded: .stop, .transcriptReady: .newWords,
-            .syncDone: nil, .syncFailed: .error, .agentFinished: nil,
+            .syncDone: nil, .syncFailed: .error, .agentFinished: nil, .newWords: .newWords,
         ]
         XCTAssertEqual(cues, expected)
         XCTAssertEqual(cues.count, NoticeKind.allCases.count)
@@ -127,7 +128,8 @@ final class NoticeTests: XCTestCase {
 
     func testTheKindsHaveSnakeCaseNames() {
         XCTAssertEqual(NoticeKind.allCases.map(\.rawValue),
-                       ["recording_started", "recording_ended", "transcript_ready", "sync_done", "sync_failed", "agent_finished"])
+                       ["recording_started", "recording_ended", "transcript_ready", "sync_done", "sync_failed", "agent_finished",
+                        "new_words"])
     }
 
     // MARK: The settings
@@ -135,7 +137,7 @@ final class NoticeTests: XCTestCase {
     func testTheDefaultsAllowAllKindsButSyncDone() {
         let settings = NoticeSettings()
         XCTAssertEqual(NoticeKind.allCases.filter(settings.allows),
-                       [.recordingStarted, .recordingEnded, .transcriptReady, .syncFailed, .agentFinished])
+                       [.recordingStarted, .recordingEnded, .transcriptReady, .syncFailed, .agentFinished, .newWords])
         XCTAssertTrue(settings.sounds)
         XCTAssertEqual(settings.volume, 0.5)
         XCTAssertEqual(Cue.allCases.filter(settings.plays), [.start, .stop, .newWords, .error, .done])

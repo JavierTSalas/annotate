@@ -8,6 +8,8 @@ public enum NoticeKind: String, CaseIterable, Codable, Sendable {
     case syncDone = "sync_done"
     case syncFailed = "sync_failed"
     case agentFinished = "agent_finished"
+    /// The dictionary learned words outside a transcript, for example from an agent.
+    case newWords = "new_words"
 }
 
 /// A button on a notification.
@@ -115,6 +117,17 @@ public enum Notices {
         return Notice(kind: .agentFinished, eventID: eventID(.agentFinished, session),
                       title: "\(name.isEmpty ? "The agent" : name) finished", body: parts.joined(separator: ", "),
                       session: session)
+    }
+
+    /// "New words · Rummage, kubectl, Dana Ruiz" with Review and the cue for new words.
+    /// More than 3 end with "and 2 more". The same words in another order are the same event.
+    public static func newWords(_ words: [String]) -> Notice {
+        let clean = words.map(clean).filter { !$0.isEmpty }
+        let shown = clean.prefix(3).joined(separator: ", ")
+        let more = clean.count > 3 ? " and \(clean.count - 3) more" : ""
+        let name = clean.map { $0.lowercased() }.sorted().joined(separator: "|")
+        return Notice(kind: .newWords, eventID: eventID(.newWords, name), title: "New words", body: shown + more,
+                      actions: [.review], cue: clean.isEmpty ? nil : .newWords)
     }
 
     /// A length of time in words: "45 s", "32 min", "1 h 5 min". Less than 1 s gives "1 s".

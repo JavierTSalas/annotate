@@ -352,6 +352,28 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertEqual(model.store.settings.syncMode, .off)
     }
 
+    // MARK: Notices step
+
+    /// Renders the step and presses Turn On. In a test, macOS is not asked and no sound plays.
+    func testTheNoticesStepAsksNothingAndPlaysNothingInATest() async throws {
+        XCTAssertNotNil(CuePlayer.shared.silencedBecause, "a test must never play a sound")
+        XCTAssertEqual(NoticeCenter.shared.permission, .unavailable)
+        XCTAssertFalse(NoticeCenter.shared.isAnswered)
+        let model = OnboardingModel(flow: OnboardingFlow(start: .notices))
+        XCTAssertEqual(model.step, .notices)
+        try keep(render(OnboardingView(model: model), size: Self.design),
+                 name: "onboarding-\(OnboardingStep.notices.number)-notices.png")
+        NoticesButtons.turnOn(model)
+        for _ in 0..<40 where model.step == .notices { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(model.step, .meetTip)
+    }
+
+    func testTheNoticesPaneRendersInLightAndDark() throws {
+        let view = SettingsPaneView(pane: .notices, store: SettingsStore.shared)
+        try keep(render(view, size: nil, appearance: .aqua), name: "settings-notices-light.png")
+        try keep(render(view, size: nil, appearance: .darkAqua), name: "settings-notices-dark.png")
+    }
+
     // MARK: Helpers
 
     private static let design = CGSize(width: 560, height: 520)
