@@ -154,11 +154,12 @@ struct StorageRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(s.title ?? s.sessionId).font(.system(size: 13, weight: .semibold)).foregroundStyle(BrandTokens.text).lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(s.startedAt.date.formatted(date: .abbreviated, time: .shortened))
+                    Text(s.startedAt.date.formatted(.dateTime.month(.abbreviated).day().year()))
                     Text("·")
                     Text(s.ageDays == 0 ? "today" : "\(s.ageDays) days ago")
-                    if s.isOld { Chip(text: "older than \(keepDays) days", strong: false) }
+                    if s.isOld { Chip(text: "Over \(keepDays) days", strong: false).fixedSize() }
                 }
+                .lineLimit(1)
                 .font(.system(size: 11)).foregroundStyle(BrandTokens.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
