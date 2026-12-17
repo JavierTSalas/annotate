@@ -15,14 +15,15 @@ scripts/gate.sh <branch> --print-filter          # show the chosen tests, build 
 
 ## Where the time went
 
-Measured on 17 December 2026.
+Measured on 17 December 2026, on the 8 GB Mac.
 
-| Step | Before | With the gate |
+| Check | Before | With the gate |
 | --- | --- | --- |
-| Build in a new worktree per pull request | full build: about 2.5 min on the CI Mac, more on the 8 GB Mac | incremental: only the changed files |
-| GitHub macOS runner queue | 0 to 7 min | none |
-| Test build | 42 s, in a second `swift test` build | same `swift build --build-tests` |
-| Tests | all 705, one process, 204 s | only the tests that the change touches |
+| Build of a pull request | cold build in a new worktree: 78 s and 1.4 GB | warm slot: 16 to 17 s |
+| GitHub macOS runner queue | 0 to 7 min | none (CI runs only by hand) |
+| Tests of one change (0ae398a to 6e7c680) | 566 tests, 147 s | 83 tests, 3 jobs: 48 s |
+| Whole check of that change | 166 s | 65 s |
+| Every test (`--all`, 4 jobs) | 715 tests one after another: 177 s | 711 tests: 59 s; with build 75 s |
 
 Each pull request check made a new worktree (for example `annotate-wt/pr54`, 1.8 GB of `.build`).
 A new worktree has an empty `.build`, so FluidAudio and every target compile again.
@@ -55,4 +56,6 @@ A new worktree has an empty `.build`, so FluidAudio and every target compile aga
   goes by name. It can miss a test that uses a changed type only through another type.
   Use the changed tests for each fix.
 - The gate never pushes. With `--base`, the merge stays in the slot.
+- A branch name is always fetched from origin. A stale local branch is never tested.
+- A failed or stopped run does not move the slot's pass mark. The next run tests the same changes again.
 - `--app` makes the signed app from the debug build. It does not install it.

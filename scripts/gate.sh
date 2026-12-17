@@ -61,12 +61,18 @@ log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 t=$(now)
 prev=""
 
-# A local branch, tag or commit needs no fetch. Else fetch it from origin.
+# A commit id is used as it is. A name is fetched from origin first, so a stale
+# local branch is never tested by mistake. Only a name that origin lacks is local.
 resolve() {
-  if git rev-parse -q --verify "$1^{commit}" >/dev/null; then git rev-parse "$1^{commit}"
-  elif git rev-parse -q --verify "origin/$1^{commit}" >/dev/null && ! git fetch -q origin "$1" 2>/dev/null; then
-    git rev-parse "origin/$1^{commit}"
-  else git fetch -q origin "$1" && git rev-parse "FETCH_HEAD^{commit}"
+  if [[ "$1" =~ ^[0-9a-f]{7,40}$ ]] && git rev-parse -q --verify "$1^{commit}" >/dev/null; then
+    git rev-parse "$1^{commit}"
+  elif git fetch -q origin "$1" 2>/dev/null; then
+    git rev-parse "FETCH_HEAD^{commit}"
+  elif git rev-parse -q --verify "$1^{commit}" >/dev/null; then
+    echo "warning: origin has no $1; using the local one" >&2
+    git rev-parse "$1^{commit}"
+  else
+    return 1
   fi
 }
 
