@@ -6,7 +6,7 @@ Read the design doc and this file before you write code.
 
 ## Rules for every workstream
 
-1. **Base branch.** Branch from the default branch. Open a pull request into it. Push often. Keep pull requests small.
+1. **Base branch.** The base is `claude/project-thread-6q9s1f` until `master` exists. Branch from the base. Open a pull request into it. Push often. Keep pull requests small.
 2. **Stay in your directories.** Edit shared files (`Package.swift`, `Sources/annotate/main.swift`, `README.md`, `Sources/AnnotateCore`) as little as possible. A change to AnnotateCore must be additive and must have tests.
 3. **Do not re-implement the rules.** Expiry, moment grouping, undo, UTC names and the session folder are in AnnotateCore. If a rule is wrong, change AnnotateCore and its tests.
 4. **Spikes first.** Each workstream starts with its spikes. Write the result in `docs/spikes/<number>-<name>.md`: question, method, result, decision. If a spike fails, stop and report two options and a recommendation.
