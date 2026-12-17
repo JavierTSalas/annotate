@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Checks a built Annotate.app: plist keys, signature, architectures, launch.
+#
+#   scripts/release/verify.sh [dist/Annotate.app]
+#
+# Exits non-zero on the first failure. CI runs it on every build.
+set -euo pipefail
+source "$(dirname "$0")/common.sh"
+require_macos
+
+TARGET="${1:-$APP}"
+PLIST="$TARGET/Contents/Info.plist"
+fail() { printf 'FAIL %s\n' "$*" >&2; exit 1; }
+pass() { printf 'ok   %s\n' "$*"; }
+
+[[ -d "$TARGET" ]] || fail "no app at $TARGET"
+plutil -lint "$PLIST" >/dev/null || fail "Info.plist does not parse"
+pass "Info.plist parses"
+
+key() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" 2>/dev/null; }
+[[ "$(key CFBundleIdentifier)" == "$BUNDLE_ID" ]] || fail "CFBundleIdentifier is $(key CFBundleIdentifier)"
+[[ "$(key CFBundleExecutable)" == "$APP_NAME" ]] || fail "CFBundleExecutable"
+[[ "$(key LSUIElement)" == "true" ]] || fail "LSUIElement must be true (no Dock icon)"
+[[ "$(key LSMinimumSystemVersion)" == "26.0" ]] || fail "LSMinimumSystemVersion"
+for k in NSMicrophoneUsageDescription NSScreenCaptureUsageDescription \
+         NSSpeechRecognitionUsageDescription NSAudioCaptureUsageDescription; do
+    [[ -n "$(key "$k")" ]] || fail "missing $k"
+done
+grep -q '@[A-Z_]*@' "$PLIST" && fail "unreplaced @TOKEN@ in Info.plist"
+pass "Info.plist keys: $(key CFBundleShortVersionString) ($(key CFBundleVersion)), $(key CFBundleIdentifier)"
+
+for exe in "$TARGET/Contents/MacOS/$APP_NAME" "$TARGET/Contents/Helpers/annotate"; do
+    [[ -x "$exe" ]] || fail "missing $exe"
+    pass "$(basename "$exe"): $(lipo -archs "$exe")"
+done
+[[ -f "$TARGET/Contents/Resources/AppIcon.icns" ]] && pass "icon present" || echo "warn no AppIcon.icns"
+
+codesign --verify --strict --deep "$TARGET" || fail "signature does not verify"
+codesign -d --entitlements - --xml "$TARGET" 2>/dev/null | grep -q audio-input \
+    || fail "entitlements missing audio-input"
+codesign -d --verbose=2 "$TARGET" 2>&1 | grep -q 'flags=.*runtime' \
+    || fail "hardened runtime is off"
+pass "signature: $(codesign -d --verbose=2 "$TARGET" 2>&1 | sed -n 's/^Authority=//p' | head -n 1 || true)"
+spctl --assess --type execute "$TARGET" 2>/dev/null \
+    && pass "Gatekeeper accepts" \
+    || echo "info Gatekeeper rejects (expected without notarization)"
+
+"$TARGET/Contents/Helpers/annotate" --help >/dev/null || fail "CLI does not run"
+pass "CLI runs"
+
+# Launch smoke test: the app must stay up for 3 s, or exit 0.
+"$TARGET/Contents/MacOS/$APP_NAME" >/tmp/annotate-launch.log 2>&1 &
+PID=$!
+sleep 3
+if kill -0 "$PID" 2>/dev/null; then
+    kill "$PID"; wait "$PID" 2>/dev/null || true
+    pass "app launches and stays up"
+else
+    wait "$PID" && pass "app launches and exits 0" \
+        || { cat /tmp/annotate-launch.log >&2; fail "app crashed on launch"; }
+fi
