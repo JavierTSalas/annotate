@@ -53,6 +53,10 @@ public struct AudioTrack: Codable, Sendable, Equatable {
         case system
         /// The local microphone.
         case microphone
+        /// The meeting app alone (Google Meet in a browser, Zoom, Teams).
+        /// Optional track after the standard three. Its audio is also in
+        /// `system`; the transcript prefers it for `others` when present.
+        case meeting
     }
 
     /// Position of the track in the file, from 1.
@@ -72,6 +76,7 @@ public struct AudioTrack: Codable, Sendable, Equatable {
         case .mix: return nil
         case .system: return .others
         case .microphone: return .me
+        case .meeting: return .others
         }
     }
 

@@ -24,6 +24,7 @@ var products: [Product] = [
 targets += [
     // Screen, system audio and microphone to a recording. Frames for moments.
     .target(name: "AnnotateCapture", dependencies: ["AnnotateCore"]),
+    .testTarget(name: "AnnotateCaptureTests", dependencies: ["AnnotateCapture", "AnnotateCore"]),
     // On-device transcription of the audio tracks.
     .target(name: "AnnotateSpeech", dependencies: ["AnnotateCore"]),
     // Meeting detection: window titles and microphone use. Rules are in AnnotateCore.
@@ -37,6 +38,7 @@ targets += [
         dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive", "AnnotateMeetings"]
     ),
 ]
+targets.append(.testTarget(name: "AnnotateOnboardingTests", dependencies: ["AnnotateApp", "AnnotateCore"]))
 cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive", "AnnotateMeetings"]
 products.append(.executable(name: "AnnotateApp", targets: ["AnnotateApp"]))
 #endif
