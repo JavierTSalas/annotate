@@ -96,6 +96,23 @@ public struct AppleSpeechRecognizer: SpeechRecognizing {
         }
     }
 
+    /// Loads the speech model into this process, so the first transcript
+    /// after a recording does not wait for it. Call it when a recording
+    /// starts. It downloads nothing: a missing model is left for the run.
+    /// The model then stays loaded for the life of the process.
+    public static func prewarm(locale identifier: String?) async {
+        guard isAvailable, let locale = try? await resolveLocale(identifier) else { return }
+        let id = locale.identifier(.bcp47)
+        guard await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == id }) else { return }
+        let transcriber = makeTranscriber(locale)
+        let analyzer = SpeechAnalyzer(modules: [transcriber],
+                                      options: SpeechAnalyzer.Options(priority: .utility,
+                                                                      modelRetention: .processLifetime))
+        let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+        try? await analyzer.prepareToAnalyze(in: format)
+        await analyzer.cancelAndFinishNow()
+    }
+
     // MARK: SpeechRecognizing
 
     public func recognize(audioFile: URL, locale identifier: String?,
@@ -114,7 +131,7 @@ public struct AppleSpeechRecognizer: SpeechRecognizing {
 
         let transcriber = Self.makeTranscriber(locale)
         let analyzer = SpeechAnalyzer(modules: [transcriber],
-                                      options: SpeechAnalyzer.Options(priority: priority, modelRetention: .lingering))
+                                      options: SpeechAnalyzer.Options(priority: priority, modelRetention: .processLifetime))
         async let phrases = Self.collect(transcriber, duration: duration, progress: progress)
         do {
             if let last = try await analyzer.analyzeSequence(from: file) {

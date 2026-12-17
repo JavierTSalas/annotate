@@ -35,6 +35,9 @@ public protocol AudioExtracting: Sendable {
     /// - Parameter audioTrackIndex: 1-based index among the audio tracks,
     ///   as in `AudioTrack.index`.
     func extract(from media: URL, audioTrackIndex: Int, to output: URL) async throws -> ExtractedAudio
+
+    /// Copies a time range of an extracted file to a new file.
+    func slice(_ audio: URL, from start: Double, to end: Double, output: URL) throws -> URL
 }
 
 /// The tracks of one recording that the transcriber reads.
@@ -249,7 +252,22 @@ public struct OnDeviceTranscriber: AudioTranscribing {
         let audio = try await extractor.extract(from: media, audioTrackIndex: audioTrackIndex,
                                                 to: work.appendingPathComponent(workName ?? "track\(audioTrackIndex).caf"))
         if audio.isSilent { return ([], audio) }
-        let phrases = try await recognizer.recognize(audioFile: audio.url, locale: locale, progress: progress)
+        let phrases: [RecognizedPhrase]
+        let regions = SpeechRegions.find(envelope: audio.envelope, frameMs: audio.envelopeFrameMs)
+        if SpeechRegions.worthSplitting(regions, durationSeconds: Double(audio.durationMs) / 1000) {
+            // Read only the parts with sound, so a short sentence after
+            // minutes of silence is not lost.
+            var all: [RecognizedPhrase] = []
+            for (n, region) in regions.enumerated() {
+                let part = try extractor.slice(audio.url, from: region.lowerBound, to: region.upperBound,
+                                               output: work.appendingPathComponent("part\(n).caf"))
+                let found = try await recognizer.recognize(audioFile: part, locale: locale, progress: progress)
+                all += SpeechRegions.shift(found, by: region.lowerBound)
+            }
+            phrases = all
+        } else {
+            phrases = try await recognizer.recognize(audioFile: audio.url, locale: locale, progress: progress)
+        }
         let segments = builder.segments(from: phrases, speaker: speaker, recordingStartedAt: recordingStartedAt,
                                         trackOffsetMs: audio.startOffsetMs, envelope: audio.envelope,
                                         envelopeFrameMs: audio.envelopeFrameMs)

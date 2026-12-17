@@ -51,6 +51,16 @@ public struct SegmentBuilder: Sendable {
         var text: String
         var start: Double
         var end: Double
+        /// End of the first token. Its range can include the silence before
+        /// the word, so the onset of the word is searched up to here.
+        var firstTokenEnd: Double?
+
+        init(text: String, start: Double, end: Double, firstTokenEnd: Double? = nil) {
+            self.text = text
+            self.start = start
+            self.end = end
+            self.firstTokenEnd = firstTokenEnd
+        }
     }
 
     /// Cuts one phrase into lines. A phrase without tokens stays one line.
@@ -67,14 +77,14 @@ public struct SegmentBuilder: Sendable {
                 let tooLong = token.end - line.start > maxLineSeconds
                 if pause > pauseSeconds || tooLong {
                     lines.append(line)
-                    current = Line(text: token.text, start: token.start, end: token.end)
+                    current = Line(text: token.text, start: token.start, end: token.end, firstTokenEnd: token.end)
                 } else {
                     line.text += token.text
                     line.end = max(line.end, token.end)
                     current = line
                 }
             } else {
-                current = Line(text: token.text, start: token.start, end: token.end)
+                current = Line(text: token.text, start: token.start, end: token.end, firstTokenEnd: token.end)
             }
             if let line = current, Self.endsSentence(token.text) {
                 lines.append(line)
@@ -85,9 +95,16 @@ public struct SegmentBuilder: Sendable {
         return lines
     }
 
-    /// Shrinks a line to the frames that hold sound: frames at 15 % or more
-    /// of the loudest frame of the line, plus one frame on each side. It never
-    /// makes a line longer, and it keeps a line with no sound as it is.
+    /// Shrinks a line to the frames that hold sound.
+    ///
+    /// - Sound is a frame at 15 % or more of the loudest frame of the line.
+    /// - Start: the last onset after 300 ms of quiet that lies before the end
+    ///   of the first token (or the end of the line). The time range of the
+    ///   first word can begin where the result before it ended, and that
+    ///   range can hold the tail of the sentence before. Without such an
+    ///   onset, the first frame with sound.
+    /// - End: one frame after the last frame with sound.
+    /// - It never makes a line longer, and it keeps a line with no sound.
     func trim(_ line: Line, envelope: [Float], frameMs: Int) -> Line {
         guard !envelope.isEmpty, frameMs > 0 else { return line }
         let frame = Double(frameMs) / 1000
@@ -97,11 +114,26 @@ public struct SegmentBuilder: Sendable {
         let region = envelope[first...last]
         guard let loudest = region.max(), loudest > 0.002 else { return line }
         let threshold = loudest * 0.15
-        guard let on = region.firstIndex(where: { $0 >= threshold }),
-              let off = region.lastIndex(where: { $0 >= threshold }) else { return line }
+        guard let firstSound = region.firstIndex(where: { $0 >= threshold }),
+              let lastSound = region.lastIndex(where: { $0 >= threshold }) else { return line }
+
+        let quietFrames = max(1, Int((0.3 / frame).rounded()))
+        let searchEnd = min(last, Int(((line.firstTokenEnd ?? line.end) / frame).rounded(.up)))
+        var onset = firstSound
+        if searchEnd > first {
+            var quiet = 0
+            for i in first...searchEnd {
+                if envelope[i] >= threshold {
+                    if quiet >= quietFrames { onset = i }
+                    quiet = 0
+                } else {
+                    quiet += 1
+                }
+            }
+        }
         var out = line
-        out.start = max(line.start, Double(on - 1) * frame)
-        out.end = min(line.end, Double(off + 2) * frame)
+        out.start = max(line.start, Double(onset - 1) * frame)
+        out.end = min(line.end, Double(lastSound + 2) * frame)
         if out.end < out.start { out.end = out.start }
         return out
     }
