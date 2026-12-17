@@ -194,6 +194,33 @@ final class AgentOnboardingAppTests: XCTestCase {
         XCTAssertEqual(review.work.sections.flatMap(\.items).map(\.id), ["A2"])
     }
 
+    func testTwoFastChangesNeverGoBack() async throws {
+        let state = await makeState()
+        state.startDemo()
+        try await waitFor("the demo opens") { state.review?.entry.isDemo == true }
+        let review = try XCTUnwrap(state.review)
+        try ScriptedAgent(root: root, support: support).run(on: review.entry.folder)
+        await review.work.check()
+        XCTAssertEqual(review.work.work?.items.first { $0.id == "A3" }?.status, .open)
+
+        review.work.setStatus(.done, "A2")
+        review.work.setStatus(.done, "A3")
+        var wentBack = false
+        let watcher = Task { @MainActor in
+            while !Task.isCancelled {
+                if review.work.work?.items.first(where: { $0.id == "A3" })?.status != .done { wentBack = true }
+                await review.work.check()
+                await Task.yield()
+            }
+        }
+        await review.work.saved()
+        watcher.cancel()
+        _ = await watcher.value
+        XCTAssertFalse(wentBack, "A3 showed as open again while the save of A2 ended")
+        let saved = WorkStore.load(try AgentSession(folder: review.entry.folder))
+        XCTAssertEqual(saved.items.filter { $0.status == .done }.map(\.id), ["A2", "A3"])
+    }
+
     func testOpenItemsScopeCountsTheDemoWork() async throws {
         let state = await makeState()
         state.startDemo()

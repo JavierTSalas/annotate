@@ -73,7 +73,8 @@ final class WorkModel {
             return (now, next, WorkBoard.working(folder: folder, activity: session, work: next ?? Self.read(folder)))
         }.value
         if who != working { working = who }
-        guard now != stamp else { return }
+        // A save of the person runs, or one ended during this read: the end of the save shows the file.
+        guard now != stamp, pending == 0, known == stamp else { return }
         stamp = now
         let changed = WorkBoard.changed(from: work, to: next ?? SessionWork(session: folder.lastPathComponent))
         announceIfFinished(before: work, after: next)
@@ -115,12 +116,15 @@ final class WorkModel {
     func saved() async { await saving?.value }
 
     @ObservationIgnored private var saving: Task<Void, Never>?
+    /// Saves that have not ended. While one waits, the file is behind the screen and does not show.
+    @ObservationIgnored private var pending = 0
 
     /// Saves one change after the one before it, then shows the file as it is. A failed save
     /// puts back what the file says.
     private func change(_ body: @escaping @Sendable (URL) throws -> SessionWork.Item) {
         let folder = self.folder, before = saving
         lastError = nil
+        pending += 1
         saving = Task {
             await before?.value
             let (failure, next, stamp) = await Task.detached(priority: .userInitiated) { () -> (String?, SessionWork?, Date?) in
@@ -128,8 +132,11 @@ final class WorkModel {
                 do { _ = try body(folder) } catch { failure = (error as? WorkStore.Failure)?.description ?? error.localizedDescription }
                 return (failure, Self.read(folder), Self.modified(folder))
             }.value
-            lastError = failure
+            pending -= 1
+            lastError = failure ?? lastError
             self.stamp = stamp
+            // Only after the last save: an earlier file lacks the later changes, and they would go back for a moment.
+            guard pending == 0 else { return }
             if next != work { withAnimation(.easeOut(duration: 0.15)) { work = next } }
         }
     }
