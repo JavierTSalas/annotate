@@ -20,6 +20,8 @@ final class FloatingBar {
     private let hotkeyDisplay: String
 
     private let panel: BarPanel
+    /// The window level, read by tests: the bar must sit above the overlay.
+    var level: NSWindow.Level { panel.level }
     private let content: BarContentView
     private let pencil: BarButton
     private let eraser: BarButton
@@ -101,7 +103,6 @@ final class FloatingBar {
         panel.sharingType = .none
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
-        panel.isFloatingPanel = true
         panel.becomesKeyOnlyIfNeeded = true
         panel.animationBehavior = .none
         panel.isMovable = false

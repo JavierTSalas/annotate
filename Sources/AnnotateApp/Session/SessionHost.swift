@@ -21,6 +21,9 @@ final class SessionHost {
     private(set) var momentsSaved = 0
     private var frameTasks: [Int: Task<Void, Never>] = [:]
     private var commitChain: Task<Void, Never>?
+    /// The app, window and page in front at a pen-up. Set by the app; nil saves none.
+    var screenAtFrame: (@MainActor () async -> ScreenContext?)?
+    private var screenTasks: [Int: Task<ScreenContext?, Never>] = [:]
 
     init(root: URL = SessionHost.defaultRoot(), frames: any FrameProviding, config: AnnotationEngine.Config) {
         self.root = root
@@ -66,6 +69,7 @@ final class SessionHost {
             guard let data = try? await frames.currentFramePNG() else { return }
             try? data.write(to: url, options: .atomic)
         }
+        if let screenAtFrame { screenTasks[token] = Task { await screenAtFrame() } }
     }
 
     /// Saves a closed burst once its frame is on disk.
@@ -73,13 +77,16 @@ final class SessionHost {
         guard draft.mode != .playground else { return }
         let waits = frameTasks.filter { $0.key <= draft.frameToken }
         for key in waits.keys { frameTasks[key] = nil }
+        let screenTask = screenTasks[draft.frameToken]
+        for key in screenTasks.keys where key <= draft.frameToken { screenTasks[key] = nil }
         let previous = commitChain
         commitChain = Task { [weak self] in
             await previous?.value
             for task in waits.values { await task.value }
+            let screen = await screenTask?.value
             guard let self, let store = self.store else { return }
             do {
-                try store.commit(draft)
+                try store.commit(draft, screen: screen)
                 self.momentsSaved += 1
             } catch {
                 self.lastError = "Cannot save a moment: \(error)"
