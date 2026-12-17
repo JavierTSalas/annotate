@@ -16,8 +16,17 @@ struct Meetings: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "meetings",
         abstract: "Detect meeting calls and read their title, code and invitees.",
-        subcommands: [Providers.self, Parse.self, Detect.self, Watch.self, Replay.self, Calendar.self, Agenda.self]
+        subcommands: subcommandList
     )
+
+    /// `agenda` needs the Google sign-in of the Drive target, which is macOS only.
+    static var subcommandList: [any ParsableCommand.Type] {
+        var list: [any ParsableCommand.Type] = [Providers.self, Parse.self, Detect.self, Watch.self, Replay.self, Calendar.self]
+        #if os(macOS)
+        list.append(Agenda.self)
+        #endif
+        return list
+    }
 
     struct Providers: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "List the meeting providers.")
