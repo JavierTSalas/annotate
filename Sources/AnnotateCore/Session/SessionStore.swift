@@ -11,6 +11,7 @@ public struct SessionEvent: Codable, Sendable, Equatable {
         case recordingStopped = "recording_stopped"
         case moment
         case sessionEnded = "session_ended"
+        case screenChanged = "screen_changed"
     }
 
     public var type: Kind
@@ -21,9 +22,12 @@ public struct SessionEvent: Codable, Sendable, Equatable {
     public var recording: Recording?
     /// Present on `moment`.
     public var moment: Moment?
+    /// Present on `screen_changed`.
+    public var screen: ScreenContext?
 
     public init(type: Kind, at: UTCStamp, session: SessionManifest? = nil,
-                recording: Recording? = nil, moment: Moment? = nil) {
+                recording: Recording? = nil, moment: Moment? = nil, screen: ScreenContext? = nil) {
+        self.screen = screen
         self.type = type
         self.at = at
         self.session = session
@@ -118,14 +122,15 @@ public final class SessionStore {
 
     /// Saves a closed burst as a moment. Moves its frame to the UTC name.
     @discardableResult
-    public func commit(_ draft: MomentDraft) throws -> Moment {
+    public func commit(_ draft: MomentDraft, screen: ScreenContext? = nil) throws -> Moment {
         var ended = anchor.utc(atMonotonicMs: draft.endedAtMs)
         while manifest.moments.contains(where: { $0.id == ended.fileName }) {
             ended = ended.advanced(byMilliseconds: 1)
         }
         let id = ended.fileName
         var moment = Moment(id: id, startedAt: anchor.utc(atMonotonicMs: draft.startedAtMs), endedAt: ended,
-                            mode: draft.mode, strokes: draft.strokes)
+                            mode: draft.mode, strokes: draft.strokes,
+                            screen: screen.flatMap { $0.isEmpty ? nil : $0 })
         if let index = activeRecording {
             let recording = manifest.recordings[index]
             moment.recording = recording.file
@@ -153,6 +158,17 @@ public final class SessionStore {
                 try? fm.removeItem(at: file)
             }
         }
+    }
+
+    // MARK: Screen
+
+    /// Records that the app, window or page in front changed.
+    public func screenChanged(_ screen: ScreenContext, atMonotonicMs ms: Int64) throws {
+        guard !screen.isEmpty else { return }
+        let at = anchor.utc(atMonotonicMs: ms)
+        manifest.screens = (manifest.screens ?? []) + [ScreenChange(at: at, screen)]
+        try append(SessionEvent(type: .screenChanged, at: at, screen: screen))
+        try writeManifest()
     }
 
     // MARK: Finish
@@ -233,6 +249,10 @@ public final class SessionStore {
                 }
             case .moment:
                 if let m = event.moment { manifest.moments.append(m) }
+            case .screenChanged:
+                if let screen = event.screen {
+                    manifest.screens = (manifest.screens ?? []) + [ScreenChange(at: event.at, screen)]
+                }
             case .sessionEnded:
                 manifest.endedAt = event.at
             }

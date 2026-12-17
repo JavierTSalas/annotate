@@ -12,6 +12,7 @@ extension AnnotateSettings {
         case inkWidth = "ink_width"
         case recordSystemAudio = "record_system_audio"
         case recordMicrophone = "record_microphone"
+        case recordScreenContext = "record_screen_context"
         case maxLongEdgePx = "max_long_edge_px"
         case framesPerSecond = "frames_per_second"
         case sessionsRoot = "sessions_root"
@@ -32,6 +33,7 @@ extension AnnotateSettings {
             case .inkWidth: return "Ink width, 1 to 24 pt."
             case .recordSystemAudio: return "Record system audio (track 1): true or false."
             case .recordMicrophone: return "Record the microphone (track 2): true or false."
+            case .recordScreenContext: return "Save the front app, window title and browser address: true or false."
             case .maxLongEdgePx: return "Video long edge cap: 1280, 1920, 2560 or 3840 px."
             case .framesPerSecond: return "Video frame rate: 15, 24, 30 or 60."
             case .sessionsRoot: return "Sessions folder. 'default' means ~/Movies/Annotate."
@@ -65,6 +67,7 @@ extension AnnotateSettings {
         case .inkWidth: return Self.format(inkWidth)
         case .recordSystemAudio: return String(recordSystemAudio)
         case .recordMicrophone: return String(recordMicrophone)
+        case .recordScreenContext: return String(recordScreenContext)
         case .maxLongEdgePx: return String(maxLongEdgePx)
         case .framesPerSecond: return String(framesPerSecond)
         case .sessionsRoot: return sessionsRoot ?? "default"
@@ -107,6 +110,7 @@ extension AnnotateSettings {
             inkWidth = v
         case .recordSystemAudio: recordSystemAudio = try bool()
         case .recordMicrophone: recordMicrophone = try bool()
+        case .recordScreenContext: recordScreenContext = try bool()
         case .maxLongEdgePx:
             guard let v = Int(raw), Self.videoLongEdges.contains(v) else {
                 throw fail("use one of \(Self.videoLongEdges.map(String.init).joined(separator: ", "))")

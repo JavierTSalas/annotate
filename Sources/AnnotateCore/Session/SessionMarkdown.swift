@@ -40,6 +40,9 @@ public enum SessionMarkdown {
             if let offset = moment.videoOffsetMs, let file = moment.recording {
                 out.append("- Video offset: \(clock(offset, milliseconds: true)) (\(offset) ms) in `\(file)`")
             }
+            if let screen = moment.screen, !screen.isEmpty {
+                out.append("- On screen: \(screen.summary)")
+            }
             out.append("- Mode: \(moment.mode.rawValue)")
             out.append("- Ink: \(describeInk(moment.strokes))")
             if let said = moment.saidAround {
@@ -49,6 +52,16 @@ public enum SessionMarkdown {
                     out.append("- Said around this moment:")
                     for s in said { out.append("  - [\(shortTime(s.startedAt))] \(s.speaker.rawValue): \(s.text)") }
                 }
+            }
+            out.append("")
+        }
+        if let screens = m.screens, !screens.isEmpty {
+            out.append("## Screens")
+            out.append("")
+            out.append("What was in front, each time it changed.")
+            out.append("")
+            for change in screens {
+                out.append("- [\(shortTime(change.at))] \(change.screen.summary)")
             }
             out.append("")
         }
