@@ -136,6 +136,12 @@ final class SessionHost {
         }
         self.store = nil
         onChange?()
+        // A session with nothing in it (Record failed, or the pen went on and
+        // off with no drawing) leaves no folder behind.
+        if store.manifest.moments.isEmpty && store.manifest.recordings.isEmpty {
+            try? FileManager.default.removeItem(at: store.folder)
+            return
+        }
         onSessionEnded?(store.folder)
     }
 }

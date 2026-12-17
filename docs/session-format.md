@@ -58,7 +58,7 @@ A point is `[x, y, t]`: `x` and `y` are fractions of the display from 0 to 1 wit
 | `started_at` | UTC time of the first video frame |
 | `ended_at` | UTC time of the stop. Absent after a crash. |
 | `width_px`, `height_px`, `codec` | Video properties |
-| `audio_tracks` | `index`, `source` (`mix`, `system`, `microphone` or `meeting`), `speaker` (`others` or `me`, absent for the mix). Tracks 1 to 3 are always `mix`, `system`, `microphone`. Track 4, when present, is `meeting`: the meeting app alone, also contained in `system`. |
+| `audio_tracks` | `index`, `source` (`mix`, `system`, `microphone` or `meeting`), `speaker` (`others` or `me`, absent for the mix). Tracks 1 to 3 are always `mix`, `system`, `microphone`. Track 4 is `meeting`, only with the setting on: the meeting app alone, also contained in `system`. |
 
 A recording has three audio tracks. Track 1 is the mix of both sides, because many players, the review page and the Drive preview play only the first track. Track 2 is system audio and track 3 is the microphone. The transcript uses tracks 2 and 3. Find a track by its `source`, not by its index. A reader ignores a track with a `source` that it does not know, and it does not fail.
 

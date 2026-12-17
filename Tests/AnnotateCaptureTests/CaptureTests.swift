@@ -208,8 +208,10 @@ final class RecorderTests: XCTestCase {
         return (recorder, box)
     }
 
-    func testRecordingPassesVerifyWithTwoAudioTracks() async throws {
-        let (recorder, box) = try makeRecorder()
+    func testRecordingWithTheMeetingTrackPassesVerify() async throws {
+        var settings = RecordingSettings()
+        settings.meetingAudio = true
+        let (recorder, box) = try makeRecorder(settings)
         try await recorder.start()
         try await Task.sleep(for: .seconds(2))
         let result = try await recorder.stop()
@@ -251,9 +253,9 @@ final class RecorderTests: XCTestCase {
         try await recorder.start()
         try await Task.sleep(for: .seconds(1))
         let result = try await recorder.stop()
-        XCTAssertEqual(result.audio.map(\.silenceFilled), [false, false, true, false])
+        XCTAssertEqual(result.audio.map(\.silenceFilled), [false, false, true])
         let media = try await MediaInspector.inspect(result.file)
-        XCTAssertEqual(media.audioTracks.count, 4)
+        XCTAssertEqual(media.audioTracks.count, 3, "three tracks by default")
     }
 
     func testRetinaDisplayIsCappedTo2560() async throws {
@@ -286,7 +288,7 @@ final class RecorderTests: XCTestCase {
         let media = try await MediaInspector.inspect(snapshot)
         print("killed copy: \(media)")
         XCTAssertTrue(media.playable)
-        XCTAssertEqual(media.audioTracks.count, 4)
+        XCTAssertEqual(media.audioTracks.count, 3)
         XCTAssertGreaterThan(try XCTUnwrap(media.videoTracks.first?.durationSeconds), 1.5)
         let frames = try await MediaInspector.decodeVideo(snapshot)
         XCTAssertGreaterThan(frames, 30)
@@ -301,8 +303,8 @@ final class RecorderTests: XCTestCase {
         let recording = try XCTUnwrap(manifest.recordings.first)
         let files = try await AudioTrackExtractor.extractAll(recording: recording, sessionFolder: box.store.folder,
                                                              to: root)
-        XCTAssertEqual(files.map(\.track.source), [.mix, .system, .microphone, .meeting])
-        let suffixes = [".track1-mix.m4a", ".track2-system.m4a", ".track3-microphone.m4a", ".track4-meeting.m4a"]
+        XCTAssertEqual(files.map(\.track.source), [.mix, .system, .microphone])
+        let suffixes = [".track1-mix.m4a", ".track2-system.m4a", ".track3-microphone.m4a"]
         for (i, file) in files.enumerated() {
             XCTAssertTrue(file.file.lastPathComponent.hasSuffix(suffixes[i]))
             let media = try await MediaInspector.inspect(file.file)

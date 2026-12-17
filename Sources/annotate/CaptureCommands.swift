@@ -42,7 +42,7 @@ struct Capture: AsyncParsableCommand {
 
     struct Record: AsyncParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Record a session: video, then audio tracks mix (1), system (2), microphone (3), meeting app (4).",
+            abstract: "Record a session: video, then audio tracks mix (1), system (2), microphone (3), and with --meeting-audio the meeting app (4).",
             discussion: "Ctrl-C stops early and keeps the recording. Check the result with `annotate sessions verify`.")
 
         @Option(help: "Seconds to record.") var seconds: Double = 10
@@ -51,7 +51,7 @@ struct Capture: AsyncParsableCommand {
         @OptionGroup var source: SourceOptions
         @Flag(help: "Do not record system audio. Track 2 holds silence.") var noSystemAudio = false
         @Flag(help: "Do not record the microphone. Track 3 holds silence.") var noMicrophone = false
-        @Flag(help: "Do not write track 4, the meeting app alone.") var noMeetingAudio = false
+        @Flag(help: "Also write track 4: the meeting app alone, without other Mac sounds.") var meetingAudio = false
         @Option(name: .customLong("meeting-app"),
                 help: "Bundle id prefix of a meeting app for track 4. Repeat for more. Default: browsers, Zoom, Teams.")
         var meetingApp: [String] = []
@@ -72,7 +72,7 @@ struct Capture: AsyncParsableCommand {
             var settings = RecordingSettings(user)
             if noSystemAudio { settings.systemAudio = false }
             if noMicrophone { settings.microphone = false }
-            if noMeetingAudio { settings.meetingAudio = false }
+            if meetingAudio { settings.meetingAudio = true }
             if !meetingApp.isEmpty { settings.meetingApps = meetingApp }
             if noOptimize { settings.optimizeAfterStop = false }
             settings.fragmentIntervalSeconds = fragmentSeconds
