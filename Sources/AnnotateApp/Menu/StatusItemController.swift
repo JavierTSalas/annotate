@@ -188,10 +188,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func chooseExpiry(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? NSNumber else { return }
         let ms = value.int64Value
-        // The settings file is shared with the CLI and the settings window.
-        var settings = (try? AnnotateSettings.load()) ?? AnnotateSettings()
-        settings.expirySeconds = Int(ms / 1000)
-        try? settings.save()
+        // The store saves the file and tells every layer, the controller included.
+        SettingsStore.shared.update { $0.expirySeconds = Int(ms / 1000) }
         controller.setExpiry(ms: ms)
     }
 

@@ -1,0 +1,47 @@
+import AnnotateCore
+import AppKit
+import Carbon.HIToolbox
+
+extension HotkeyCenter.Combo {
+    /// The Carbon combo for a hotkey from the settings.
+    init(_ chord: HotkeyChord) {
+        var flags: UInt32 = 0
+        if chord.modifiers.contains(.control) { flags |= UInt32(controlKey) }
+        if chord.modifiers.contains(.option) { flags |= UInt32(optionKey) }
+        if chord.modifiers.contains(.shift) { flags |= UInt32(shiftKey) }
+        if chord.modifiers.contains(.command) { flags |= UInt32(cmdKey) }
+        self.init(keyCode: UInt32(chord.macKeyCode), modifiers: flags, display: chord.displayString)
+    }
+
+    /// The combo from settings text. The default when the text does not parse.
+    static func fromSettings(_ text: String) -> HotkeyCenter.Combo {
+        guard let chord = try? HotkeyChord(parsing: text), (try? chord.validate()) != nil else {
+            return HotkeyCenter.defaultCombo
+        }
+        return HotkeyCenter.Combo(chord)
+    }
+}
+
+extension AppModel {
+    /// Wires onboarding, the settings window and live settings changes.
+    func connectSettings() {
+        AppHooks.openSettings = { SettingsWindow.show() }
+        AppHooks.showOnboardingIfNeeded = { Onboarding.showIfNeeded() }
+        SettingsStore.shared.observe { [weak self] old, new in
+            self?.apply(old: old, new: new)
+        }
+    }
+
+    private func apply(old: AnnotateSettings, new: AnnotateSettings) {
+        if old.expirySeconds != new.expirySeconds {
+            controller.setExpiry(ms: Int64(max(0, new.expirySeconds)) * 1000)
+        }
+        if old.hotkey != new.hotkey {
+            hotkeyDriver.stop()
+            if !hotkeyDriver.start(combo: .fromSettings(new.hotkey)) {
+                NSLog("Annotate: another app holds \(new.hotkey).")
+            }
+        }
+        statusItem?.refresh()
+    }
+}

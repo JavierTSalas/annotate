@@ -62,9 +62,8 @@ final class InkRenderingTests: XCTestCase {
                                           bitsPerComponent: 8, bytesPerRow: 0,
                                           space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        // Layers of a flipped view draw with the origin at the top left.
-        ctx.translateBy(x: 0, y: size.height)
-        ctx.scaleBy(x: 1, y: -1)
+        // No flip: the layer origin is at the bottom left, like the bitmap.
+        // A stroke near the top of the display must land near the top row.
         try XCTUnwrap(canvas.layer).render(in: ctx)
         return Pixels(try XCTUnwrap(ctx.makeImage()))
     }
