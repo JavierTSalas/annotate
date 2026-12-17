@@ -18,6 +18,8 @@ public struct AgentActivity: Codable, Sendable, Equatable {
         public var lastWrite: Entry?
         public var reads = 0
         public var writes = 0
+        /// The moments whose screenshot went to an agent, oldest first, at most 50. Nil in older files.
+        public var images: [String]?
     }
 
     /// By session folder name.
@@ -30,6 +32,7 @@ public struct AgentActivity: Codable, Sendable, Equatable {
 public struct AgentActivityLog: Sendable {
     public let url: URL
     static let maxSessions = 200
+    static let maxImages = 50
 
     public init(url: URL = AgentActivityLog.defaultURL) {
         self.url = url
@@ -46,10 +49,14 @@ public struct AgentActivityLog: Sendable {
         return activity
     }
 
-    public func note(session: String, tool: String, client: String?, wrote: Bool, now: UTCStamp = .now()) {
+    /// - Parameter image: the moment whose screenshot the tool gave to the agent, when it gave one.
+    public func note(session: String, tool: String, client: String?, wrote: Bool, image: String? = nil, now: UTCStamp = .now()) {
         var activity = load()
         var s = activity.sessions[session] ?? .init()
         let entry = AgentActivity.Entry(at: now, client: client, tool: tool)
+        if let image, s.images?.contains(image) != true {
+            s.images = Array(((s.images ?? []) + [image]).suffix(Self.maxImages))
+        }
         if wrote {
             s.lastWrite = entry
             s.writes += 1

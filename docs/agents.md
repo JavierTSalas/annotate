@@ -182,6 +182,36 @@ Each reply is one JSON line on stdout.
 The server supports protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
 It was checked with the official MCP Python SDK client (version 2.3.0), for the read tools and a full work pass.
 
+### Try it on the demo
+
+The demo is a made-up meeting of 80 seconds: "The Great Snack Budget Review". It has 4 moments, and each one is a real use: a wrong number on a dashboard, a typo in a button, a word that the transcript got wrong, and a decision that conflicts with a note on the screen. The app adds it with **Add Agent Demo**. The CLI does the same:
+
+```console
+$ annotate demo add          # writes the session, with "demo": true
+$ annotate demo prompt       # the text to give to your agent
+$ annotate demo status       # the 5 checks
+○ Read the meeting
+○ Looked at the screens
+○ Caught the misheard word
+○ Wrote a summary
+○ Read the sticky note
+$ annotate demo prompt --expected   # what a good answer looks like
+$ annotate demo reset        # the first state again
+$ annotate demo remove
+```
+
+The checks are facts in the files, not the words of an answer:
+
+| Check | True when |
+| --- | --- |
+| Read the meeting | A client called a tool on the demo, or work is there. |
+| Looked at the screens | The screenshot of each of the 4 moments went to the client (`read_moment`, `read_frame`), or each moment has an action item. |
+| Caught the misheard word | The line with "cube cuddle" now has `kubectl`, or the dictionary has `kubectl` from the demo. |
+| Wrote a summary | `set_summary` ran. |
+| Read the sticky note | The summary, an item, a note or the log says what the note says ("do not move ..."). These words are in the screenshot only, so this check shows that the agent read a picture. |
+
+The screens of the demo are drawn in code (`DemoScreens`), so the same start time gives the same bytes on each platform. A demo never syncs, and what it teaches the dictionary goes away with it.
+
 ## Route 4: Google Drive
 
 When sync is on, Drive holds the same folder: `Annotate/<session id>/`.
@@ -227,6 +257,7 @@ annotate dictionary vocabulary                        # what the recognizer gets
 ## Rules for agents
 
 - Change a session only through the work tools and `correct_transcript`. Do not rename files: the names carry the time.
+- The person can keep a session away from AI services (the menu of the session in Annotate). The MCP server does not list such a session and does not open it. Do not read its folder by another route.
 - The transcript can be wrong. Check a name or a number against a screenshot before you act on it.
 - Quote times in UTC. Convert to local time only for a person.
 - A moment without `video_offset_ms` happened when no recording ran.

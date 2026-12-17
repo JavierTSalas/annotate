@@ -43,9 +43,13 @@ Ops), and Me. A "Demo" chip marks the session everywhere. It is funny, and each 
 case: a wrong number, a typo in a UI, a misheard technical word, and a conflict between what was said and
 what was on screen.
 
-The four screens are drawn in code (SwiftUI views rendered to PNG at 2x, no stock assets, no real brands)
-and look like plausible apps. The video is those stills with the ink drawn on, written with AVAssetWriter
-at a low frame rate, no audio. The transcript is hardcoded.
+The four screens are drawn in code, no stock assets, no real brands, and look like plausible apps.
+Built: `AnnotateCore/Demo/DemoScreens.swift` draws them at 1440 x 900 on a small canvas of its own
+(`DemoCanvas`: a 5 x 7 font, flat colours, an indexed PNG encoder), so the bytes are the same on each
+platform and `annotate demo add` works without the app. The ink of each moment comes from the same
+layout numbers as the drawing. The video is those stills with the ink drawn on, written by the app with
+AVAssetWriter at a low frame rate, no audio (`DemoScreens.canvas(scene:ink:)` gives each still;
+`DemoSession.recordingURL` is the file). The transcript is hardcoded (`DemoMeeting.lines`).
 
 | # | At | Screen | Ink | Said | Use case |
 | --- | --- | --- | --- | --- | --- |
@@ -61,8 +65,11 @@ The transcript stores "cube cuddle" as the recognizer would. Screen context is f
 
 > Use the Annotate tools. Open the session "The Great Snack Budget Review". Go through each moment and look
 > at its screenshot. Add an action item for each problem you find, with the screen and a theme. If the
-> transcript got a word wrong, fix it and add the word to the dictionary. Then set a summary, and tell me
-> what the sticky note on the last screen says.
+> transcript got a word wrong, fix it and add the word to the dictionary. If a screen conflicts with what
+> was said, add a note to its action item. Then set a summary, and tell me what the sticky note on the
+> last screen says.
+
+(The sentence about the conflict puts the words of the sticky note into `work.json`, where check 5 reads them.)
 
 **"Your agent should say something like this"** (the expected-answer card; wording will differ):
 
@@ -77,15 +84,19 @@ The transcript stores "cube cuddle" as the recognizer would. Screen context is f
 ## 3. The live checks
 
 The app watches `work.json`, the transcript and the dictionary of the demo, and lights each check when it
-becomes true. Checks are on facts, never on wording:
-1. "Read the meeting": an MCP client called a read tool on the demo (the server records the last client
-   name and time in a small state file).
-2. "Looked at the screens": an action item is linked to each of the 4 moments.
+becomes true. Checks are on facts, never on wording. Built: `DemoChecks.progress(folder:dictionary:activity:answer:)`
+returns a `DemoProgress` (pure, tested with a scripted agent over JSON-RPC):
+1. "Read the meeting": an MCP client called a tool on the demo (`agent-activity.json` has the client name
+   and the time), or work is there.
+2. "Looked at the screens": the screenshot of each of the 4 moments went to the client (the server notes the
+   moment of each image it returns), or an action item is linked to each of the 4 moments.
 3. "Caught the misheard word": the transcript line of moment 3 is corrected to contain `kubectl`, or the
-   dictionary has `kubectl` from source `agent`.
+   dictionary has `kubectl` from the demo.
 4. "Wrote a summary": `summary` is set.
-5. "Read the sticky note": any item, note or the summary contains "sticky" or "do not move" (case-blind).
-   This one proves the agent read an image, since those words are in no text file of the session.
+5. "Read the sticky note": an item, a note, the log, the summary, or the last answer of a run that Annotate
+   started says what the note says: "do not move", "don't move", "not to move" (case-blind). The word
+   "sticky" alone does not count, because the prompt has it. This check proves that the agent read an image,
+   since those words are in no text file of the session (a test checks that).
 
 If nothing arrives 45 s after Copy or Run, the card shows one calm hint with a fix, in this order: the agent
 is not connected ("Ask it: which Annotate tools do you have?"), the agent asked for permission in its own

@@ -55,6 +55,8 @@ The review page (`review.html`, planned) makes no network request. `annotate rev
 
 An agent that reads a session folder, through the CLI or through Drive, sees everything in it: screenshots, transcript and video. Give an agent only the sessions it needs.
 
+**Keep Away from AI Services** in the menu of a session marks it (the file `.annotate-no-ai.json` in its folder). Then Annotate sends its text to no AI provider, and the MCP server (`annotate mcp`) does not list it and does not open it for an agent. The mark does not stop an agent that reads the folder itself, and it does not change Drive sync.
+
 ## Consent
 
 You record other people. Tell them before you start. Your employer or local law can require consent from every person in the call. This is your responsibility.

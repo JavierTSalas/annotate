@@ -53,6 +53,9 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     // M. Dictionary: `Sources/annotate/DictionaryCommands.swift`
     list += [DictionaryCommand.self]
 
+    // N. Agent demo: `Sources/annotate/DemoCommands.swift`
+    list += [DemoCommand.self]
+
     return list
 }
 

@@ -81,14 +81,15 @@ public final class SessionStore {
     private var activeRecording: Int?
     private let fm = FileManager.default
 
-    /// Creates the session folder inside `root`.
+    /// Creates the session folder inside `root`. `demo` is true only for the agent demo.
     public init(root: URL, anchor: ClockAnchor, title: String? = nil, app: AppInfo = .current,
-                config: AnnotationEngine.Config = .init()) throws {
+                config: AnnotationEngine.Config = .init(), demo: Bool = false) throws {
         let id = SessionManifest.folderName(startedAt: anchor.utc, title: title)
         self.anchor = anchor
         self.folder = root.appendingPathComponent(id, isDirectory: true)
         self.manifest = SessionManifest(id: id, title: title, startedAt: anchor.utc, app: app,
                                         expiryMs: config.expiryMs, momentGapMs: config.momentGapMs)
+        if demo { manifest.demo = true }
         try fm.createDirectory(at: pendingDir, withIntermediateDirectories: true)
         try append(SessionEvent(type: .sessionStarted, at: anchor.utc, session: manifest))
         try writeManifest()

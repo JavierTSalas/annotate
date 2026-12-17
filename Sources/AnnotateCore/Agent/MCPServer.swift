@@ -391,12 +391,27 @@ public final class MCPServer: Sendable {
 
     private func session(_ args: JSONValue) throws -> AgentSession {
         guard let ref = args["session"]?.stringValue, !ref.isEmpty else { throw MissingArgument(name: "session") }
-        return try AgentSession.open(ref, root: root)
+        return try open(ref)
+    }
+
+    /// The person marked the session: no AI service gets its text. An agent is one.
+    private struct KeptFromAI: Error, CustomStringConvertible {
+        var description: String {
+            "The person keeps this session away from AI services, so Annotate does not give it to an agent. "
+                + "Only the person can change that: the menu of the session in Annotate, Keep Away from AI Services."
+        }
+    }
+
+    /// Opens a session for a tool. A session with the mark of `SessionPrivacy` does not open.
+    private func open(_ ref: String) throws -> AgentSession {
+        let s = try AgentSession.open(ref, root: root)
+        guard !SessionPrivacy.isMarked(folder: s.folder) else { throw KeptFromAI() }
+        return s
     }
 
     /// Notes that the client read or wrote the session, for the app ("Claude Code is reading…").
-    private func note(_ s: AgentSession, _ tool: String, wrote: Bool = false) {
-        activity?.note(session: s.manifest.id, tool: tool, client: client.get(), wrote: wrote)
+    private func note(_ s: AgentSession, _ tool: String, wrote: Bool = false, image: String? = nil) {
+        activity?.note(session: s.manifest.id, tool: tool, client: client.get(), wrote: wrote, image: image)
     }
 
     /// The dictionary terms of some lines, as one line of text and as JSON. Nil when there are none.
@@ -426,11 +441,17 @@ public final class MCPServer: Sendable {
     }
 
     private func listSessions() throws -> JSONValue {
-        let rows = AgentSession.list(root: root)
-        let text = rows.isEmpty ? "No sessions in \(root.path)." : rows.map {
+        // A session that the person keeps away from AI services is not listed, not even by name.
+        let all = AgentSession.list(root: root)
+        let rows = all.filter { !SessionPrivacy.isMarked(folder: URL(fileURLWithPath: $0.path, isDirectory: true)) }
+        var text = rows.isEmpty ? "No sessions in \(root.path)." : rows.map {
             "\($0.id) · \($0.moments) moments · \($0.recordings) recordings · transcript \($0.transcript ? "yes" : "no")"
         }.joined(separator: "\n")
-        return ok(text, structured: ["sessions": try JSONValue.encode(rows)])
+        let kept = all.count - rows.count
+        if kept > 0 {
+            text += "\n\(kept) \(kept == 1 ? "session is" : "sessions are") kept away from AI services by the person and not listed."
+        }
+        return ok(text, structured: ["sessions": try JSONValue.encode(rows), "kept_from_ai": .number(Double(kept))])
     }
 
     private func readSession(_ args: JSONValue) throws -> JSONValue {
@@ -484,6 +505,7 @@ public final class MCPServer: Sendable {
         if args["include_image"]?.boolValue ?? true, let url = s.screenshotURL(m), let data = try? Data(contentsOf: url) {
             let png = scaler.scale(png: data, maxLongEdge: maxImageEdge) ?? data
             extra.append(["type": "image", "data": .string(png.base64EncodedString()), "mimeType": "image/png"])
+            note(s, "read_moment", image: m.id)
         }
         return ok(lines.joined(separator: "\n"), structured: try JSONValue.encode(entry), extra: extra)
     }
@@ -577,6 +599,7 @@ public final class MCPServer: Sendable {
             } else if let frames {
                 do {
                     let png = try frames.frame(video: file, offsetMs: pos.offsetMs, maxLongEdge: maxImageEdge)
+                    if let m = s.nearestMoment(to: at, toleranceMs: 5_000) { note(s, "read_frame", image: m.id) }
                     return ok("Frame at \(at.rfc3339), video \(SessionMarkdown.clock(pos.offsetMs, milliseconds: true)) in \(pos.file)",
                               structured: ["at": .string(at.rfc3339), "recording": .string(pos.file),
                                            "video_offset_ms": .number(Double(pos.offsetMs)), "source": "video"],
@@ -593,6 +616,7 @@ public final class MCPServer: Sendable {
         // Fall back to the screenshot of a moment at that time (within 5 s).
         if let m = s.nearestMoment(to: at, toleranceMs: 5_000), let url = s.screenshotURL(m), let data = try? Data(contentsOf: url) {
             let png = scaler.scale(png: data, maxLongEdge: maxImageEdge) ?? data
+            note(s, "read_frame", image: m.id)
             return ok("\(problem) Showing the screenshot of moment \(s.number(of: m)) at \(m.endedAt.rfc3339) instead.",
                       structured: ["at": .string(m.endedAt.rfc3339), "moment": .string(m.id), "source": "moment"],
                       extra: [image(png)])
@@ -738,7 +762,7 @@ public final class MCPServer: Sendable {
             let note = args["note"]?.stringValue
             return (note.map { .init(note: $0) }, nil)
         }
-        let s = try AgentSession.open(ref, root: root)
+        let s = try open(ref)
         let moment = try args["moment"]?.stringValue.flatMap { $0.isEmpty ? nil : try s.moment($0) }
         return (.init(session: s.manifest.id, moment: moment?.id, at: moment?.endedAt, note: args["note"]?.stringValue), s)
     }
