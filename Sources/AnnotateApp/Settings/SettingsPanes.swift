@@ -314,6 +314,7 @@ private struct SessionsPane: View {
             } header: { Text("Google Drive") } footer: {
                 Text("Sessions stay on this Mac first. They upload after you stop recording.")
             }
+            StorageSection(store: store)
         }
     }
 
@@ -353,6 +354,53 @@ private struct SessionsPane: View {
     }
 
     static func abbreviated(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
+}
+
+/// What stays on this Mac when Drive holds a verified copy.
+private struct StorageSection: View {
+    let store: SettingsStore
+
+    var body: some View {
+        Section {
+            Picker("Keep sessions on this Mac for", selection: store.binding(\.storageKeepDays)) {
+                ForEach(choices, id: \.self) { days in
+                    Text(Self.label(days)).tag(days)
+                }
+            }
+            Toggle(isOn: store.binding(\.storageAutoOffload)) {
+                Text("Move older recordings to Google Drive")
+                Text("Big files of older sessions. They come back from Drive on demand.")
+            }
+        } header: { Text("Storage on this Mac") } footer: {
+            Text(footer)
+        }
+        .disabled(syncIsOff)
+    }
+
+    private var syncIsOff: Bool { store.settings.syncMode == .off }
+
+    /// The standard periods, and the current value when the CLI set another one.
+    private var choices: [Int] {
+        let current = store.settings.storageKeepDays
+        return Self.periods.contains(current) ? Self.periods : (Self.periods + [current]).sorted()
+    }
+
+    static let periods: [Int] = [7, 14, 30, 90, 365]
+
+    static func label(_ days: Int) -> String {
+        switch days {
+        case 7: return "1 week"
+        case 14: return "2 weeks"
+        case 365: return "1 year"
+        default: return "\(days) days"
+        }
+    }
+
+    private var footer: String {
+        syncIsOff
+            ? "With sync off, every file stays on this Mac."
+            : "A file leaves this Mac only after Drive has a verified copy."
+    }
 }
 
 /// The Google account of Drive sync: Connect, or the address and Sign Out.

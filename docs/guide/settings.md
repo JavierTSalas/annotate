@@ -30,6 +30,7 @@ The last two need **Google Drive (sign in)** in the **Sessions** tab.
 - **Off**: sessions stay on this Mac.
 - **Google Drive (sign in)**: click **Connect…**. Your browser opens. Sign in and allow access. The row then shows your address and **Sign Out**.
 - **Google Drive for desktop folder**: Annotate copies each finished session into `My Drive/Annotate`.
+- **Storage on this Mac**: how long a session stays whole on this Mac, and if older recordings move to Drive. A file leaves this Mac only after Drive has a verified copy.
 
 See [Google Drive](drive.md).
 
@@ -58,6 +59,8 @@ The app, the CLI and the tests read the same file. Keys use snake_case. A key th
 | `frames_per_second` | `30` | Video frame rate: 15, 24, 30 or 60 |
 | `sessions_root` | `~/Movies/Annotate` | The folder for sessions |
 | `sync_mode` | `off` | `off`, `google_sign_in` or `drive_folder` |
+| `storage_keep_days` | `30` | Days a session stays whole on this Mac, 1 to 3650. Older big files can live only in Drive. |
+| `storage_auto_offload` | `true` | Move big files of old sessions to Drive after a verified sync |
 | `meeting_recording` | `offer` | When a call starts: `off`, `offer` or `auto` |
 | `meeting_calendar_lookup` | `true` | Read the calendar for the meeting title and invitees |
 | `meeting_share_with` | `all_invitees` | Share the session folder when a call ends: `nobody`, `same_domain` or `all_invitees` |
