@@ -312,6 +312,11 @@ final class DriveSettingsTests: XCTestCase {
         XCTAssertEqual(DriveSettings.url(environment: env).path, dir.appendingPathComponent("drive.json").path)
         let mode = try FileManager.default.attributesOfItem(atPath: DriveSettings.url(environment: env).path)[.posixPermissions] as? NSNumber
         XCTAssertEqual(mode?.intValue, 0o600)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644],
+                                              ofItemAtPath: DriveSettings.url(environment: env).path)
+        _ = DriveSettings.load(environment: env)
+        let fixed = try FileManager.default.attributesOfItem(atPath: DriveSettings.url(environment: env).path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(fixed?.intValue, 0o600)
         XCTAssertEqual(DriveSettings.load(environment: env), saved)
         XCTAssertEqual(DriveSettings.load(environment: env).oauthClient, OAuthClient(id: "file-id", secret: "file-secret"))
 

@@ -67,6 +67,9 @@ final class SessionHandoffTests: XCTestCase {
 
     func testSessionFolderLinkBeforeUpload() async throws {
         MockURLProtocol.reset { request, _ in
+            if request.httpMethod == "GET", request.url?.path == "/drive/v3/files/ROOT" {
+                return (200, [:], Fixture.json(["id": "ROOT", "name": "Annotate", "trashed": false]))
+            }
             if request.httpMethod == "GET" { return (200, [:], Fixture.json(["files": []])) }
             return (200, [:], Fixture.json(["id": "S1", "name": "2026-12-17T050000Z",
                                             "webViewLink": "https://drive.google.com/drive/folders/S1"]))

@@ -70,8 +70,13 @@ public struct DriveSettings: Codable, Equatable, Sendable {
     /// The saved settings, with the environment on top.
     public static func load(environment: [String: String] = ProcessInfo.processInfo.environment,
                             applyEnvironment: Bool = true) -> DriveSettings {
-        var settings = (try? AnnotateJSON.decoder().decode(DriveSettings.self,
-                                                            from: Data(contentsOf: url(environment: environment))))
+        let file = url(environment: environment)
+        // Older builds wrote this file with mode 644. It holds the client secret: fix it on read.
+        if let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? NSNumber,
+           mode.intValue & 0o077 != 0 {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+        var settings = (try? AnnotateJSON.decoder().decode(DriveSettings.self, from: Data(contentsOf: file)))
             ?? DriveSettings()
         guard applyEnvironment else { return settings }
         // A release build can carry the client in its Info.plist, so a teammate needs no setup.
