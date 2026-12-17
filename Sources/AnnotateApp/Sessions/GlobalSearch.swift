@@ -309,12 +309,21 @@ struct SearchPanel: View {
         }
     }
 
+    private static let prompt = "Search words, people, screens, settings"
+
     private var field: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.textSecondary)
-            TextField("Search words, people, screens, settings", text: $model.text)
+            // The field cuts its own prompt at the baseline the first time it shows with the focus.
+            TextField(Self.prompt, text: $model.text, prompt: Text(verbatim: ""))
                 .textFieldStyle(.plain).font(.system(size: 17)).foregroundStyle(Palette.text)
                 .focused(focused)
+                .background(alignment: .leading) {
+                    if model.text.isEmpty {
+                        Text(Self.prompt).font(.system(size: 17)).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                            .accessibilityHidden(true)
+                    }
+                }
             if !model.text.isEmpty {
                 Button { model.text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 14)) }
                     .buttonStyle(.plain).foregroundStyle(Palette.textTertiary)

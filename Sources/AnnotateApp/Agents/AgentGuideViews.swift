@@ -2,11 +2,20 @@ import AnnotateCore
 import SwiftUI
 
 /// The guide card on the demo review: four steps with progress dots, in the onboarding style.
-/// It floats over the stage, so the Work tab stays in view while the checks light up.
+/// It has a place of its own in the layout (at the top of the side panel, beside it in a narrow
+/// window, or beside the stage with no panel), so it covers neither the title nor the drawing,
+/// the stage keeps its width, and the Work tab stays in view while the checks light up.
 /// The words, the buttons and the state of each step come from `AgentGuide`.
 struct AgentGuideCard: View {
     let state: SessionsState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The width of the card.
+    static let width: CGFloat = 360
+    /// The room at the right of the card. The stage keeps its own padding at the left.
+    static let gap: CGFloat = 16
+    /// What the card takes from the stage.
+    static let columnWidth: CGFloat = width + gap
 
     private var demo: DemoCenter { state.demo }
 
@@ -18,14 +27,20 @@ struct AgentGuideCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(guide, step)
                 Rectangle().fill(Palette.hairline).frame(height: 1)
-                // The card is as tall as its step. A short window scrolls it.
+                // The card is as tall as its step. When the room is short, only the middle scrolls:
+                // the buttons stay at the bottom, and a soft edge shows that there is more.
                 ViewThatFits(in: .vertical) {
-                    content(guide, step)
-                    ScrollView { content(guide, step) }.scrollIndicators(.automatic)
+                    content(guide, step, .all)
+                    VStack(spacing: 0) {
+                        ScrollView { content(guide, step, .body) }
+                            .scrollIndicators(.automatic)
+                            .overlay(alignment: .bottom) { ScrollEdge() }
+                        content(guide, step, .footer)
+                    }
                 }
             }
-            .frame(width: 392)
-            .floating(radius: 14)
+            .frame(width: Self.width)
+            .floating(radius: 14, shadow: 0.12, blur: 16)
             .animation(BrandTokens.stepChange(reduceMotion: reduceMotion), value: step)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Agent guide, step \(guide.card(step).number) of 4")
@@ -48,8 +63,8 @@ struct AgentGuideCard: View {
         .padding(.horizontal, 14).frame(height: 44)
     }
 
-    private func content(_ guide: AgentGuide, _ step: AgentGuide.Step) -> some View {
-        GuideStepView(state: state, guide: guide, step: step)
+    private func content(_ guide: AgentGuide, _ step: AgentGuide.Step, _ part: GuideStepView.Part) -> some View {
+        GuideStepView(state: state, guide: guide, step: step, part: part)
             .id(step)
             .transition(.opacity)
     }
@@ -57,26 +72,45 @@ struct AgentGuideCard: View {
 
 /// One step of the guide: its title and words, what belongs to it, the hint and the buttons.
 /// Small parts, so that each one type-checks fast.
-private struct GuideStepView: View {
+struct GuideStepView: View {
+    /// The whole step, the part that scrolls, or the buttons that stay at the bottom.
+    enum Part { case all, body, footer }
+
     let state: SessionsState
     let guide: AgentGuide
     let step: AgentGuide.Step
+    var part: Part = .all
 
     private var demo: DemoCenter { state.demo }
     private var card: AgentGuide.Card { guide.card(step) }
     private var finished: Bool { guide.finish != nil && step == .watch }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            top
-            middle
-            hint
+        switch part {
+        case .all:
+            VStack(alignment: .leading, spacing: 12) {
+                top
+                middle
+                hint
+                if !finished { GuideButtons(state: state, step: step, actions: buttons) }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .body:
+            VStack(alignment: .leading, spacing: 12) {
+                top
+                middle
+                hint
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .footer:
             if !finished {
                 GuideButtons(state: state, step: step, actions: buttons)
+                    .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The connect step draws its own rows, so its Connect buttons are left out here.
@@ -138,6 +172,34 @@ private struct GuideStepView: View {
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.raised))
         }
+    }
+}
+
+/// A soft edge at the bottom of a list that scrolls, so a cut row reads as "there is more".
+private struct ScrollEdge: View {
+    var body: some View {
+        LinearGradient(colors: [Palette.surface.opacity(0), Palette.surface], startPoint: .top, endPoint: .bottom)
+            .frame(height: 28)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Gives its one view the height that the view wants, up to `cap`. A view that wants more gets
+/// `cap`, and scrolls in it. Unlike a frame with a maximum, the area is never taller than the view.
+struct CappedHeight: Layout {
+    var cap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let ideal = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let height = min(ideal.height, cap, proposal.height ?? .infinity)
+        return CGSize(width: proposal.width ?? ideal.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 

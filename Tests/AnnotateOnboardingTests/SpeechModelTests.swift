@@ -152,14 +152,16 @@ final class SpeechModelTests: XCTestCase {
         XCTAssertEqual(SpeechModelCopy.progress(SpeechModelProgress(.downloading, fraction: 0.34), total: 632_000_000), "215 of 632 MB")
     }
 
-    /// Each state, in onboarding (always dark) and in Settings (light and dark). Each change is fast.
+    /// Each state, in onboarding and in Settings, light and dark. Each change is fast.
     func testEveryStateRendersAndAnswersFast() async throws {
         let model = OnboardingModel(flow: OnboardingFlow(start: .speech))
         let step = host(OnboardingView(model: model), Self.step, .darkAqua)
+        let stepLight = host(OnboardingView(model: model), Self.step, .aqua)
         let light = host(SettingsPaneView(pane: .recording, store: .shared).frame(width: 640), nil, .aqua)
         let dark = host(SettingsPaneView(pane: .recording, store: .shared).frame(width: 640), nil, .darkAqua)
         func keepAll(_ name: String) throws {
             try keep(step, "onboarding-6-speech-\(name).png")
+            try keep(stepLight, "onboarding-6-speech-\(name)-light.png")
             try keep(light, "settings-recording-speech-\(name).png")
             try keep(dark, "settings-recording-speech-\(name)-dark.png")
         }

@@ -225,6 +225,31 @@ final class AgentOnboardingTests: XCTestCase {
         XCTAssertNil(WorkBoard.working(folder: folder, activity: session, work: nil, now: now.addingTimeInterval(40)))
     }
 
+    func testWorkingEndsWhenThePassSetsTheSummary() throws {
+        let folder = base.appendingPathComponent("s")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let now = Date()
+        var session = AgentActivity.Session()
+        session.lastWrite = .init(at: UTCStamp(date: now.addingTimeInterval(-2)), client: "claude-code", tool: "set_summary")
+        XCTAssertNil(WorkBoard.working(folder: folder, activity: session, work: nil, now: now), "the summary ends the pass")
+        // A write after the summary: the agent works again.
+        session.lastWrite = .init(at: UTCStamp(date: now.addingTimeInterval(-1)), client: "claude-code", tool: "add_action_item")
+        XCTAssertEqual(WorkBoard.working(folder: folder, activity: session, work: nil, now: now), "Claude Code")
+    }
+
+    func testWithNoActivityTheNewestSummaryEndsThePass() {
+        let t = UTCStamp("2026-12-17T17:00:00.000Z")!, later = UTCStamp("2026-12-17T17:00:05.000Z")!
+        var w = SessionWork(session: "x")
+        w.items.append(.init(id: "A1", title: "t", detail: nil, status: .open, at: t, videoOffsetMs: nil, recording: nil, moment: nil,
+                             screenshot: nil, screen: nil, themes: [], priority: nil, owner: nil,
+                             createdAt: t, updatedAt: t, createdBy: "claude-code", notes: []))
+        XCTAssertFalse(WorkBoard.passEnded(writer: nil, work: w), "no summary yet")
+        w.summary = .init(text: "Done", updatedAt: later, by: "claude-code")
+        XCTAssertTrue(WorkBoard.passEnded(writer: nil, work: w))
+        w.items[0].updatedAt = UTCStamp("2026-12-17T17:00:09.000Z")!
+        XCTAssertFalse(WorkBoard.passEnded(writer: nil, work: w), "an item changed after the summary")
+    }
+
     func testFinishedLine() {
         var w = SessionWork(session: "x")
         let t = UTCStamp("2026-12-17T17:00:00.000Z")!

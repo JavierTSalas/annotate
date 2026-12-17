@@ -26,28 +26,12 @@ struct Sidebar: View {
                 SearchButton { state.openSearch() }.guideTarget(.search, state)
             }
             .padding(.horizontal, 14).padding(.bottom, 10)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(LibraryOrganizer.Scope.smart, id: \.self) { scope in
-                        if ![.pinned, .openItems].contains(scope) || library.count(scope) > 0 { row(scope, library.count(scope)) }
-                    }
-                    group("People", library.people, all: $allPeople) { .person($0) }
-                    group("Topics", library.topics, all: $allTopics) { .topic($0) }
-                    SidebarHeading("Views")
-                    page("Calendar", "calendar", .calendar)
-                    SidebarItem(title: "Dictionary", symbol: "character.book.closed", count: state.dictionary.newCount > 0 ? state.dictionary.newCount : nil,
-                                selected: state.page == .dictionary) { state.show(.dictionary) }
-                        .accessibilityValue(state.dictionary.newCount > 0 ? "\(state.dictionary.newCount) new words" : "")
-                    page("Storage", "externaldrive", .storage)
-                    SidebarHeading("Settings")
-                    ForEach(SettingsWindow.Pane.allCases, id: \.self) { p in
-                        SidebarItem(title: p.title, symbol: p.symbol, selected: state.page == .settings(p),
-                                    dot: needsAttention(p)) { state.show(.settings(p)) }
-                    }
-                }
-                .padding(.horizontal, 8).padding(.bottom, 12)
+            ScrollViewReader { list in
+                places
+                    .onAppear { list.scrollTo(selected) }
+                    // A page that opens from the search, the menu or a key is in view here too.
+                    .onChange(of: selected) { _, now in list.scrollTo(now) }
             }
-            .scrollIndicators(.never)
             Rectangle().fill(Palette.hairline).frame(height: 1)
             NamesFooter(state: state)
         }
@@ -56,9 +40,42 @@ struct Sidebar: View {
         .accessibilityLabel("Sidebar")
     }
 
+    /// The row that is marked: the scope of the library, or the page.
+    private var selected: AnyHashable {
+        state.page == .library ? AnyHashable(library.organizer.scope) : AnyHashable(state.page)
+    }
+
+    private var places: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(LibraryOrganizer.Scope.smart, id: \.self) { scope in
+                    if ![.pinned, .openItems].contains(scope) || library.count(scope) > 0 { row(scope, library.count(scope)) }
+                }
+                group("People", library.people, all: $allPeople) { .person($0) }
+                group("Topics", library.topics, all: $allTopics) { .topic($0) }
+                SidebarHeading("Views")
+                page("Calendar", "calendar", .calendar)
+                SidebarItem(title: "Dictionary", symbol: "character.book.closed", count: state.dictionary.newCount > 0 ? state.dictionary.newCount : nil,
+                            selected: state.page == .dictionary) { state.show(.dictionary) }
+                    .id(SessionsState.Page.dictionary)
+                    .accessibilityValue(state.dictionary.newCount > 0 ? "\(state.dictionary.newCount) new words" : "")
+                page("Storage", "externaldrive", .storage)
+                SidebarHeading("Settings")
+                ForEach(SettingsWindow.Pane.allCases, id: \.self) { p in
+                    SidebarItem(title: p.title, symbol: p.symbol, selected: state.page == .settings(p),
+                                dot: needsAttention(p)) { state.show(.settings(p)) }
+                        .id(SessionsState.Page.settings(p))
+                }
+            }
+            .padding(.horizontal, 8).padding(.bottom, 12)
+        }
+        .scrollIndicators(.never)
+    }
+
     private func row(_ scope: LibraryOrganizer.Scope, _ count: Int) -> some View {
         SidebarItem(title: scope.title, symbol: scope.symbol, count: count,
                     selected: state.page == .library && library.organizer.scope == scope && library.query.isEmpty) { state.show(scope: scope) }
+            .id(scope)
     }
 
     private func needsAttention(_ p: SettingsWindow.Pane) -> Bool {
@@ -70,7 +87,7 @@ struct Sidebar: View {
     }
 
     private func page(_ title: String, _ symbol: String, _ page: SessionsState.Page) -> some View {
-        SidebarItem(title: title, symbol: symbol, selected: state.page == page) { state.show(page) }
+        SidebarItem(title: title, symbol: symbol, selected: state.page == page) { state.show(page) }.id(page)
     }
 
     @ViewBuilder private func group(_ title: String, _ items: [(name: String, count: Int)], all: Binding<Bool>,

@@ -103,7 +103,10 @@ struct PageTitle: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(text).font(BrandTokens.title).tracking(-22 * 0.015).foregroundStyle(Palette.text)
                 .accessibilityAddTraits(.isHeader)
-            if let detail { Text(detail).font(.system(size: 13)).foregroundStyle(Palette.textSecondary) }
+            // A detail can hold a fact that the person agrees to, so it takes more lines before it loses words.
+            if let detail {
+                Text(detail).font(.system(size: 13)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

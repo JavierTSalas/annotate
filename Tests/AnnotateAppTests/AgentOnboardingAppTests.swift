@@ -79,7 +79,7 @@ final class AgentOnboardingAppTests: XCTestCase {
         let state = await makeState()
         XCTAssertTrue(state.library.allEntries.isEmpty)
         let host = host(SessionsRootView(state: state))
-        try keep(host, "agent-empty-library")
+        try await keep(host, "agent-empty-library")
         // The app draws the four screens after launch, before any click.
         await DemoCenter.warmScreens()
         try? await Task.sleep(for: .milliseconds(250))
@@ -100,7 +100,13 @@ final class AgentOnboardingAppTests: XCTestCase {
         XCTAssertEqual(review.review.markers.count, 4)
         XCTAssertTrue(state.demo.showGuide)
         XCTAssertTrue(state.demo.exists)
-        try keep(host, "agent-guide-look")
+        try await keep(host, "agent-guide-look")
+        // A narrow window: the guide stands beside the side panel, below the stage.
+        try await keep(self.host(SessionsRootView(state: state), size: CGSize(width: 860, height: 820)), "agent-guide-look-narrow")
+        // No side panel: the guide stands beside the stage.
+        state.showTranscript = false
+        try await keep(host, "agent-guide-look-no-panel")
+        state.showTranscript = true
 
         // A second click opens the same demo, it does not add another.
         state.closeSession()
@@ -124,11 +130,11 @@ final class AgentOnboardingAppTests: XCTestCase {
         var guide = state.demo.guide(state.agentsModel)
         XCTAssertTrue(guide.isDone(.look))
         XCTAssertEqual(state.demo.shownStep(guide), .connect)
-        try keep(host, "agent-guide-connect")
+        try await keep(host, "agent-guide-connect")
 
         // Step 3: Copy goes to the pasteboard of the test, never the general one.
         state.demo.viewing = .ask
-        try keep(host, "agent-guide-ask")
+        try await keep(host, "agent-guide-ask")
         state.performGuide(AgentGuide.Action(id: .copyPrompt, title: "Copy the prompt"), step: .ask)
         XCTAssertEqual(Clipboard.board.string(forType: .string), DemoMeeting.prompt)
         XCTAssertNotEqual(Clipboard.board, NSPasteboard.general)
@@ -141,7 +147,8 @@ final class AgentOnboardingAppTests: XCTestCase {
         guide = state.demo.guide(state.agentsModel)
         XCTAssertFalse(guide.isComplete)
         XCTAssertTrue(review.work.hasWork)
-        try keep(host, "agent-work-mid-pass")
+        XCTAssertEqual(review.work.working, "Claude Code", "mid-pass, the header says the agent is working")
+        try await keep(host, "agent-work-mid-pass")
 
         try ScriptedAgent(root: root, support: support).run(on: folder, from: 7)
         await state.demo.poll()
@@ -152,7 +159,8 @@ final class AgentOnboardingAppTests: XCTestCase {
         XCTAssertTrue(state.demo.celebrating)
         XCTAssertEqual(review.work.work?.items.count, 4)
         XCTAssertEqual(review.work.sections.count, 4, "one group for each screen")
-        try keep(host, "agent-guide-done")
+        XCTAssertNil(review.work.working, "the summary ends the pass: no \"is working\" beside \"All 5 checks pass\"")
+        try await keep(host, "agent-guide-done")
 
         // Reset puts the demo back: no work, the checks off.
         state.demo.reset()
@@ -176,6 +184,8 @@ final class AgentOnboardingAppTests: XCTestCase {
         try ScriptedAgent(root: root, support: support).run(on: review.entry.folder)
         await review.work.check()
         let host = host(SessionsRootView(state: state))
+        // The first draw of the window is not the change: let it end before the clock starts.
+        try await settle(host)
 
         let start = Date()
         review.work.setStatus(.done, "A2")
@@ -186,11 +196,67 @@ final class AgentOnboardingAppTests: XCTestCase {
         print(String(format: "Interaction change a status: %.1f ms", ms))
         XCTAssertLessThan(ms, 200)
 
+        await review.work.saved()
         let saved = WorkStore.load(try AgentSession(folder: review.entry.folder))
         XCTAssertEqual(saved.items.first { $0.id == "A2" }?.notes.last?.by, "me")
         XCTAssertEqual(WorkBoard.openCount(saved), 3)
         review.work.filter.status = .done
         XCTAssertEqual(review.work.sections.flatMap(\.items).map(\.id), ["A2"])
+    }
+
+    func testTwoFastChangesNeverGoBack() async throws {
+        let state = await makeState()
+        state.startDemo()
+        try await waitFor("the demo opens") { state.review?.entry.isDemo == true }
+        let review = try XCTUnwrap(state.review)
+        try ScriptedAgent(root: root, support: support).run(on: review.entry.folder)
+        await review.work.check()
+        XCTAssertEqual(review.work.work?.items.first { $0.id == "A3" }?.status, .open)
+
+        review.work.setStatus(.done, "A2")
+        review.work.setStatus(.done, "A3")
+        var wentBack = false
+        let watcher = Task { @MainActor in
+            while !Task.isCancelled {
+                if review.work.work?.items.first(where: { $0.id == "A3" })?.status != .done { wentBack = true }
+                await review.work.check()
+                await Task.yield()
+            }
+        }
+        await review.work.saved()
+        watcher.cancel()
+        _ = await watcher.value
+        XCTAssertFalse(wentBack, "A3 showed as open again while the save of A2 ended")
+        let saved = WorkStore.load(try AgentSession(folder: review.entry.folder))
+        XCTAssertEqual(saved.items.filter { $0.status == .done }.map(\.id), ["A2", "A3"])
+    }
+
+    /// The first draw of a session that already has agent work: the Work tab with its four groups,
+    /// the summary and the guide. One click in the library, within the same 200 ms.
+    func testOpeningASessionWithAgentWorkIsWithinBudget() async throws {
+        let state = await makeState()
+        state.startDemo()
+        try await waitFor("the demo opens") { state.review?.entry.isDemo == true }
+        let id = try XCTUnwrap(state.review).entry.id
+        try ScriptedAgent(root: root, support: support).run(on: try XCTUnwrap(state.review).entry.folder)
+        state.closeSession()
+        await state.library.refresh()
+        let host = host(SessionsRootView(state: state))
+        try await settle(host)
+
+        let start = Date()
+        await state.open(id: id)
+        try await waitFor("the session opens") { state.review?.entry.id == id }
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let ms = Date().timeIntervalSince(start) * 1000
+        print(String(format: "Interaction open a session with agent work: %.1f ms", ms))
+        XCTAssertLessThan(ms, 200, "opening a session with agent work took \(Int(ms)) ms")
+
+        let review = try XCTUnwrap(state.review)
+        XCTAssertEqual(review.tab, .work)
+        XCTAssertEqual(review.work.work?.items.count, 4)
+        try await keep(host, "agent-work-reopened")
     }
 
     func testOpenItemsScopeCountsTheDemoWork() async throws {
@@ -217,12 +283,12 @@ final class AgentOnboardingAppTests: XCTestCase {
 
         state.show(.settings(.agents))
         let host = host(SessionsRootView(state: state))
-        try keep(host, "agent-settings")
+        try await keep(host, "agent-settings")
 
         let config = AgentClient.cursor.configFile(home: home)
         state.agentsModel.askConnect(.cursor)
         XCTAssertFalse(FileManager.default.fileExists(atPath: config.path), "the first click only shows the change")
-        try keep(host, "agent-settings-confirm")
+        try await keep(host, "agent-settings-confirm")
         state.agentsModel.confirm()
         try await waitFor("Cursor is connected") { state.agentsModel.state(.cursor).isConnected }
         XCTAssertTrue(FileManager.default.fileExists(atPath: config.path))
@@ -233,7 +299,60 @@ final class AgentOnboardingAppTests: XCTestCase {
         try await waitFor("Cursor is disconnected") { state.agentsModel.state(.cursor) == .notConnected }
     }
 
+    /// An agent with a command line connects with `codex mcp add`. Confirm runs it with the runner
+    /// that the model was given, so a test never starts a real agent. The fake agent file would
+    /// leave a mark if it ran.
+    func testConfirmRunsTheCommandWithTheInjectedRunner() async throws {
+        let home = base.appendingPathComponent("home")
+        let codex = try fakeAgent(home: home, name: "codex")
+        let connector = AgentsModel.defaultConnector(env: ["ANNOTATE_AGENT_HOME": home.path])
+        let calls = Calls()
+        let model = AgentsModel(connector: connector,
+                                run: { exe, args in calls.add(exe, args); return (status: 0, output: "") },
+                                handshake: { _, _ in 12 })
+        model.askConnect(.codex)
+        guard case .command(let exe, _) = model.pending?.kind else { return XCTFail("codex connects with a command") }
+        XCTAssertEqual(resolved(exe), resolved(codex))
+        model.confirm()
+        try await waitFor("the change ends") { model.busy == nil && !calls.all.isEmpty }
+        XCTAssertEqual(calls.all.count, 1)
+        XCTAssertEqual(calls.all.first?.1.prefix(3), ["mcp", "add", "annotate"])
+        XCTAssertEqual(model.tools[.codex], 12, "the handshake is the injected one")
+        XCTAssertNil(model.failures[.codex])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent("ran").path), "the agent never starts")
+    }
+
+    /// With no runner given, a test run gets one that starts nothing and says so.
+    func testTheDefaultRunnerStartsNothingInATest() async throws {
+        let home = base.appendingPathComponent("home")
+        _ = try fakeAgent(home: home, name: "codex")
+        let model = AgentsModel(connector: AgentsModel.defaultConnector(env: ["ANNOTATE_AGENT_HOME": home.path]))
+        model.askConnect(.codex)
+        model.confirm()
+        try await waitFor("the change fails") { model.failures[.codex] != nil }
+        XCTAssertEqual(model.failures[.codex], AgentConnector.Failure.command("No command runs in a test.").description)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent("ran").path), "the agent never starts")
+    }
+
     // MARK: Helpers
+
+    /// A file in the test home where Annotate looks for an agent. If it ran, it would write `ran`.
+    private func fakeAgent(home: URL, name: String) throws -> URL {
+        let bin = home.appendingPathComponent(".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let file = bin.appendingPathComponent(name)
+        try "#!/bin/sh\ntouch '\(home.appendingPathComponent("ran").path)'\n".write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file
+    }
+
+    /// The commands a fake runner got, from any thread.
+    private final class Calls: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [(URL, [String])] = []
+        func add(_ exe: URL, _ args: [String]) { lock.withLock { list.append((exe, args)) } }
+        var all: [(URL, [String])] { lock.withLock { list } }
+    }
 
     private func host<V: View>(_ view: V, size: CGSize = CGSize(width: 1320, height: 820)) -> NSHostingView<V> {
         let host = SessionsWindow.makeContent(view)
@@ -248,20 +367,32 @@ final class AgentOnboardingAppTests: XCTestCase {
     }
 
     /// Keeps a picture in both looks when `ANNOTATE_SNAPSHOT_DIR` is set.
-    private func keep(_ host: NSView, _ name: String) throws {
+    /// Each look waits until the animations end, so no picture shows a step half faded in.
+    private func keep(_ host: NSView, _ name: String) async throws {
         guard let dir = ProcessInfo.processInfo.environment["ANNOTATE_SNAPSHOT_DIR"], !dir.isEmpty else { return }
         let folder = URL(fileURLWithPath: dir, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             host.window?.appearance = NSAppearance(named: appearance)
-            host.layoutSubtreeIfNeeded()
-            host.display()
+            try await settle(host)
             let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
             try XCTUnwrap(rep.representation(using: .png, properties: [:]))
                 .write(to: folder.appendingPathComponent("\(name)-\(look).png"))
         }
         host.window?.appearance = NSAppearance(named: .darkAqua)
+    }
+
+    /// The longest animation on these pages: the mark of the last step draws in 600 ms.
+    private static let settleTime: Duration = .milliseconds(900)
+
+    /// Lets SwiftUI run its animations and its pending updates to the end, then draws the view.
+    private func settle(_ host: NSView) async throws {
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        try await Task.sleep(for: Self.settleTime)
+        host.layoutSubtreeIfNeeded()
+        host.display()
     }
 }
 

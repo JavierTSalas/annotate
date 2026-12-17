@@ -14,14 +14,7 @@ struct OnboardingView: View {
             }
             .animation(BrandTokens.stepChange(reduceMotion: reduceMotion), value: model.step)
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 52)
-        .padding(.bottom, 28)
-        .frame(width: 560, height: 520, alignment: .topLeading)
-        .background(BrandTokens.surface)
-        .foregroundStyle(BrandTokens.text)
-        .preferredColorScheme(.dark)
-        .tint(BrandTokens.coral)
+        .modifier(OnboardingFrame())
     }
 
     @ViewBuilder private var stepBody: some View {
@@ -42,6 +35,21 @@ struct OnboardingView: View {
     }
 }
 
+/// The size, margins and colors of the onboarding window. It follows the
+/// appearance of the app: the system, or the one that Settings > General picks.
+struct OnboardingFrame: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 32)
+            .padding(.top, 52)
+            .padding(.bottom, 28)
+            .frame(width: 560, height: 520, alignment: .topLeading)
+            .background(BrandTokens.surface)
+            .foregroundStyle(BrandTokens.text)
+            .tint(BrandTokens.coral)
+    }
+}
+
 /// Progress dots and "STEP 2 OF 9".
 struct StepHeader: View {
     let step: OnboardingStep
@@ -51,7 +59,7 @@ struct StepHeader: View {
             HStack(spacing: 6) {
                 ForEach(OnboardingStep.allCases, id: \.self) { s in
                     Capsule()
-                        .fill(s == step ? BrandTokens.coral : Color.white.opacity(s.number < step.number ? 0.45 : 0.18))
+                        .fill(s == step ? BrandTokens.coral : (s.number < step.number ? BrandTokens.line(light: 0.35, dark: 0.45) : BrandTokens.line(light: 0.14, dark: 0.18)))
                         .frame(width: s == step ? 24 : 6, height: 6)
                 }
             }
@@ -86,6 +94,7 @@ struct StepLayout<Picture: View, Buttons: View>: View {
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(BrandTokens.hairline))
             Text(title)
                 .font(BrandTokens.title)
+                .foregroundStyle(BrandTokens.text)
                 .tracking(-22 * 0.015)
                 .padding(.top, 24)
             Text(text)
@@ -97,7 +106,7 @@ struct StepLayout<Picture: View, Buttons: View>: View {
             if let note {
                 Text(note)
                     .font(.system(size: 13))
-                    .foregroundStyle(BrandTokens.coralHover)
+                    .foregroundStyle(BrandTokens.coralText)
                     .padding(.top, 6)
                     .transition(.opacity)
             }
