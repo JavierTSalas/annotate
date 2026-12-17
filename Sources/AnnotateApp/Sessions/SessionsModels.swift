@@ -85,14 +85,14 @@ final class LibraryModel {
             let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete],
                                                                    queue: .main)
             source.setEventHandler { [weak self] in
-                MainActor.assumeIsolated { Task { await self?.refresh() } }
+                Task { @MainActor in await self?.refresh() }
             }
             source.setCancelHandler { close(fd) }
             source.resume()
             watcher = source
         }
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { Task { await self?.refresh() } }
+            Task { @MainActor in await self?.refresh() }
         }
     }
 
