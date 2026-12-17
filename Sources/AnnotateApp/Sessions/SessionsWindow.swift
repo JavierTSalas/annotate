@@ -328,12 +328,12 @@ struct SessionsSidebar: View {
                             row(scope, count: library.count(scope))
                         }
                     }
-                    let people = LibraryOrganizer.people(library.allEntries)
+                    let people = library.people
                     if !people.isEmpty {
                         SidebarHeading("People")
                         ForEach(people, id: \.name) { p in row(.person(p.name), count: p.count) }
                     }
-                    let topics = LibraryOrganizer.topics(library.allEntries)
+                    let topics = library.topics
                     if !topics.isEmpty {
                         SidebarHeading("Topics")
                         ForEach(topics, id: \.name) { t in row(.topic(t.name), count: t.count) }

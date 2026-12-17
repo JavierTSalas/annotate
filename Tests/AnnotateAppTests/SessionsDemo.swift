@@ -17,6 +17,24 @@ enum SessionsDemo {
                     minutes: 4, moments: 1, lines: 0, people: [], special: nil, recording: false)
     }
 
+    /// A large library: `count` sessions over the last months, with a few people,
+    /// short transcripts and a moment in every third one. For the timing tests.
+    static func writeMany(into root: URL, count: Int, now: Date = Date()) throws {
+        let names = ["Dana Ruiz", "Lee Park", "Ari Cole", "Sam Ito", "Kim Ng", "Jo Silva", "Max Berg", "Ray Kim"]
+        let titles = ["Weekly sync", "Design crit", "Pipeline review", "1:1", "Hiring plan", "Pricing page", "Board prep",
+                      "Customer call", "Retro", "Roadmap"]
+        for i in 0..<count {
+            let start = UTCStamp(date: now.addingTimeInterval(-Double(i) * 9 * 3600 - 600))
+            let people = (0..<(1 + i % 3)).map { k -> (String?, String, Bool) in
+                let name = names[(i + k * 3) % names.count]
+                return (name, name.lowercased().replacingOccurrences(of: " ", with: ".") + "@example.com", k == 0)
+            }
+            try session(root: root, start: start, title: "\(titles[i % titles.count]) \(i)", minutes: 5 + (i * 7) % 55,
+                        moments: i % 3 == 0 ? 1 : 0, lines: 20, people: people,
+                        special: i == count / 2 ? "The migration slipped a quarter." : nil)
+        }
+    }
+
     private static let phrases = [
         "Can you show where the forecast changed?", "This number in the top right is the one that worries me.",
         "Which line item drives that?", "Let's look at the regional split first.", "I think the churn model is too optimistic.",

@@ -9,19 +9,6 @@ struct SessionList: View {
 
     private var model: LibraryModel { state.library }
 
-    /// Rows by day when the list is in time order, else one group.
-    private var groups: [(day: String, hits: [LibraryHit])] {
-        let rows = model.visible
-        let byDay = model.organizer.sort == .newest || model.organizer.sort == .oldest
-        guard byDay else { return rows.isEmpty ? [] : [("", rows)] }
-        var out: [(String, [LibraryHit])] = []
-        for hit in rows {
-            let day = SessionsStyle.day(hit.entry.startedAt)
-            if out.last?.0 == day { out[out.count - 1].1.append(hit) } else { out.append((day, [hit])) }
-        }
-        return out
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             HeaderRow {
@@ -67,7 +54,7 @@ struct SessionList: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1, pinnedViews: [.sectionHeaders]) {
-                    ForEach(groups, id: \.day) { group in
+                    ForEach(model.groups, id: \.day) { group in
                         Section {
                             ForEach(group.hits, id: \.entry.id) { hit in
                                 LibraryRow(hit: hit, selected: hit.entry.id == model.selection,

@@ -9,7 +9,9 @@ import Observation
 @Observable
 final class LibraryModel {
     let library: SessionLibrary
-    private(set) var hits: [LibraryHit] = []
+    private(set) var hits: [LibraryHit] = [] {
+        didSet { rebuildVisible() }
+    }
     private(set) var loaded = false
     var selection: String?
     /// A transcript hit asks the review to start at this position.
@@ -17,8 +19,10 @@ final class LibraryModel {
     /// Changes at each pick, so that a second pick of the same session still seeks.
     private(set) var seekToken = 0
     var query = "" {
-        didSet { if query != oldValue { Task { await search() } } }
+        didSet { if query != oldValue { pendingSearch = Task { await search() } } }
     }
+    /// The search of the last query change. The tests wait on it.
+    @ObservationIgnored private(set) var pendingSearch: Task<Void, Never>?
 
     @ObservationIgnored private var generation = 0
     /// Runs after each refresh, for example to start insights.
@@ -28,9 +32,27 @@ final class LibraryModel {
 
     /// The sidebar scope and the sort of the list.
     var organizer = LibraryOrganizer() {
-        didSet { if organizer != oldValue { keepSelectionVisible() } }
+        didSet {
+            guard organizer != oldValue else { return }
+            rebuildVisible()
+            keepSelectionVisible()
+        }
     }
-    private(set) var pinned: Set<String>
+    private(set) var pinned: Set<String> {
+        didSet { rebuildVisible(); rebuildCounts() }
+    }
+
+    /// The rows of the list: the search hits in the sidebar scope, sorted.
+    /// Kept up to date when the hits, the scope, the sort or the pins change,
+    /// so that the views read it without filtering and sorting at each draw.
+    private(set) var visible: [LibraryHit] = []
+    /// The visible rows by day when the list is in time order, else one group.
+    private(set) var groups: [LibraryGroup] = []
+    /// Sessions per smart scope, and the people and topics of the sidebar, with their counts.
+    /// Rebuilt when the folder is read again and when a pin changes.
+    private(set) var scopeCounts: [LibraryOrganizer.Scope: Int] = [:]
+    private(set) var people: [(name: String, count: Int)] = []
+    private(set) var topics: [(name: String, count: Int)] = []
     @ObservationIgnored private let pins: PinStore
 
     init(library: SessionLibrary, defaults: UserDefaults = .standard) {
@@ -43,14 +65,47 @@ final class LibraryModel {
         hits.first { $0.entry.id == selection }?.entry ?? library.entries.first { $0.id == selection }
     }
 
-    /// The rows of the list: the search hits in the sidebar scope, sorted.
-    var visible: [LibraryHit] { organizer.apply(hits, pinned: pinned) }
-
     /// Every session, for the counts and the people and topics of the sidebar.
     var allEntries: [LibraryEntry] { library.entries }
 
     func count(_ scope: LibraryOrganizer.Scope) -> Int {
-        allEntries.reduce(0) { $0 + (LibraryOrganizer.matches(scope, $1, pinned: pinned) ? 1 : 0) }
+        if let n = scopeCounts[scope] { return n }
+        return allEntries.reduce(0) { $0 + (LibraryOrganizer.matches(scope, $1, pinned: pinned) ? 1 : 0) }
+    }
+
+    private func rebuildVisible() {
+        let rows = organizer.apply(hits, pinned: pinned)
+        if rows != visible { visible = rows }
+        let byDay = organizer.sort == .newest || organizer.sort == .oldest
+        var out: [LibraryGroup] = []
+        if byDay {
+            let now = Date()
+            for hit in rows {
+                let day = SessionsStyle.day(hit.entry.startedAt, now: now)
+                if out.last?.day == day { out[out.count - 1].hits.append(hit) } else { out.append(LibraryGroup(day: day, hits: [hit])) }
+            }
+        } else if !rows.isEmpty {
+            out = [LibraryGroup(day: "", hits: rows)]
+        }
+        if out != groups { groups = out }
+    }
+
+    private func rebuildCounts() {
+        let entries = allEntries, pinned = self.pinned, now = Date(), calendar = Calendar.current
+        var counts: [LibraryOrganizer.Scope: Int] = [:]
+        for scope in LibraryOrganizer.Scope.smart {
+            counts[scope] = entries.reduce(0) {
+                $0 + (LibraryOrganizer.matches(scope, $1, pinned: pinned, now: now, calendar: calendar) ? 1 : 0)
+            }
+        }
+        if counts != scopeCounts { scopeCounts = counts }
+    }
+
+    private func rebuildSidebarLists() {
+        let entries = allEntries
+        let p = LibraryOrganizer.people(entries), t = LibraryOrganizer.topics(entries)
+        if !p.elementsEqual(people, by: { $0 == $1 }) { people = p }
+        if !t.elementsEqual(topics, by: { $0 == $1 }) { topics = t }
     }
 
     func isPinned(_ id: String) -> Bool { pinned.contains(id) }
@@ -88,7 +143,10 @@ final class LibraryModel {
             return library.search(q)
         }.value
         guard mine == generation else { return }
+        rebuildCounts()
+        rebuildSidebarLists()
         apply(result)
+        rebuildVisible()
         onRefresh?()
     }
 
@@ -103,7 +161,8 @@ final class LibraryModel {
     }
 
     private func apply(_ result: [LibraryHit]) {
-        hits = result
+        // The 5 s poll mostly reads the same folder: an equal result draws nothing.
+        if result != hits { hits = result }
         loaded = true
         let rows = visible
         if selection == nil || !rows.contains(where: { $0.entry.id == selection }) {
@@ -149,6 +208,12 @@ final class LibraryModel {
         timer?.invalidate()
         timer = nil
     }
+}
+
+/// A day of the session list, with its rows.
+struct LibraryGroup: Equatable {
+    let day: String
+    var hits: [LibraryHit]
 }
 
 /// Playback and the transcript position of one open session.

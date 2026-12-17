@@ -282,6 +282,113 @@ final class SessionsWindowTests: XCTestCase {
         try keep(Self.png(Self.host(SessionsRootView(state: reopened), appearance: .aqua)), "sessions-in-drive-light.png")
     }
 
+    // MARK: Interaction budgets
+
+    /// Every interaction of the window, from the change to the drawn frame, stays under 200 ms.
+    static let interactionBudgetMs = 200.0
+
+    /// A window over a library of 200 sessions, drawn once.
+    private func bigLibrary(size: CGSize = CGSize(width: 1320, height: 820)) async throws
+        -> (SessionsState, NSHostingView<SessionsRootView>, NSWindow) {
+        let big = tempFolder()
+        try SessionsDemo.writeMany(into: big, count: 200)
+        let library = LibraryModel(library: SessionLibrary(root: big, syncQueueURL: nil), defaults: defaults)
+        let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
+        await library.refresh()
+        await state.open(library.selectedEntry)
+        XCTAssertEqual(library.visible.count, 200)
+        let host = Self.host(SessionsRootView(state: state), size: size)
+        // Keep the offscreen window alive, so that the appearance can change on it.
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        return (state, host, window)
+    }
+
+    /// Lets the window go idle, as between two actions of a person, then runs the
+    /// change, lays out and draws, and checks the time against the budget.
+    @discardableResult
+    private func measure(_ name: String, _ host: NSView, _ change: () async throws -> Void) async rethrows -> Double {
+        try? await Task.sleep(for: .milliseconds(250))
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let start = Date()
+        try await change()
+        host.layoutSubtreeIfNeeded()
+        host.display()
+        let ms = Date().timeIntervalSince(start) * 1000
+        print(String(format: "Interaction %@: %.1f ms", name, ms))
+        XCTAssertLessThan(ms, Self.interactionBudgetMs, "\(name) took \(Int(ms)) ms")
+        return ms
+    }
+
+    func testInteractionsOnALargeLibraryStayUnderBudget() async throws {
+        let (state, host, window) = try await bigLibrary()
+        let library = state.library
+
+        // Another session, picked from the list.
+        let other = try XCTUnwrap(library.visible.dropFirst(40).first)
+        try await measure("select session", host) {
+            library.select(other)
+            await state.open(library.selectedEntry)
+        }
+        XCTAssertEqual(state.review?.entry.id, other.entry.id)
+        try await measure("arrow down", host) {
+            library.move(by: 1)
+            await state.open(library.selectedEntry)
+        }
+
+        await measure("scope person", host) { library.organizer.scope = .person("Dana Ruiz") }
+        XCTAssertTrue(library.visible.allSatisfy { $0.entry.people.contains { $0.label == "Dana Ruiz" } })
+        await measure("scope moments", host) { library.organizer.scope = .moments }
+        await measure("scope all", host) { library.organizer.scope = .all }
+
+        for sort in LibraryOrganizer.Sort.allCases.reversed() {
+            await measure("sort \(sort.rawValue)", host) { library.organizer.sort = sort }
+        }
+
+        // Typed a key at a time, as a person does: each key runs a search, the last one wins.
+        await measure("type a search", host) {
+            for n in 1..."migration".count { library.query = String("migration".prefix(n)) }
+            await library.pendingSearch?.value
+        }
+        XCTAssertEqual(library.hits.count, 1)
+        await measure("search", host) {
+            library.query = "migration slipped"
+            await library.pendingSearch?.value
+        }
+        XCTAssertEqual(library.hits.count, 1)
+        await measure("clear search", host) {
+            library.query = ""
+            await library.pendingSearch?.value
+        }
+        XCTAssertEqual(library.hits.count, 200)
+
+        await measure("hide sidebar", host) { state.showSidebar = false }
+        await measure("show sidebar", host) { state.showSidebar = true }
+        await measure("hide transcript", host) { state.showTranscript = false }
+        await measure("show transcript", host) { state.showTranscript = true }
+
+        await measure("light appearance", host) { window.appearance = NSAppearance(named: .aqua) }
+        await measure("dark appearance", host) { window.appearance = NSAppearance(named: .darkAqua) }
+
+        await measure("calendar view", host) { state.mode = .calendar }
+        await measure("sessions view", host) { state.mode = .sessions }
+    }
+
+    func testSwitchingReviewTabsStaysUnderBudget() async throws {
+        let state = await openState()
+        let box = TabBox()
+        let host = Self.host(TabsHarness(state: state, box: box), size: CGSize(width: 700, height: 420))
+        for tab in [ReviewTab.moments, .summary, .transcript, .moments] {
+            await measure("tab \(tab.rawValue)", host) { box.tab = tab }
+        }
+    }
+
     // MARK: Helpers
 
     static func host<V: View>(_ view: V, size: CGSize = CGSize(width: 1320, height: 820),
@@ -315,6 +422,26 @@ final class SessionsWindowTests: XCTestCase {
         let url = URL(fileURLWithPath: dir).appendingPathComponent(name)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try png.write(to: url)
+    }
+}
+
+@MainActor
+@Observable
+final class TabBox {
+    var tab: ReviewTab = .transcript
+}
+
+/// The tab panel of a review, with its tab held outside, so a test can switch it.
+struct TabsHarness: View {
+    let state: SessionsState
+    @Bindable var box: TabBox
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if let review = state.review {
+            ReviewTabs(model: review, insights: state.insights, tabs: [.transcript, .moments, .summary], tab: $box.tab,
+                       transcriptSearchFocused: $focused)
+        }
     }
 }
 

@@ -150,6 +150,9 @@ public final class SessionLibrary: @unchecked Sendable {
         var lines: [(offsetMs: Int64, text: String, lower: String)]
         var momentText: [(offsetMs: Int64?, lower: String)]
         var searchInsights: String
+        /// Everything above in one lowercased string, built once per read, so a
+        /// search does not join the transcript again for each session and each key.
+        var searchAll: String = ""
     }
 
     private let lock = NSLock()
@@ -283,7 +286,7 @@ public final class SessionLibrary: @unchecked Sendable {
             people: people, sync: .local, insights: insights,
             needsInsights: (!transcript.isEmpty || !manifest.moments.isEmpty) && insights?.source != source)
         let base = manifest.recordings.first?.startedAt ?? manifest.startedAt
-        return Cached(
+        var cached = Cached(
             manifestStamp: manifestStamp, transcriptStamp: transcriptStamp, insightsStamp: insightsStamp, entry: entry,
             searchTitle: [title, manifest.title, manifest.id].compactMap { $0 }.joined(separator: " ").lowercased(),
             searchPeople: people.map { [$0.name, $0.email].compactMap { $0 }.joined(separator: " ") }
@@ -294,13 +297,15 @@ public final class SessionLibrary: @unchecked Sendable {
                  SessionMarkdown.describeInk($0.strokes).lowercased())
             },
             searchInsights: insights?.searchText ?? "")
+        cached.searchAll = [cached.searchTitle, cached.searchPeople, cached.searchInsights,
+                            cached.lines.map(\.lower).joined(separator: " "),
+                            cached.momentText.map(\.lower).joined(separator: " ")].joined(separator: " ")
+        return cached
     }
 
     private static func match(_ item: Cached, words: [String]) -> LibraryHit? {
+        guard words.allSatisfy({ item.searchAll.contains($0) }) else { return nil }
         let meta = item.searchTitle + " " + item.searchPeople
-        let all = meta + " " + item.searchInsights + " " + item.lines.map(\.lower).joined(separator: " ")
-            + " " + item.momentText.map(\.lower).joined(separator: " ")
-        guard words.allSatisfy({ all.contains($0) }) else { return nil }
         if words.allSatisfy({ item.searchTitle.contains($0) }) {
             return LibraryHit(entry: item.entry, place: .title)
         }
