@@ -34,6 +34,7 @@ extension AnnotateSettings {
         case notifyTranscript = "notify_transcript"
         case notifyNewWords = "notify_new_words"
         case notifySyncFailure = "notify_sync_failure"
+        case systemAudioHeard = "system_audio_heard"
         case onboardingCompleted = "onboarding_completed"
         case onboardingStep = "onboarding_step"
         case sessionInsightsModel = "session_insights_model"
@@ -67,6 +68,7 @@ extension AnnotateSettings {
             case .meetingCalendarLink: return "Add the record link to the calendar event at the end of a call: true or false."
             case .transcriptLocale: return "Transcript language, for example en-US. 'system' means the system language."
             case .transcribeAfterRecording: return "Transcribe when a recording stops: true or false."
+            case .systemAudioHeard: return "Annotate heard the sound of this Mac, so System Audio Recording works: true or false. Annotate sets it."
             case .onboardingCompleted: return "false shows onboarding at the next start."
             case .speechEngine: return "Speech to text on this Mac: parakeet (when its model is downloaded, else apple) or apple."
             case .soundCues: return "Short sounds when a recording starts and ends: true or false."
@@ -129,6 +131,7 @@ extension AnnotateSettings {
         case .notifyTranscript: return String(notifyTranscript)
         case .notifyNewWords: return String(notifyNewWords)
         case .notifySyncFailure: return String(notifySyncFailure)
+        case .systemAudioHeard: return String(systemAudioHeard)
         case .onboardingCompleted: return String(onboardingCompleted)
         case .onboardingStep: return onboardingStep?.rawValue ?? "none"
         case .sessionInsightsModel: return sessionInsightsModel.rawValue
@@ -218,6 +221,7 @@ extension AnnotateSettings {
         case .notifyTranscript: notifyTranscript = try bool()
         case .notifyNewWords: notifyNewWords = try bool()
         case .notifySyncFailure: notifySyncFailure = try bool()
+        case .systemAudioHeard: systemAudioHeard = try bool()
         case .onboardingCompleted: onboardingCompleted = try bool()
         case .onboardingStep:
             if raw.isEmpty || raw.lowercased() == "none" { onboardingStep = nil; break }

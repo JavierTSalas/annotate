@@ -84,6 +84,19 @@ final class SettingsKeysTests: XCTestCase {
         XCTAssertNil(try AnnotateJSON.decoder().decode(AnnotateSettings.self, from: Data(future.utf8)).onboardingStep)
     }
 
+    /// A file of an older version has no such key. Then Annotate has not heard this Mac yet.
+    func testSystemAudioHeardSurvivesTheFile() throws {
+        XCTAssertFalse(AnnotateSettings().systemAudioHeard)
+        XCTAssertFalse(try AnnotateJSON.decoder().decode(AnnotateSettings.self, from: Data(#"{"sync_mode": "off"}"#.utf8)).systemAudioHeard)
+        var s = AnnotateSettings()
+        s.systemAudioHeard = true
+        let data = try AnnotateJSON.encoder().encode(s)
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("system_audio_heard"))
+        XCTAssertTrue(try AnnotateJSON.decoder().decode(AnnotateSettings.self, from: data).systemAudioHeard)
+        try s.set(.systemAudioHeard, to: "false")
+        XCTAssertEqual(s.value(for: .systemAudioHeard), "false")
+    }
+
     /// Every optional set, so the encoder writes every key.
     private func fullSettings() -> AnnotateSettings {
         var s = AnnotateSettings()

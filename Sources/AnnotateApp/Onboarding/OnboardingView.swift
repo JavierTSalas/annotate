@@ -80,6 +80,8 @@ struct StepLayout<Picture: View, Buttons: View>: View {
     let title: String
     let text: String
     var note: String? = nil
+    /// A hint, not a result: the quiet text colour.
+    var noteIsQuiet = false
     var showsBack = true
     let model: OnboardingModel
     @ViewBuilder var picture: Picture
@@ -106,7 +108,7 @@ struct StepLayout<Picture: View, Buttons: View>: View {
             if let note {
                 Text(note)
                     .font(.system(size: 13))
-                    .foregroundStyle(BrandTokens.coralText)
+                    .foregroundStyle(noteIsQuiet ? BrandTokens.textTertiary : BrandTokens.coralText)
                     .padding(.top, 6)
                     .transition(.opacity)
             }

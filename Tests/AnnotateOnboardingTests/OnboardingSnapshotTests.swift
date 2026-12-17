@@ -289,8 +289,13 @@ final class OnboardingSnapshotTests: XCTestCase {
         XCTAssertFalse(center.isCheckingSystemAudio)
         let number = OnboardingStep.systemAudio.number
 
-        center.showSystemAudio(.listening, level: 0)
-        try keep(render(OnboardingView(model: model), size: Self.design), name: "onboarding-\(number)-system_audio-listening.png")
+        // The hint is quiet at first. After 10 s without a sound it names System Settings.
+        for (name, look) in [("", NSAppearance.Name.darkAqua), ("-light", .aqua)] {
+            center.showSystemAudio(.listening, level: 0, listeningSince: Date())
+            try keep(render(OnboardingView(model: model), size: Self.design, appearance: look), name: "onboarding-\(number)-system_audio-listening\(name).png")
+            center.showSystemAudio(.listening, level: 0, listeningSince: Date().addingTimeInterval(-12))
+            try keep(render(OnboardingView(model: model), size: Self.design, appearance: look), name: "onboarding-\(number)-system_audio-silent\(name).png")
+        }
 
         center.showSystemAudio(.heard, level: 0.7)
         XCTAssertEqual(center.status(.systemAudio), .granted)

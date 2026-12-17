@@ -61,6 +61,12 @@ final class AppRecording: SessionCapture {
 
     var isRecording: Bool { recorder != nil }
 
+    /// True when the recording took the sound of the Mac from ScreenCaptureKit because its tap
+    /// gave only silence, or did not start.
+    static func tapGaveNoSound(source: String?, warnings: [String]) -> Bool {
+        source == "screencapturekit" && !warnings.isEmpty
+    }
+
     static func excludedWindows(_ model: AppModel) -> [CGWindowID] {
         model.status().windows.excludedFromCapture.map { CGWindowID($0) }
     }
@@ -108,8 +114,10 @@ final class AppRecording: SessionCapture {
             // The tap gave silence while other apps played, or did not start:
             // the System Audio Recording permission is likely missing. The
             // guide opens the setting and closes when it hears sound.
-            if result.systemAudioSource == "screencapturekit", !result.warnings.isEmpty, !PermissionGuide.isVisible {
-                PermissionGuide.show(.system(.systemAudio))
+            if Self.tapGaveNoSound(source: result.systemAudioSource, warnings: result.warnings) {
+                // The proof of an earlier day does not hold any more.
+                PermissionCenter.shared.systemAudioWasLost()
+                if !PermissionGuide.isVisible { PermissionGuide.show(.system(.systemAudio)) }
             }
             return result.endedHostMs
         } catch {
