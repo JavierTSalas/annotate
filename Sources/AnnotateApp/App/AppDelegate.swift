@@ -31,11 +31,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let model, !quitting else { return .terminateNow }
         quitting = true
+        // A recording must reach the disk, so its stop has no time limit.
+        // With no recording, a stuck task must not keep the app alive: the
+        // restart after a permission grant waits for this process to end.
+        if !model.session.isRecording { Self.exitIfQuitHangs(after: 4) }
         control?.stop()
         Task {
             await model.shutDown()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
+    }
+
+    /// Ends the process from another thread, in case the main thread is stuck.
+    private nonisolated static func exitIfQuitHangs(after seconds: Double) {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) {
+            NSLog("Annotate: the quit did not finish in time. The app ends now.")
+            exit(0)
+        }
     }
 }
