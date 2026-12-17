@@ -102,7 +102,8 @@ struct PeopleStack: View {
     var size: CGFloat = 22
 
     var body: some View {
-        HStack(spacing: -size * 0.3) {
+        // The next circle covers the edge only, never the second initial.
+        HStack(spacing: -size * 0.16) {
             ForEach(Array(people.prefix(limit).enumerated()), id: \.offset) { _, p in
                 PersonAvatar(person: p, size: size)
             }
@@ -110,7 +111,7 @@ struct PeopleStack: View {
                 Text("+\(people.count - limit)")
                     .font(.system(size: size * 0.4, weight: .semibold))
                     .foregroundStyle(Palette.textSecondary)
-                    .padding(.leading, size * 0.45)
+                    .padding(.leading, size * 0.32)
             }
         }
     }
