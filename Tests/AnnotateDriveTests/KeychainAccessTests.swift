@@ -79,7 +79,7 @@ final class KeychainAccessTests: XCTestCase {
         let engine = SyncEngine(store: SyncQueueStore(url: dir.appendingPathComponent("support/sync-queue.json")),
                                 runners: [.google: runner], clock: { Fixture.t0 })
         var settings = AnnotateSettings()
-        settings.syncMode = .google
+        settings.syncMode = .googleSignIn
         return DriveSync(settings: settings, drive: DriveSettings(), auth: auth, engine: engine)
     }
 
