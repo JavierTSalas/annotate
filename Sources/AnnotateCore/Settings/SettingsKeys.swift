@@ -1,0 +1,182 @@
+import Foundation
+
+/// Read and write settings by name, for `annotate settings` and for any
+/// layer that edits one value. The names are the JSON keys of the file.
+extension AnnotateSettings {
+    public enum Key: String, CaseIterable, Sendable, Codable {
+        case expirySeconds = "expiry_seconds"
+        case momentGapMs = "moment_gap_ms"
+        case hotkey
+        case wheelHoldMs = "wheel_hold_ms"
+        case inkColor = "ink_color"
+        case inkWidth = "ink_width"
+        case recordSystemAudio = "record_system_audio"
+        case recordMicrophone = "record_microphone"
+        case maxLongEdgePx = "max_long_edge_px"
+        case framesPerSecond = "frames_per_second"
+        case sessionsRoot = "sessions_root"
+        case syncMode = "sync_mode"
+        case transcriptLocale = "transcript_locale"
+        case transcribeAfterRecording = "transcribe_after_recording"
+        case onboardingCompleted = "onboarding_completed"
+        case onboardingStep = "onboarding_step"
+
+        /// One line for `annotate settings show` and `--help`.
+        public var help: String {
+            switch self {
+            case .expirySeconds: return "Seconds from the last stroke to the fade, 0 to 3600. 0 means never."
+            case .momentGapMs: return "Pause that closes a moment, 250 to 30000 ms."
+            case .hotkey: return "Hotkey chord, for example ctrl+opt+a."
+            case .wheelHoldMs: return "Hold time that opens the wheel, 100 to 600 ms."
+            case .inkColor: return "Ink color as #RRGGBB."
+            case .inkWidth: return "Ink width, 1 to 24 pt."
+            case .recordSystemAudio: return "Record system audio (track 1): true or false."
+            case .recordMicrophone: return "Record the microphone (track 2): true or false."
+            case .maxLongEdgePx: return "Video long edge cap: 1280, 1920, 2560 or 3840 px."
+            case .framesPerSecond: return "Video frame rate: 15, 24, 30 or 60."
+            case .sessionsRoot: return "Sessions folder. 'default' means ~/Movies/Annotate."
+            case .syncMode: return "off, google_sign_in or drive_folder."
+            case .transcriptLocale: return "Transcript language, for example en-US. 'system' means the system language."
+            case .transcribeAfterRecording: return "Transcribe when a recording stops: true or false."
+            case .onboardingCompleted: return "false shows onboarding at the next start."
+            case .onboardingStep: return "The onboarding step to resume after a restart. 'none' clears it."
+            }
+        }
+    }
+
+    public struct InvalidValue: Error, Equatable, CustomStringConvertible {
+        public var key: Key
+        public var value: String
+        public var reason: String
+        public var description: String { "Invalid value '\(value)' for \(key.rawValue): \(reason)" }
+    }
+
+    public static let videoLongEdges = [1_280, 1_920, 2_560, 3_840]
+    public static let frameRates = [15, 24, 30, 60]
+
+    /// The value as text. An unset optional prints as `default`, `system` or `none`.
+    public func value(for key: Key) -> String {
+        switch key {
+        case .expirySeconds: return String(expirySeconds)
+        case .momentGapMs: return String(momentGapMs)
+        case .hotkey: return hotkey
+        case .wheelHoldMs: return String(wheelHoldMs)
+        case .inkColor: return inkColor
+        case .inkWidth: return Self.format(inkWidth)
+        case .recordSystemAudio: return String(recordSystemAudio)
+        case .recordMicrophone: return String(recordMicrophone)
+        case .maxLongEdgePx: return String(maxLongEdgePx)
+        case .framesPerSecond: return String(framesPerSecond)
+        case .sessionsRoot: return sessionsRoot ?? "default"
+        case .syncMode: return syncMode.rawValue
+        case .transcriptLocale: return transcriptLocale ?? "system"
+        case .transcribeAfterRecording: return String(transcribeAfterRecording)
+        case .onboardingCompleted: return String(onboardingCompleted)
+        case .onboardingStep: return onboardingStep?.rawValue ?? "none"
+        }
+    }
+
+    /// Parses, validates and stores one value. Throws `InvalidValue` and changes nothing on error.
+    public mutating func set(_ key: Key, to text: String) throws {
+        let raw = text.trimmingCharacters(in: .whitespaces)
+        func fail(_ reason: String) -> InvalidValue { InvalidValue(key: key, value: text, reason: reason) }
+        func int(_ range: ClosedRange<Int>) throws -> Int {
+            guard let v = Int(raw), range.contains(v) else { throw fail("use a whole number from \(range.lowerBound) to \(range.upperBound)") }
+            return v
+        }
+        func bool() throws -> Bool {
+            switch raw.lowercased() {
+            case "true", "yes", "on", "1": return true
+            case "false", "no", "off", "0": return false
+            default: throw fail("use true or false")
+            }
+        }
+        switch key {
+        case .expirySeconds: expirySeconds = try int(0...3_600)
+        case .momentGapMs: momentGapMs = Int64(try int(250...30_000))
+        case .hotkey:
+            do { hotkey = try HotkeyChord(parsing: raw).description } catch let e as HotkeyChord.ParseError {
+                throw fail(e.description)
+            }
+        case .wheelHoldMs: wheelHoldMs = try int(100...600)
+        case .inkColor:
+            guard let hex = Self.normalizedHexColor(raw) else { throw fail("use #RRGGBB, for example #FF5B45") }
+            inkColor = hex
+        case .inkWidth:
+            guard let v = Double(raw), (1...24).contains(v) else { throw fail("use a number from 1 to 24") }
+            inkWidth = v
+        case .recordSystemAudio: recordSystemAudio = try bool()
+        case .recordMicrophone: recordMicrophone = try bool()
+        case .maxLongEdgePx:
+            guard let v = Int(raw), Self.videoLongEdges.contains(v) else {
+                throw fail("use one of \(Self.videoLongEdges.map(String.init).joined(separator: ", "))")
+            }
+            maxLongEdgePx = v
+        case .framesPerSecond:
+            guard let v = Int(raw), Self.frameRates.contains(v) else {
+                throw fail("use one of \(Self.frameRates.map(String.init).joined(separator: ", "))")
+            }
+            framesPerSecond = v
+        case .sessionsRoot:
+            if raw.isEmpty || raw.lowercased() == "default" { sessionsRoot = nil; break }
+            guard raw.hasPrefix("/") || raw.hasPrefix("~") else { throw fail("use an absolute path or 'default'") }
+            sessionsRoot = raw
+        case .syncMode:
+            guard let mode = SyncMode(rawValue: raw.lowercased()) else {
+                throw fail("use one of \(SyncMode.allCases.map(\.rawValue).joined(separator: ", "))")
+            }
+            syncMode = mode
+        case .transcriptLocale:
+            if raw.isEmpty || raw.lowercased() == "system" { transcriptLocale = nil; break }
+            guard Self.isLocaleIdentifier(raw) else { throw fail("use a language tag such as en-US, or 'system'") }
+            transcriptLocale = raw.replacingOccurrences(of: "_", with: "-")
+        case .transcribeAfterRecording: transcribeAfterRecording = try bool()
+        case .onboardingCompleted: onboardingCompleted = try bool()
+        case .onboardingStep:
+            if raw.isEmpty || raw.lowercased() == "none" { onboardingStep = nil; break }
+            guard let step = OnboardingStep(rawValue: raw.lowercased()) else {
+                throw fail("use one of \(OnboardingStep.allCases.map(\.rawValue).joined(separator: ", ")) or none")
+            }
+            onboardingStep = step
+        }
+    }
+
+    /// Puts one value back to its default.
+    public mutating func reset(_ key: Key) {
+        let d = AnnotateSettings()
+        try? set(key, to: d.value(for: key))
+    }
+
+    // MARK: Helpers
+
+    /// `#ff5b45`, `FF5B45` and `#F54` give `#FF5B45`. Anything else gives nil.
+    public static func normalizedHexColor(_ text: String) -> String? {
+        var hex = text.trimmingCharacters(in: .whitespaces).uppercased()
+        if hex.hasPrefix("#") { hex.removeFirst() }
+        guard hex.allSatisfy({ $0.isHexDigit }) else { return nil }
+        if hex.count == 3 { hex = hex.map { "\($0)\($0)" }.joined() }
+        guard hex.count == 6 else { return nil }
+        return "#" + hex
+    }
+
+    /// Red, green and blue from 0 to 1, for a `#RRGGBB` value.
+    public static func rgb(fromHex text: String) -> (red: Double, green: Double, blue: Double)? {
+        guard let hex = normalizedHexColor(text), let v = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        return (Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
+    }
+
+    public static func hex(red: Double, green: Double, blue: Double) -> String {
+        func byte(_ c: Double) -> Int { Int((min(1, max(0, c)) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
+    }
+
+    static func isLocaleIdentifier(_ text: String) -> Bool {
+        let parts = text.split(whereSeparator: { $0 == "-" || $0 == "_" })
+        guard let lang = parts.first, (2...3).contains(lang.count), lang.allSatisfy({ $0.isLetter }) else { return false }
+        return parts.dropFirst().allSatisfy { (2...8).contains($0.count) && $0.allSatisfy { $0.isLetter || $0.isNumber } }
+    }
+
+    static func format(_ value: Double) -> String {
+        value == value.rounded() ? String(Int(value)) : String(value)
+    }
+}

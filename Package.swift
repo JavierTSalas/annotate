@@ -35,6 +35,7 @@ targets += [
         dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
     ),
 ]
+targets.append(.testTarget(name: "AnnotateOnboardingTests", dependencies: ["AnnotateApp", "AnnotateCore"]))
 cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive"]
 products.append(.executable(name: "AnnotateApp", targets: ["AnnotateApp"]))
 #endif

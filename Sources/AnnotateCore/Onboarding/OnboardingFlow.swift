@@ -1,0 +1,133 @@
+import Foundation
+
+/// The six onboarding steps, in order. Drawing comes first, because it needs no permission.
+public enum OnboardingStep: String, CaseIterable, Codable, Sendable {
+    case draw
+    case hotkey
+    case screenRecording = "screen_recording"
+    case microphone
+    case drive
+    case meetTip = "meet_tip"
+
+    /// 1 to 6.
+    public var number: Int { Self.allCases.firstIndex(of: self)! + 1 }
+
+    public var title: String {
+        switch self {
+        case .draw: return "Draw something."
+        case .hotkey: return "Your hotkey"
+        case .screenRecording: return "Allow Screen Recording"
+        case .microphone: return "Allow Microphone"
+        case .drive: return "Connect Google Drive"
+        case .meetTip: return "One tip for Meet"
+        }
+    }
+
+    /// True for the steps that the person can skip.
+    public var isOptional: Bool { self == .drive || self == .screenRecording || self == .microphone }
+}
+
+/// What the app knows when it chooses the next step.
+public struct OnboardingFacts: Sendable, Equatable {
+    public var screenRecordingGranted: Bool
+    public var microphoneGranted: Bool
+    public var driveConnected: Bool
+
+    public init(screenRecordingGranted: Bool = false, microphoneGranted: Bool = false, driveConnected: Bool = false) {
+        self.screenRecordingGranted = screenRecordingGranted
+        self.microphoneGranted = microphoneGranted
+        self.driveConnected = driveConnected
+    }
+}
+
+/// The onboarding rules, without UI, so the CLI and the tests can drive them.
+///
+/// - A step whose permission is already granted is passed over, so a
+///   returning person does not see it again.
+/// - The first step needs one stroke before Next works.
+/// - The state goes into `AnnotateSettings`, so the flow resumes at the
+///   right step after the app restarts itself for Screen Recording.
+public struct OnboardingFlow: Sendable, Equatable {
+    public private(set) var step: OnboardingStep
+    public private(set) var finished = false
+    /// True after the first stroke in the playground.
+    public var hasDrawn = false
+    public var facts: OnboardingFacts
+
+    public init(start: OnboardingStep = .draw, facts: OnboardingFacts = .init()) {
+        self.step = start
+        self.facts = facts
+    }
+
+    /// The flow for a start of the app: nil when onboarding is complete.
+    public static func resume(settings: AnnotateSettings, facts: OnboardingFacts) -> OnboardingFlow? {
+        guard !settings.onboardingCompleted else { return nil }
+        var flow = OnboardingFlow(start: settings.onboardingStep ?? .draw, facts: facts)
+        // A resume after the draw step means the person drew already.
+        flow.hasDrawn = flow.step != .draw
+        flow.skipSatisfiedSteps()
+        return flow
+    }
+
+    public var canAdvance: Bool {
+        switch step {
+        case .draw: return hasDrawn
+        default: return true
+        }
+    }
+
+    /// True when the permission of this step is granted.
+    public func isSatisfied(_ s: OnboardingStep) -> Bool {
+        switch s {
+        case .screenRecording: return facts.screenRecordingGranted
+        case .microphone: return facts.microphoneGranted
+        case .drive: return facts.driveConnected
+        default: return false
+        }
+    }
+
+    /// Goes to the next step that still needs the person. Returns false when the flow is finished.
+    @discardableResult
+    public mutating func advance() -> Bool {
+        guard canAdvance, !finished else { return !finished }
+        guard let i = OnboardingStep.allCases.firstIndex(of: step), i + 1 < OnboardingStep.allCases.count else {
+            finished = true
+            return false
+        }
+        step = OnboardingStep.allCases[i + 1]
+        skipSatisfiedSteps()
+        return true
+    }
+
+    /// Goes back one step. Granted steps are passed over in this direction too.
+    public mutating func back() {
+        var i = OnboardingStep.allCases.firstIndex(of: step)!
+        while i > 0 {
+            i -= 1
+            let candidate = OnboardingStep.allCases[i]
+            if !isSatisfied(candidate) { step = candidate; return }
+        }
+    }
+
+    /// Ends the flow from any step.
+    public mutating func finish() { finished = true }
+
+    /// Updates the facts. A newly granted permission on the current step moves the flow on.
+    public mutating func update(_ newFacts: OnboardingFacts) {
+        facts = newFacts
+        if isSatisfied(step) { advance() }
+    }
+
+    mutating func skipSatisfiedSteps() {
+        while isSatisfied(step) {
+            guard let i = OnboardingStep.allCases.firstIndex(of: step), i + 1 < OnboardingStep.allCases.count else { return }
+            step = OnboardingStep.allCases[i + 1]
+        }
+    }
+
+    /// Writes the state that must survive a restart.
+    public func save(into settings: inout AnnotateSettings) {
+        settings.onboardingCompleted = finished
+        settings.onboardingStep = finished ? nil : step
+    }
+}

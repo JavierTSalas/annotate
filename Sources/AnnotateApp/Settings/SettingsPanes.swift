@@ -1,0 +1,370 @@
+import AnnotateCore
+import AppKit
+import SwiftUI
+
+struct SettingsPaneView: View {
+    let pane: SettingsWindow.Pane
+    let store: SettingsStore
+
+    var body: some View {
+        Group {
+            switch pane {
+            case .general: GeneralPane(store: store)
+            case .recording: RecordingPane(store: store)
+            case .sync: SessionsPane(store: store)
+            case .permissions: PermissionsPane()
+            }
+        }
+        .formStyle(.grouped)
+        .scrollDisabled(true)
+        .frame(width: 520)
+        .fixedSize(horizontal: false, vertical: true)
+        .tint(BrandTokens.coral)
+        .overlay(alignment: .bottom) {
+            if let error = store.lastError {
+                Text(error).font(.caption).foregroundStyle(.red).padding(8)
+            }
+        }
+    }
+}
+
+// MARK: General
+
+private struct GeneralPane: View {
+    let store: SettingsStore
+
+    static let expiryChoices: [(String, Int)] = [("15 seconds", 15), ("30 seconds", 30), ("1 minute", 60),
+                                                 ("2 minutes", 120), ("5 minutes", 300), ("Never", 0)]
+    static let holdChoices: [(String, Int)] = [("Short (140 ms)", 140), ("Normal (180 ms)", 180), ("Long (260 ms)", 260)]
+    static let swatches = ["#FF5B45", "#FFD60A", "#32D74B", "#0A84FF", "#BF5AF2", "#F5F5F7"]
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Hotkey") { HotkeyField(store: store) }
+                Picker("Hold for the wheel", selection: store.binding(\.wheelHoldMs)) {
+                    ForEach(Self.choices(Self.holdChoices, current: store.settings.wheelHoldMs, unit: "ms"), id: \.1) {
+                        Text($0.0).tag($0.1)
+                    }
+                }
+            } header: { Text("Pen") } footer: {
+                Text("Tap the hotkey to draw. Hold it for the wheel. Press Esc to stop.")
+            }
+
+            Section {
+                Picker("Ink fades after", selection: store.binding(\.expirySeconds)) {
+                    ForEach(Self.choices(Self.expiryChoices, current: store.settings.expirySeconds, unit: "s"), id: \.1) {
+                        Text($0.0).tag($0.1)
+                    }
+                }
+                LabeledContent("Color") { InkSwatches(store: store, swatches: Self.swatches) }
+                LabeledContent("Width") {
+                    HStack(spacing: 12) {
+                        Slider(value: store.binding(\.inkWidth), in: 2...12, step: 1).frame(width: 160)
+                        InkPreview(color: BrandTokens.ink(store.settings), width: store.settings.inkWidth)
+                            .frame(width: 72, height: 28)
+                    }
+                }
+            } header: { Text("Ink") } footer: {
+                Text("One timer covers all ink. Each stroke restarts it.")
+            }
+
+            Section {
+                LabeledContent("Onboarding") {
+                    Button("Show again") { Onboarding.show(from: .draw) }
+                }
+                LabeledContent("Version") {
+                    Text(AnnotateVersion.current).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    /// Adds the current value when it is not in the list, for example after `annotate settings set`.
+    static func choices(_ list: [(String, Int)], current: Int, unit: String) -> [(String, Int)] {
+        list.contains { $0.1 == current } ? list : list + [("\(current) \(unit)", current)]
+    }
+}
+
+private struct InkSwatches: View {
+    let store: SettingsStore
+    let swatches: [String]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(swatches, id: \.self) { hex in
+                let rgb = AnnotateSettings.rgb(fromHex: hex)!
+                let selected = store.settings.inkColor == hex
+                Button { store.update { $0.inkColor = hex } } label: {
+                    Circle().fill(Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue))
+                        .frame(width: 18, height: 18)
+                        .overlay(Circle().strokeBorder(Color.primary.opacity(selected ? 0.9 : 0.15), lineWidth: selected ? 2 : 1)
+                            .padding(selected ? -3 : 0))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(hex)
+            }
+            ColorPicker("Custom", selection: customBinding, supportsOpacity: false).labelsHidden()
+        }
+    }
+
+    private var customBinding: Binding<Color> {
+        Binding(get: { BrandTokens.ink(store.settings) }, set: { color in
+            guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
+            store.update { $0.inkColor = AnnotateSettings.hex(red: c.redComponent, green: c.greenComponent, blue: c.blueComponent) }
+        })
+    }
+}
+
+struct InkPreview: View {
+    var color: Color
+    var width: Double
+
+    var body: some View {
+        Canvas { context, size in
+            var p = Path()
+            p.move(to: CGPoint(x: 6, y: size.height * 0.7))
+            p.addCurve(to: CGPoint(x: size.width - 6, y: size.height * 0.3),
+                       control1: CGPoint(x: size.width * 0.35, y: -size.height * 0.1),
+                       control2: CGPoint(x: size.width * 0.6, y: size.height * 1.1))
+            let style = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
+            context.stroke(p, with: .color(BrandTokens.halo), style: StrokeStyle(lineWidth: width + 4, lineCap: .round))
+            context.stroke(p, with: .color(color), style: style)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: Recording
+
+private struct RecordingPane: View {
+    let store: SettingsStore
+
+    static let qualities: [(String, Int)] = [("720p", 1_280), ("1080p", 1_920), ("1440p", 2_560), ("4K", 3_840)]
+    static let gaps: [(String, Int64)] = [("1.5 seconds", 1_500), ("2.5 seconds", 2_500), ("4 seconds", 4_000), ("6 seconds", 6_000)]
+    static let locales = ["en-US", "en-GB", "es-ES", "es-MX", "fr-FR", "de-DE", "it-IT", "pt-BR", "nl-NL", "ja-JP", "ko-KR", "zh-CN"]
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: store.binding(\.recordSystemAudio)) {
+                    Text("System audio")
+                    Text("The meeting. Speaker “Others” in the transcript.")
+                }
+                Toggle(isOn: store.binding(\.recordMicrophone)) {
+                    Text("Microphone")
+                    Text("Your voice. Speaker “Me” in the transcript.")
+                }
+            } header: { Text("Audio") } footer: {
+                Text("Use headphones. With speakers, the microphone records the meeting a second time.")
+            }
+
+            Section("Video") {
+                Picker("Quality", selection: store.binding(\.maxLongEdgePx)) {
+                    ForEach(Self.qualities, id: \.1) { Text($0.0).tag($0.1) }
+                }
+                Picker("Frame rate", selection: store.binding(\.framesPerSecond)) {
+                    ForEach(AnnotateSettings.frameRates, id: \.self) { Text("\($0) fps").tag($0) }
+                }
+            }
+
+            Section {
+                Picker("Moment ends after a pause of", selection: store.binding(\.momentGapMs)) {
+                    ForEach(gapChoices, id: \.1) { Text($0.0).tag($0.1) }
+                }
+            } header: { Text("Moments") } footer: {
+                Text("A moment is one burst of strokes. Annotate saves a screenshot at its end.")
+            }
+
+            Section("Transcript") {
+                Toggle("Transcribe after recording", isOn: store.binding(\.transcribeAfterRecording))
+                Picker("Language", selection: localeBinding) {
+                    Text("System (\(Self.name(Locale.current.identifier)))").tag("system")
+                    Divider()
+                    ForEach(localeChoices, id: \.self) { Text(Self.name($0)).tag($0) }
+                }
+                .disabled(!store.settings.transcribeAfterRecording)
+            }
+        }
+    }
+
+    private var gapChoices: [(String, Int64)] {
+        let current = store.settings.momentGapMs
+        return Self.gaps.contains { $0.1 == current } ? Self.gaps : Self.gaps + [("\(current) ms", current)]
+    }
+
+    private var localeChoices: [String] {
+        guard let current = store.settings.transcriptLocale, !Self.locales.contains(current) else { return Self.locales }
+        return Self.locales + [current]
+    }
+
+    private var localeBinding: Binding<String> {
+        Binding(get: { store.settings.transcriptLocale ?? "system" },
+                set: { value in try? store.set(.transcriptLocale, to: value) })
+    }
+
+    static func name(_ identifier: String) -> String {
+        Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+    }
+}
+
+// MARK: Sessions and sync
+
+private struct SessionsPane: View {
+    let store: SettingsStore
+    @State private var connecting = false
+    @State private var message: String?
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Folder") {
+                    HStack(spacing: 8) {
+                        Text(Self.abbreviated(store.settings.sessionsRootURL.path))
+                            .font(.system(.body, design: .monospaced))
+                            .lineLimit(1).truncationMode(.middle)
+                            .help(store.settings.sessionsRootURL.path)
+                        Button("Choose…", action: chooseFolder)
+                    }
+                }
+                HStack {
+                    Spacer()
+                    if store.settings.sessionsRoot != nil {
+                        Button("Use default") { store.update { $0.sessionsRoot = nil } }.buttonStyle(.borderless)
+                    }
+                    Button("Show in Finder", action: reveal).buttonStyle(.borderless)
+                }
+            } header: { Text("Sessions") } footer: {
+                Text("Each session is one folder: the recording, a screenshot for each moment, the transcript, and SESSION.md.")
+            }
+
+            Section {
+                Picker("Sync", selection: store.binding(\.syncMode)) {
+                    Text("Off").tag(AnnotateSettings.SyncMode.off)
+                    Text("Google Drive (sign in)").tag(AnnotateSettings.SyncMode.googleSignIn)
+                    Text("Google Drive for desktop folder").tag(AnnotateSettings.SyncMode.driveFolder)
+                }
+                .pickerStyle(.radioGroup)
+                syncDetail
+            } header: { Text("Google Drive") } footer: {
+                Text("Sessions stay on this Mac first. They upload after you stop recording.")
+            }
+        }
+    }
+
+    @ViewBuilder private var syncDetail: some View {
+        switch store.settings.syncMode {
+        case .off:
+            EmptyView()
+        case .googleSignIn:
+            LabeledContent("Account") {
+                HStack {
+                    if let message { Text(message).foregroundStyle(.secondary) }
+                    Button(connecting ? "Connecting…" : "Connect", action: connect)
+                        .disabled(connecting || SettingsWindow.connectGoogleDrive == nil)
+                }
+            }
+            if SettingsWindow.connectGoogleDrive == nil {
+                Text("Google sign-in is not in this build yet. Use the Drive for desktop folder.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        case .driveFolder:
+            LabeledContent("Folder") {
+                if let folder = DriveFolderLocator.myDrive() {
+                    Text(Self.abbreviated(folder.appendingPathComponent("Annotate").path))
+                        .font(.system(.body, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                } else {
+                    Text("Google Drive for desktop is not installed.").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Use Folder"
+        panel.directoryURL = store.settings.sessionsRootURL
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        store.update { $0.sessionsRoot = url.path }
+    }
+
+    private func reveal() {
+        let url = store.settings.sessionsRootURL
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    private func connect() {
+        guard let hook = SettingsWindow.connectGoogleDrive else { return }
+        connecting = true
+        Task {
+            do { message = try await hook().map { "Connected as \($0)" } ?? "Connected" } catch {
+                message = "Sign-in failed. \(error.localizedDescription)"
+            }
+            connecting = false
+        }
+    }
+
+    static func abbreviated(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
+}
+
+/// Finds `~/Library/CloudStorage/GoogleDrive-*/My Drive`.
+enum DriveFolderLocator {
+    static func myDrive() -> URL? {
+        let cloud = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/CloudStorage")
+        let entries = (try? FileManager.default.contentsOfDirectory(at: cloud, includingPropertiesForKeys: nil)) ?? []
+        return entries
+            .filter { $0.lastPathComponent.hasPrefix("GoogleDrive-") }
+            .map { $0.appendingPathComponent("My Drive", isDirectory: true) }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+}
+
+// MARK: Permissions
+
+private struct PermissionsPane: View {
+    @State private var center = PermissionCenter.shared
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(PermissionKind.allCases) { kind in PermissionRow(kind: kind, center: center) }
+            } footer: {
+                Text("Drawing needs no permission. Recording needs Screen Recording. Your voice needs Microphone.")
+            }
+        }
+        .onAppear { center.beginWatching() }
+        .onDisappear { center.endWatching() }
+    }
+}
+
+struct PermissionRow: View {
+    let kind: PermissionKind
+    let center: PermissionCenter
+
+    var body: some View {
+        let status = center.status(kind)
+        HStack(spacing: 12) {
+            Image(systemName: kind.symbol).font(.title3).frame(width: 28).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(kind.title)
+                Text(kind.purpose).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                Circle().fill(status == .granted ? Color.green : BrandTokens.coral).frame(width: 7, height: 7)
+                Text(status.label).font(.callout).foregroundStyle(.secondary)
+            }
+            switch status {
+            case .granted: EmptyView()
+            case .needsRestart: Button("Restart Annotate") { center.relaunch() }
+            case .notAsked: Button("Allow") { Task { await center.request(kind) } }
+            case .denied: Button("Open Settings") { Task { await center.request(kind) } }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}

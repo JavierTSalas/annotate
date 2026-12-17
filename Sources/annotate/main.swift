@@ -39,7 +39,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     list += []
 
     // G. Onboarding and settings: `Sources/annotate/SettingsCommands.swift`
-    list += []
+    list += settingsSubcommands
 
     // J. Agent tools: `Sources/annotate/AgentCommands.swift`
     list += [MomentsCommand.self, TranscriptCommand.self, MCPCommand.self]
