@@ -118,6 +118,10 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
+        // Annotate has one window, and the person asks for it from the Dock, the menu bar or a
+        // banner. It comes to the desktop where they are. Without this, macOS switches to the
+        // desktop of the window, or shows nothing at all when that switch is off in System Settings.
+        window.collectionBehavior.insert(.moveToActiveSpace)
         return window
     }
 
@@ -137,6 +141,15 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func present() {
+        if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            // Still on another desktop (macOS did not move it): out and in again, and it opens
+            // on the desktop in view. A window in full screen has a desktop of its own and stays.
+            if Self.leavesItsDesktop(visible: window.isVisible, onActiveSpace: window.isOnActiveSpace,
+                                     fullScreen: window.styleMask.contains(.fullScreen)) {
+                window.orderOut(nil)
+            }
+        }
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -150,7 +163,15 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         // Onboarding that the person left by a close of the window goes on at its step.
         if state.onboarding != nil { Onboarding.mainWindowDidShow() }
         // The guide shows once, to a person who has not seen it.
-        if !UserDefaults.standard.bool(forKey: Guide.seenKey), state.onboarding == nil, !state.inkTour { state.guide = Guide() }
+        // A guide that is open stays at its card when the window is asked for again.
+        if !UserDefaults.standard.bool(forKey: Guide.seenKey), state.onboarding == nil, !state.inkTour, state.guide == nil {
+            state.guide = Guide()
+        }
+    }
+
+    /// True when the window must leave the desktop where it is, to show where the person is.
+    static func leavesItsDesktop(visible: Bool, onActiveSpace: Bool, fullScreen: Bool) -> Bool {
+        visible && !onActiveSpace && !fullScreen
     }
 
     func windowDidBecomeKey(_ notification: Notification) { state.calendar.loadAgenda() }

@@ -53,6 +53,36 @@ final class SessionsWindowTests: XCTestCase {
         return state
     }
 
+    /// The window was on another desktop: a click on the Dock icon showed nothing, or macOS
+    /// took the person to that desktop.
+    func testTheWindowComesToTheDesktopOfThePerson() {
+        let behavior = SessionsWindow.makeWindow().collectionBehavior
+        XCTAssertTrue(behavior.contains(.moveToActiveSpace), "the window comes to the person, macOS does not switch the desktop")
+        XCTAssertTrue(behavior.contains(.fullScreenPrimary), "full screen still works")
+        XCTAssertFalse(behavior.contains(.canJoinAllSpaces), "it is on one desktop, not on all")
+        // In view already: nothing moves. On another desktop: it leaves it. Full screen is a desktop of its own.
+        XCTAssertFalse(SessionsWindow.leavesItsDesktop(visible: true, onActiveSpace: true, fullScreen: false))
+        XCTAssertTrue(SessionsWindow.leavesItsDesktop(visible: true, onActiveSpace: false, fullScreen: false))
+        XCTAssertFalse(SessionsWindow.leavesItsDesktop(visible: true, onActiveSpace: false, fullScreen: true))
+        XCTAssertFalse(SessionsWindow.leavesItsDesktop(visible: false, onActiveSpace: false, fullScreen: false), "a closed window just opens")
+    }
+
+    /// macOS says "has visible windows" for a window on another desktop, and for the pen bar
+    /// alone. The click on the Dock icon did nothing then.
+    func testAClickOnTheDockIconAlwaysAsksForTheSessions() {
+        let menu = MainMenu.shared
+        let oldRoot = menu.sessionsRoot, oldOpen = AppHooks.openSessions
+        defer { menu.sessionsRoot = oldRoot; AppHooks.openSessions = oldOpen }
+        var asked: [URL] = []
+        let root = self.root!
+        menu.sessionsRoot = { root }
+        AppHooks.openSessions = { asked.append($0) }
+        let delegate = AppDelegate()
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: true), "Annotate did it: AppKit does nothing more")
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApplication.shared, hasVisibleWindows: false))
+        XCTAssertEqual(asked, [root, root])
+    }
+
     func testTheWindowOpensWithinBudget() async throws {
         // The app builds the window once, after launch (SessionsWindow.prewarm), and
         // reuses it. An open then reads the folder and draws the list.

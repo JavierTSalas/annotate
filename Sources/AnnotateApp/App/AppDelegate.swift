@@ -35,10 +35,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.install()
     }
 
-    /// A click on the Dock icon with no window open shows the sessions.
+    /// A click on the Dock icon shows the sessions on the desktop where the person is: a closed
+    /// window opens, a minimized one comes back, one on another desktop comes to this one.
+    ///
+    /// `flag` cannot decide this. It is also true when the window is on another desktop, and
+    /// when only the pen bar or the ink layer shows: then the click did nothing.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { MainMenu.shared.openSessions() }
-        return true
+        MainMenu.shared.openSessions()
+        return false
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { MainMenu.shared.dockMenu() }
