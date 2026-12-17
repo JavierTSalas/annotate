@@ -40,7 +40,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             button.setAccessibilityTitle("Annotate")
             button.target = self
             button.action = #selector(togglePanel)
-            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+            _ = button.sendAction(on: [.leftMouseDown, .rightMouseDown])
         }
         controller.observe { [weak self] change in
             if change == .pen || change == .mode { self?.refresh() }
