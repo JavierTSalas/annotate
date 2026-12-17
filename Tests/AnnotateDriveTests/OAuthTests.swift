@@ -28,7 +28,7 @@ final class OAuthTests: XCTestCase {
         XCTAssertEqual(url.host, "accounts.google.com")
         let q = Fixture.query(URLRequest(url: url))
         XCTAssertEqual(q["client_id"], "cid.apps.googleusercontent.com")
-        XCTAssertEqual(q["scope"], "https://www.googleapis.com/auth/drive.file")
+        XCTAssertEqual(q["scope"], "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly")
         XCTAssertEqual(q["code_challenge"], pkce.challenge)
         XCTAssertEqual(q["code_challenge_method"], "S256")
         XCTAssertEqual(q["access_type"], "offline")

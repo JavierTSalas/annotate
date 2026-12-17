@@ -31,6 +31,9 @@ public struct OAuthTokens: Codable, Equatable, Sendable {
         self.email = email
     }
 
+    /// True when the person allowed Annotate to read shared sessions.
+    public var canReadShared: Bool { scope?.contains(GoogleOAuth.readScope) ?? false }
+
     /// True when the token expires within `marginMs`.
     public func isExpired(now: UTCStamp, marginMs: Int64 = 60_000) -> Bool {
         expiresAt.milliseconds(since: now) <= marginMs
@@ -63,10 +66,16 @@ public struct PKCE: Equatable, Sendable {
     }
 }
 
-/// The Google endpoints and the one scope that Annotate asks for.
+/// The Google endpoints and the scopes that Annotate asks for.
 public enum GoogleOAuth {
-    /// Access to the files that Annotate creates, and nothing else.
+    /// Write access to the files that Annotate creates, and nothing else.
     public static let scope = "https://www.googleapis.com/auth/drive.file"
+    /// Read access to Drive, so Annotate can pull sessions that a teammate shared.
+    /// Google classes it as restricted: an unverified External client shows a
+    /// warning once on the consent page. See docs/drive-sync.md.
+    public static let readScope = "https://www.googleapis.com/auth/drive.readonly"
+    /// The scopes of one sign-in, separated by a space.
+    public static let requestedScopes = "\(scope) \(readScope)"
     public static let authorizationEndpoint = URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!
     public static let tokenEndpoint = URL(string: "https://oauth2.googleapis.com/token")!
     public static let revokeEndpoint = URL(string: "https://oauth2.googleapis.com/revoke")!
@@ -78,7 +87,7 @@ public enum GoogleOAuth {
             URLQueryItem(name: "client_id", value: client.id),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: scope),
+            URLQueryItem(name: "scope", value: requestedScopes),
             URLQueryItem(name: "code_challenge", value: pkce.challenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "state", value: state),

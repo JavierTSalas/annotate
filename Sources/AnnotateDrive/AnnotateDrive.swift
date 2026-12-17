@@ -74,6 +74,13 @@ public struct DriveSettings: Codable, Equatable, Sendable {
                                                             from: Data(contentsOf: url(environment: environment))))
             ?? DriveSettings()
         guard applyEnvironment else { return settings }
+        // A release build can carry the client in its Info.plist, so a teammate needs no setup.
+        if settings.clientId == nil, let id = Bundle.main.object(forInfoDictionaryKey: "AnnotateGoogleClientID") as? String,
+           !id.isEmpty {
+            settings.clientId = id
+            settings.clientSecret = settings.clientSecret
+                ?? Bundle.main.object(forInfoDictionaryKey: "AnnotateGoogleClientSecret") as? String
+        }
         if let id = environment["ANNOTATE_GOOGLE_CLIENT_ID"], !id.isEmpty { settings.clientId = id }
         if let secret = environment["ANNOTATE_GOOGLE_CLIENT_SECRET"], !secret.isEmpty { settings.clientSecret = secret }
         return settings
