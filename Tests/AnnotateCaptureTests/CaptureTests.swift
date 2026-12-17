@@ -174,8 +174,9 @@ final class MixerTests: XCTestCase {
         try mixer.add(constant(0.9, channels: 1, frames: 100, atSample: 0), from: .microphone)
         let pcm = try XCTUnwrap(AudioBuffers.pcmBuffer(from: XCTUnwrap(mixer.drain())))
         let value = pcm.floatChannelData![0][50]
-        XCTAssertLessThan(value, 1, "never full scale")
-        XCTAssertGreaterThan(value, 0.95)
+        XCTAssertLessThanOrEqual(value, SoftLimiter.ceiling, "headroom below full scale for AAC")
+        XCTAssertGreaterThan(value, 0.8)
+        XCTAssertLessThanOrEqual(SoftLimiter.apply(5), SoftLimiter.ceiling)
         XCTAssertEqual(SoftLimiter.apply(0.5), 0.5, "quiet samples pass unchanged")
         XCTAssertEqual(SoftLimiter.apply(-3), -SoftLimiter.apply(3))
     }

@@ -8,13 +8,19 @@ import Foundation
 /// toward 1.0 and never reaches it, so the AAC encoder never clips. A real Mac
 /// measured 278 clipped samples in the mix before this.
 enum SoftLimiter {
-    static let knee: Float = 0.8
+    /// Samples below this pass unchanged.
+    static let knee: Float = 0.7
+    /// Output never exceeds this: -1.5 dBFS. AAC decoding overshoots peaks
+    /// that sit near full scale; a real Mac measured system audio at 1.146
+    /// after decode with a ceiling of 1.0. The headroom keeps the decoded
+    /// track below full scale.
+    static let ceiling: Float = 0.84
 
     @inline(__always)
     static func apply(_ x: Float) -> Float {
         let a = abs(x)
         guard a > knee else { return x }
-        let bent = knee + (1 - knee) * tanh((a - knee) / (1 - knee))
+        let bent = knee + (ceiling - knee) * tanh((a - knee) / (ceiling - knee))
         return x < 0 ? -bent : bent
     }
 
