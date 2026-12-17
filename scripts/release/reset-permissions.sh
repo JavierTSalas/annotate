@@ -9,7 +9,7 @@ set -euo pipefail
 source "$(dirname "$0")/common.sh"
 require_macos
 
-for service in ScreenCapture Microphone SpeechRecognition AudioCapture; do
+for service in ScreenCapture Microphone SpeechRecognition AudioCapture AppleEvents; do
     tccutil reset "$service" "$BUNDLE_ID" >/dev/null 2>&1 \
         && log "Reset $service" || log "Skip $service (no grant)"
 done

@@ -49,6 +49,8 @@
 	<string>Annotate records the meeting audio from your Mac, so the recording and the transcript include the other people.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Annotate records your screen and saves a screenshot each time you finish a drawing.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Annotate reads the address of the page in your browser, so each moment saves where it was.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Annotate makes a transcript of each recording on this Mac. The audio does not leave your Mac for this.</string>
 	<key>ANNGitCommit</key>
