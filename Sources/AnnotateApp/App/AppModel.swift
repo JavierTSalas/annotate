@@ -50,6 +50,7 @@ final class AppModel {
                 controller: controller, session: session, hotkeyDisplay: HotkeyCenter.defaultCombo.display,
                 onOpenSessions: { [weak session] in
                     guard let session else { return }
+                    if let open = AppHooks.openSessions { return open(session.root) }
                     try? FileManager.default.createDirectory(at: session.root, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(session.folder ?? session.root)
                 },
