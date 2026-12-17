@@ -93,6 +93,7 @@ final class ReviewModel {
 
     /// Stops playback and removes the observers. Call when the view goes away.
     func close() {
+        work.stop()
         player?.pause()
         if let observer { player?.removeTimeObserver(observer) }
         observer = nil

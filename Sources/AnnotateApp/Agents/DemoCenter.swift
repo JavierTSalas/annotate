@@ -113,9 +113,10 @@ final class DemoCenter {
                 startWatching()
                 if isNew, let video = DemoSession.recordingURL(folder: folder) {
                     let render = renderVideo
-                    Task.detached(priority: .utility) {
+                    // The render is not isolated: it runs off the main thread. The refresh comes back to it.
+                    Task { [weak self] in
                         await render(video)
-                        await self.refreshLibrary()
+                        await self?.refreshLibrary()
                     }
                 }
             }
@@ -234,17 +235,16 @@ final class DemoCenter {
         startWatching()
         let job = DemoSession.runJob(folder: folder, annotate: connector.tool, dictionary: dictionary)
         runTask = Task {
-            let result: Result<LocalAgentRunner.Answer, Error> = await {
-                do {
-                    let context = try AgentContext.make()
-                    defer { context.close() }
-                    let command = try LocalAgentIsolation.command(for: agent, executable: executable, job: job, in: context)
-                    let check = AgentStreamCheck(agent: agent, context: context, server: job.server)
-                    return .success(try await LocalAgentRunner(timeout: 360).run(command, check: check))
-                } catch {
-                    return .failure(error)
-                }
-            }()
+            let result: Result<LocalAgentRunner.Answer, Error>
+            do {
+                let context = try AgentContext.make()
+                defer { context.close() }
+                let command = try LocalAgentIsolation.command(for: agent, executable: executable, job: job, in: context)
+                let check = AgentStreamCheck(agent: agent, context: context, server: job.server)
+                result = .success(try await LocalAgentRunner(timeout: 360).run(command, check: check))
+            } catch {
+                result = .failure(error)
+            }
             running = nil
             switch result {
             case .success(let a): answer = a.text

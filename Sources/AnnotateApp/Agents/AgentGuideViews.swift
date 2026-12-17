@@ -49,52 +49,106 @@ struct AgentGuideCard: View {
     }
 
     private func content(_ guide: AgentGuide, _ step: AgentGuide.Step) -> some View {
-        let card = guide.card(step)
-        return VStack(alignment: .leading, spacing: 12) {
-            if let finish = guide.finish, step == .watch {
-                Celebration(state: state, title: finish.title, text: finish.body, actions: finish.actions)
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(card.number)").font(.system(size: 12, weight: .bold).monospacedDigit()).foregroundStyle(BrandTokens.onCoral)
-                        .frame(width: 20, height: 20).background(Circle().fill(card.state == .done ? Palette.others : Palette.coral))
-                        .accessibilityHidden(true)
-                    Text(card.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                Text(card.body).font(.system(size: 13)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            }
-            switch step {
-            case .look:
-                if !demo.momentClicked {
-                    Label("Click a numbered dot on the timeline, or a card in Moments.", systemImage: "hand.point.up.left")
-                        .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.text)
-                }
-            case .connect:
-                AgentList(model: state.agentsModel, compact: true)
-            case .ask:
-                PromptBox()
-                if let line = demo.activityLine, demo.running != nil { LiveLine(text: line) }
-            case .watch:
-                if let line = demo.activityLine ?? demo.running.map({ "\($0.label) \u{B7} starting\u{2026}" }), !guide.isComplete {
-                    LiveLine(text: line)
-                }
-                ChecksList(guide: guide)
-                ExpectedAnswerCard(guide: guide)
-            }
-            if let hint = guide.stallHint, step == .ask || step == .watch {
-                Label(hint, systemImage: "lightbulb")
-                    .font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.raised))
-            }
-            if guide.finish == nil || step != .watch {
-                GuideButtons(state: state, step: step, actions: card.actions.filter { step != .connect || $0.id != .connect })
+        GuideStepView(state: state, guide: guide, step: step)
+            .id(step)
+            .transition(.opacity)
+    }
+}
+
+/// One step of the guide: its title and words, what belongs to it, the hint and the buttons.
+/// Small parts, so that each one type-checks fast.
+private struct GuideStepView: View {
+    let state: SessionsState
+    let guide: AgentGuide
+    let step: AgentGuide.Step
+
+    private var demo: DemoCenter { state.demo }
+    private var card: AgentGuide.Card { guide.card(step) }
+    private var finished: Bool { guide.finish != nil && step == .watch }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            top
+            middle
+            hint
+            if !finished {
+                GuideButtons(state: state, step: step, actions: buttons)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .id(step)
-        .transition(.opacity)
+    }
+
+    /// The connect step draws its own rows, so its Connect buttons are left out here.
+    private var buttons: [AgentGuide.Action] {
+        step == .connect ? card.actions.filter { $0.id != .connect } : card.actions
+    }
+
+    @ViewBuilder private var top: some View {
+        if let finish = guide.finish, step == .watch {
+            Celebration(state: state, title: finish.title, text: finish.body, actions: finish.actions)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                StepNumber(number: card.number, done: card.state == .done)
+                Text(card.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Text(card.body).font(.system(size: 13)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var middle: some View {
+        switch step {
+        case .look: look
+        case .connect: AgentList(model: state.agentsModel, compact: true)
+        case .ask: ask
+        case .watch: watch
+        }
+    }
+
+    @ViewBuilder private var look: some View {
+        if !demo.momentClicked {
+            Label("Click a numbered dot on the timeline, or a card in Moments.", systemImage: "hand.point.up.left")
+                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.text)
+        }
+    }
+
+    @ViewBuilder private var ask: some View {
+        PromptBox()
+        if demo.running != nil, let line = demo.activityLine { LiveLine(text: line) }
+    }
+
+    private var liveText: String? {
+        if guide.isComplete { return nil }
+        if let line = demo.activityLine { return line }
+        guard let agent = demo.running else { return nil }
+        return agent.label + " \u{B7} starting\u{2026}"
+    }
+
+    @ViewBuilder private var watch: some View {
+        if let text = liveText { LiveLine(text: text) }
+        ChecksList(guide: guide)
+        ExpectedAnswerCard(guide: guide)
+    }
+
+    @ViewBuilder private var hint: some View {
+        if step == .ask || step == .watch, let text = guide.stallHint {
+            Label(text, systemImage: "lightbulb")
+                .font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.raised))
+        }
+    }
+}
+
+private struct StepNumber: View {
+    let number: Int
+    let done: Bool
+
+    var body: some View {
+        Text("\(number)").font(.system(size: 12, weight: .bold).monospacedDigit()).foregroundStyle(BrandTokens.onCoral)
+            .frame(width: 20, height: 20).background(Circle().fill(done ? Palette.others : Palette.coral))
+            .accessibilityHidden(true)
     }
 }
 
@@ -167,19 +221,32 @@ struct StepDots: View {
     var body: some View {
         HStack(spacing: 5) {
             ForEach(Array(AgentGuide.Step.allCases.enumerated()), id: \.offset) { i, s in
-                let on = guide.dots[i]
-                Button { go(s) } label: {
-                    Capsule()
-                        .fill(s == shown || on ? Palette.coral : Palette.stroke)
-                        .frame(width: s == shown ? 18 : 7, height: 7)
-                        .opacity(on && s != shown ? 0.55 : 1)
-                        .frame(height: 20).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Step \(i + 1): \(guide.card(s).title)")
-                .accessibilityLabel("Step \(i + 1), \(guide.card(s).title), \(guide.state(of: s).rawValue)")
+                StepDot(number: i + 1, title: guide.card(s).title, state: guide.state(of: s), on: guide.dots[i], shown: s == shown) { go(s) }
             }
         }
+    }
+}
+
+private struct StepDot: View {
+    let number: Int
+    let title: String
+    let state: AgentGuide.State
+    let on: Bool
+    let shown: Bool
+    let action: () -> Void
+
+    private var colour: Color { shown || on ? Palette.coral : Palette.stroke }
+    private var width: CGFloat { shown ? 18 : 7 }
+    private var opacity: Double { on && !shown ? 0.55 : 1 }
+
+    var body: some View {
+        Button(action: action) {
+            Capsule().fill(colour).frame(width: width, height: 7).opacity(opacity)
+                .frame(height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Step \(number): \(title)")
+        .accessibilityLabel("Step \(number), \(title), \(state.rawValue)")
     }
 }
 
@@ -381,5 +448,33 @@ enum AgentDemoLaunch {
     static func open() {
         SessionsWindow.show(root: MainMenu.shared.sessionsRoot?() ?? SettingsStore.shared.settings.sessionsRootURL)
         SessionsWindow.shared?.state.startDemo()
+    }
+}
+
+/// In the review header: "Claude Code is working…" while an agent writes, and on the demo its chip
+/// and "Agent guide", which opens the guide again.
+struct AgentHeaderItems: View {
+    let model: ReviewModel
+    let state: SessionsState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let who = model.work.working {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("\(who) is working…").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.textSecondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if model.entry.isDemo == true {
+                DemoChip()
+                if !state.demo.showGuide {
+                    Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "wand.and.stars") }
+                        .buttonStyle(QuietButton())
+                }
+            }
+        }
+        .onAppear { model.work.watch() }
+        .onDisappear { model.work.stop() }
     }
 }

@@ -119,37 +119,8 @@ struct WorkPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if review.entry.isDemo == true, !state.demo.showGuide {
-                    Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "wand.and.stars") }
-                        .buttonStyle(QuietButton())
-                }
-                if let line = work.working {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("\(line) is working…").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.text)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                if !work.hasWork {
-                    empty
-                } else {
-                    if let summary = work.work?.summary { SummaryCard(summary: summary) }
-                    filters
-                    ForEach(work.sections) { section in
-                        VStack(alignment: .leading, spacing: 8) {
-                            SectionTitle(section.screen)
-                            ForEach(section.items) { item in
-                                WorkItemRow(item: item, marker: marker(item), fresh: work.fresh.contains(item.id), work: work) {
-                                    seek(item)
-                                }
-                            }
-                        }
-                    }
-                    if work.sections.isEmpty && !(work.work?.items.isEmpty ?? true) {
-                        Text("No item fits the filter.").font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary)
-                    }
-                    if let log = work.work?.log, !log.isEmpty { WorkLog(log: log) }
-                }
+                top
+                if work.hasWork { items } else { empty }
                 if let error = work.lastError {
                     Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(Palette.coralText)
                 }
@@ -158,6 +129,32 @@ struct WorkPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { work.watch() }
+    }
+
+    @ViewBuilder private var top: some View {
+        if review.entry.isDemo == true, !state.demo.showGuide {
+            Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "wand.and.stars") }
+                .buttonStyle(QuietButton())
+        }
+        if let line = work.working {
+            LiveLine(text: "\(line) is working\u{2026}")
+        }
+    }
+
+    @ViewBuilder private var items: some View {
+        if let summary = work.work?.summary { SummaryCard(summary: summary) }
+        filters
+        ForEach(work.sections) { section in
+            WorkSectionView(section: section, panel: self)
+        }
+        if work.sections.isEmpty && !(work.work?.items.isEmpty ?? true) {
+            Text("No item fits the filter.").font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary)
+        }
+        if let log = work.work?.log, !log.isEmpty { WorkLog(log: log) }
+    }
+
+    fileprivate func row(_ item: SessionWork.Item) -> some View {
+        WorkItemRow(item: item, marker: marker(item), fresh: work.fresh.contains(item.id), work: work) { seek(item) }
     }
 
     private var empty: some View {
@@ -206,6 +203,18 @@ struct WorkPanel: View {
     }
 }
 
+private struct WorkSectionView: View {
+    let section: WorkBoard.Section
+    let panel: WorkPanel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(section.screen)
+            ForEach(section.items) { item in panel.row(item) }
+        }
+    }
+}
+
 private struct SummaryCard: View {
     let summary: SessionWork.Summary
 
@@ -215,7 +224,7 @@ private struct SummaryCard: View {
                 SectionTitle("Summary")
                 Text(summary.text).font(.system(size: 13.5)).lineSpacing(3).foregroundStyle(Palette.text)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                Text("By \(AgentLiveLine.label(client: summary.by)) · \(summary.updatedAt.date.formatted(date: .omitted, time: .shortened))")
+                Text("By \(workAuthor(summary.by)) · \(summary.updatedAt.date.formatted(date: .omitted, time: .shortened))")
                     .font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
             }
         }
@@ -238,68 +247,87 @@ struct WorkItemRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            if let marker {
-                Button(action: onSeek) {
-                    Thumbnail(url: marker.screenshot).frame(width: 64, height: 40)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(alignment: .topLeading) {
-                            Text("\(marker.number)").font(.system(size: 9, weight: .bold)).foregroundStyle(BrandTokens.onCoral)
-                                .frame(width: 14, height: 14).background(Circle().fill(Palette.coral)).padding(3)
-                        }
-                }
-                .buttonStyle(PressStyle())
-                .help("Go to moment \(marker.number)")
-                .accessibilityLabel("Go to moment \(marker.number)")
-            }
+            thumb
             VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(item.id).font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundStyle(Palette.textTertiary)
-                    if editing {
-                        TextField("Title", text: $title).textFieldStyle(.plain).font(.system(size: 13, weight: .semibold))
-                            .focused($focused)
-                            .onSubmit { work.rename(item.id, title); editing = false }
-                            .onExitCommand { editing = false }
-                    } else {
-                        Text(item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
-                            .strikethrough(item.status == .done || item.status == .wontDo, color: Palette.textTertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .onTapGesture(count: 2) { title = item.title; editing = true; focused = true }
-                    }
-                    Spacer(minLength: 4)
-                    StatusMenu(status: item.status) { work.setStatus($0, item.id) }
-                }
+                titleRow
                 if let detail = item.detail {
                     Text(detail).font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary).lineLimit(expanded ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
                 meta
-                if expanded {
-                    ForEach(Array(item.notes.enumerated()), id: \.offset) { _, n in
-                        Text("\(AgentLiveLine.label(client: n.by)): \(n.text)").font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                if noting {
-                    HStack(spacing: 6) {
-                        TextField("Add a note", text: $note).textFieldStyle(.roundedBorder).font(.system(size: 12.5))
-                            .onSubmit { save() }
-                        Button("Add") { save() }.buttonStyle(QuietButton()).disabled(note.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }
+                if expanded { notes }
+                if noting { noteField }
             }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .strokeBorder(fresh ? Palette.coral : Palette.hairline, lineWidth: fresh ? 2 : 1))
-        .contextMenu {
-            Button("Rename") { title = item.title; editing = true; focused = true }
-            Button("Add a note") { noting = true }
-            Divider()
-            ForEach(SessionWork.Status.allCases, id: \.self) { s in Button(WorkBoard.label(s)) { work.setStatus(s, item.id) } }
-        }
+        .contextMenu { menu }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(item.id), \(item.title), \(WorkBoard.label(item.status))")
+    }
+
+    @ViewBuilder private var thumb: some View {
+        if let marker {
+            Button(action: onSeek) {
+                Thumbnail(url: marker.screenshot).frame(width: 64, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(alignment: .topLeading) { MomentBadge(number: marker.number) }
+            }
+            .buttonStyle(PressStyle())
+            .help("Go to moment \(marker.number)")
+            .accessibilityLabel("Go to moment \(marker.number)")
+        }
+    }
+
+    private var titleRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(item.id).font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundStyle(Palette.textTertiary)
+            if editing {
+                TextField("Title", text: $title).textFieldStyle(.plain).font(.system(size: 13, weight: .semibold))
+                    .focused($focused)
+                    .onSubmit { work.rename(item.id, title); editing = false }
+                    .onExitCommand { editing = false }
+            } else {
+                Text(item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
+                    .strikethrough(isClosed, color: Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onTapGesture(count: 2) { startEditing() }
+            }
+            Spacer(minLength: 4)
+            StatusMenu(status: item.status) { work.setStatus($0, item.id) }
+        }
+    }
+
+    private var isClosed: Bool { item.status == .done || item.status == .wontDo }
+
+    private var notes: some View {
+        ForEach(Array(item.notes.enumerated()), id: \.offset) { _, n in
+            Text(workAuthor(n.by) + ": " + n.text).font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var noteField: some View {
+        HStack(spacing: 6) {
+            TextField("Add a note", text: $note).textFieldStyle(.roundedBorder).font(.system(size: 12.5))
+                .onSubmit { save() }
+            Button("Add") { save() }.buttonStyle(QuietButton()).disabled(note.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        Button("Rename") { startEditing() }
+        Button("Add a note") { noting = true }
+        Divider()
+        ForEach(SessionWork.Status.allCases, id: \.self) { s in Button(WorkBoard.label(s)) { work.setStatus(s, item.id) } }
+    }
+
+    private func startEditing() {
+        title = item.title
+        editing = true
+        focused = true
     }
 
     private var meta: some View {
@@ -325,6 +353,15 @@ struct WorkItemRow: View {
     }
 }
 
+private struct MomentBadge: View {
+    let number: Int
+
+    var body: some View {
+        Text("\(number)").font(.system(size: 9, weight: .bold)).foregroundStyle(BrandTokens.onCoral)
+            .frame(width: 14, height: 14).background(Circle().fill(Palette.coral)).padding(3)
+    }
+}
+
 /// The status of an item as a chip that opens a menu.
 struct StatusMenu: View {
     let status: SessionWork.Status
@@ -337,7 +374,7 @@ struct StatusMenu: View {
             Text(WorkBoard.label(status)).font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(status == .open ? Palette.coralText : status == .done ? Palette.others : Palette.textSecondary)
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .padding(.horizontal, 8).frame(height: 22)
         .background(Capsule().fill(Palette.raised))
         .accessibilityLabel("Status: \(WorkBoard.label(status))")
@@ -347,6 +384,13 @@ struct StatusMenu: View {
 /// The work log as a timeline: who, when, what.
 private struct WorkLog: View {
     let log: [SessionWork.LogEntry]
+
+    /// "Claude Code · 4:02 PM · A1, A3"
+    static func byline(_ e: SessionWork.LogEntry) -> String {
+        var parts = [workAuthor(e.by), e.at.date.formatted(date: .omitted, time: .shortened)]
+        if !e.items.isEmpty { parts.append(e.items.joined(separator: ", ")) }
+        return parts.joined(separator: " \u{B7} ")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -358,9 +402,7 @@ private struct WorkLog: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(e.text).font(.system(size: 12.5)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
-                            Text("\(AgentLiveLine.label(client: e.by)) · \(e.at.date.formatted(date: .omitted, time: .shortened))"
-                                 + (e.items.isEmpty ? "" : " · " + e.items.joined(separator: ", ")))
-                                .font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
+                            Text(Self.byline(e)).font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
                         }
                     }
                     .padding(.vertical, 5)
@@ -369,4 +411,9 @@ private struct WorkLog: View {
             }
         }
     }
+}
+
+/// Who wrote a part of the work: "You" for the person, else the agent's name.
+func workAuthor(_ by: String?) -> String {
+    by == WorkBoard.me ? "You" : AgentLiveLine.label(client: by)
 }

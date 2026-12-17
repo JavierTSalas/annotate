@@ -20,7 +20,7 @@ struct LibraryPage: View {
                 SortMenu(model: model)
             }
             if model.loaded, model.allEntries.isEmpty, model.comingUp.isEmpty, !model.meetingsOnly {
-                WelcomeEmpty(state: state)
+                WelcomeCards(state: state)
             } else {
                 list
             }

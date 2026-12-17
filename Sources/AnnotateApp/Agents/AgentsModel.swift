@@ -39,8 +39,12 @@ final class AgentsModel {
 
     /// `ANNOTATE_AGENT_HOME` puts every agent config under another folder. Tests set it, so
     /// they never read or write the agent configs of the person.
-    nonisolated static func defaultConnector(env: [String: String] = ProcessInfo.processInfo.environment) -> AgentConnector {
-        let home = env["ANNOTATE_AGENT_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
+    static func defaultConnector(env: [String: String] = ProcessInfo.processInfo.environment) -> AgentConnector {
+        var home = env["ANNOTATE_AGENT_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
+        // A test run never reads the agent configs of the person, also when it forgot the variable.
+        if home == nil, NSClassFromString("XCTestCase") != nil {
+            home = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-agent-home-\(ProcessInfo.processInfo.processIdentifier)")
+        }
         if let home {
             return AgentConnector(tool: AgentConnection.tool, home: home, applications: [home.appendingPathComponent("Applications")], env: ["PATH": ""])
         }
@@ -305,5 +309,23 @@ struct OtherAgentCard: View {
             Label(copied == title ? "Copied" : title, systemImage: copied == title ? "checkmark" : "doc.on.doc")
         }
         .buttonStyle(QuietButton())
+    }
+}
+
+/// "Connect your agent…" from the share menu and ⌘K: the agent rows in a sheet.
+struct AgentsSheet: View {
+    let state: SessionsState
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            PageTitle("Connect your AI agent", detail: "Your agent can then search your sessions, read what was said, and look at your drawings.")
+            ScrollView { AgentsPane(store: state.settings, state: state) }.frame(maxHeight: 520)
+            HStack { Spacer(); Button("Done", action: onClose).buttonStyle(QuietButton(size: .large)).keyboardShortcut(.cancelAction) }
+        }
+        .padding(28)
+        .frame(width: 560)
+        .background(Palette.ground)
+        .onExitCommand(perform: onClose)
     }
 }
