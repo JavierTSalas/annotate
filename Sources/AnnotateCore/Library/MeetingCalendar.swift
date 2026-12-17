@@ -5,7 +5,7 @@ import FoundationNetworking
 
 /// One row of the sessions calendar: a calendar event, a recorded session,
 /// or both when they are the same meeting.
-public struct CalendarItem: Sendable, Equatable, Identifiable {
+public struct CalendarItem: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public var title: String
     public var start: UTCStamp

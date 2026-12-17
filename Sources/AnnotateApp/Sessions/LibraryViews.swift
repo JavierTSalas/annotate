@@ -27,7 +27,7 @@ struct SessionList: View {
                 list
             }
         }
-        .background(Palette.list)
+        .background(Palette.list, ignoresSafeAreaEdges: [])
     }
 
     private var scopeBar: some View {
@@ -70,7 +70,7 @@ struct SessionList: View {
                                     .foregroundStyle(Palette.textTertiary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 3)
-                                    .background(Palette.list)
+                                    .background(Palette.list, ignoresSafeAreaEdges: [])
                             }
                         }
                     }

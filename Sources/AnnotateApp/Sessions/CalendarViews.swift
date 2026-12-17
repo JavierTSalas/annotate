@@ -25,7 +25,7 @@ struct CalendarWeekView: View {
                 .onAppear { proxy.scrollTo(firstHour, anchor: .top) }
             }
         }
-        .background(Palette.ground)
+        .background(Palette.ground, ignoresSafeAreaEdges: [])
         .task { await model.load() }
     }
 

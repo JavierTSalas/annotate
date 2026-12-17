@@ -41,7 +41,7 @@ struct StorageView: View {
             Rectangle().fill(Palette.hairline).frame(height: 1)
             list
         }
-        .background(Palette.ground)
+        .background(Palette.ground, ignoresSafeAreaEdges: [])
         .task { await model.load() }
     }
 

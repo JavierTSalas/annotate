@@ -22,6 +22,7 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        Self.keptWindows = []
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -298,15 +299,7 @@ final class SessionsWindowTests: XCTestCase {
         await state.open(library.selectedEntry)
         XCTAssertEqual(library.visible.count, 200)
         let host = Self.host(SessionsRootView(state: state), size: size)
-        // Keep the offscreen window alive, so that the appearance can change on it.
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.contentView = host
-        host.frame = NSRect(origin: .zero, size: size)
-        host.layoutSubtreeIfNeeded()
-        host.display()
-        return (state, host, window)
+        return (state, host, try XCTUnwrap(host.window))
     }
 
     /// Lets the window go idle, as between two actions of a person, then runs the
@@ -391,12 +384,16 @@ final class SessionsWindowTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// Offscreen windows live until the test ends.
+    private static var keptWindows: [NSWindow] = []
+
     static func host<V: View>(_ view: V, size: CGSize = CGSize(width: 1320, height: 820),
                               appearance: NSAppearance.Name = .darkAqua) -> NSHostingView<V> {
         let host = NSHostingView(rootView: view)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
-                              backing: .buffered, defer: false)
+        // The real window style: its title bar makes a safe area at the top.
+        let window = SessionsWindow.makeWindow(size: size)
         window.appearance = NSAppearance(named: appearance)
+        keptWindows.append(window)
         window.contentView = host
         host.frame = NSRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()

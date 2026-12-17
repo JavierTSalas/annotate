@@ -40,7 +40,7 @@ struct ReviewView: View {
                 }
             }
         }
-        .background(Palette.ground)
+        .background(Palette.ground, ignoresSafeAreaEdges: [])
     }
 
     private func main(size: CGSize, side: Bool) -> some View {
@@ -667,7 +667,7 @@ struct TranscriptPanel: View {
                 lines
             }
         }
-        .background(inset ? Palette.list : .clear)
+        .background(inset ? Palette.list : .clear, ignoresSafeAreaEdges: [])
     }
 
     private var lines: some View {

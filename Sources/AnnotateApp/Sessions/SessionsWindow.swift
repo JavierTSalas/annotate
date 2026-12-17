@@ -40,7 +40,18 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     init(root: URL, syncQueueURL: URL? = SessionLibrary.defaultSyncQueueURL) {
         library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: syncQueueURL))
         state = SessionsState(library: library)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 820),
+        let window = Self.makeWindow()
+        window.contentView = NSHostingView(rootView: SessionsRootView(state: state))
+        window.center()
+        window.setFrameAutosaveName("AnnotateSessions")
+        super.init(window: window)
+        window.delegate = self
+    }
+
+    /// The window without its content. The tests draw into the same one, so
+    /// that the title bar and its safe area count there too.
+    static func makeWindow(size: CGSize = CGSize(width: 1320, height: 820)) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.title = "Sessions"
@@ -56,11 +67,7 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
-        window.contentView = NSHostingView(rootView: SessionsRootView(state: state))
-        window.center()
-        window.setFrameAutosaveName("AnnotateSessions")
-        super.init(window: window)
-        window.delegate = self
+        return window
     }
 
     @available(*, unavailable)
@@ -244,7 +251,7 @@ struct SessionsRootView: View {
             }
             content
         }
-        .background(Palette.ground)
+        .background(Palette.ground, ignoresSafeAreaEdges: [])
         .ignoresSafeArea()
         .tint(Palette.coral)
         .animation(BrandTokens.easeOut, value: state.showSidebar)
@@ -351,7 +358,7 @@ struct SessionsSidebar: View {
             Rectangle().fill(Palette.hairline).frame(height: 1)
             InsightsFooter(worker: state.insights)
         }
-        .background(Palette.sidebar)
+        .background(Palette.sidebar, ignoresSafeAreaEdges: [])
     }
 
     private func row(_ scope: LibraryOrganizer.Scope, count: Int) -> some View {
