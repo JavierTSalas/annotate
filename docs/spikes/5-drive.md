@@ -39,10 +39,14 @@ Connector check: ask Claude with the Google Drive connector to list `My Drive/An
 
 ## Result
 
-- Desk research: the flow and the upload protocol do what the design needs.
-- Folder create and list with `drive.file`: PENDING.
-- 1 GB resumable upload and resume after network loss: PENDING. Mock tests pass the same flow.
-- Folder visible to the Drive connector: PENDING.
+Live run on the person's Mac, 2026-12-17, base d4de340, External client in production (unverified).
+
+- Sign-in (`annotate sync login`): done in under 30 s. No Keychain prompt blocked a command.
+- Folder create with `drive.file`: PASS. The `Annotate` root folder is made once and its id is kept in `drive.json`.
+- Upload (`annotate sync now`): PASS. A synthetic session with a 50 MB recording (52,428,800 bytes) and 12 files uploaded in 28.7 s (about 1.7 MB/s). Progress came in 8 MiB steps. `sync status` showed state done with the folder link.
+- Pull (`annotate sync pull --via api`): PASS. 12 files in 30.6 s. `sessions verify` on the pulled copy: OK, 0 warnings. The pulled recording is byte-identical (`cmp`).
+- Resume after network loss (Wi-Fi off and on during upload): NOT RUN on the Mac; it needs the person. Mock tests cover it (`GoogleDriveRunnerTests`).
+- 1 GB upload: NOT RUN.
 
 ## Decision
 
@@ -54,6 +58,6 @@ Connector check: ask Claude with the Google Drive connector to list `My Drive/An
 
 ## Open risks
 
-- **Client status.** A client in Testing status expires refresh tokens after 7 days. Use an Internal client in a Workspace organization, or publish an External client.
+- **Client status.** Resolved: the client is External and in production, unverified. Each user sees Google's "unverified app" screen once. Google caps it at 100 users over the project's life. Verification is needed before wider release.
 - **Keychain prompts.** An unsigned `annotate` binary gets a new identity at each rebuild. macOS can then ask for access to the Keychain item. A signed build removes the prompt. CI and scripts can set `ANNOTATE_TOKEN_FILE`.
 - **No client in the repo.** The person must create the OAuth client and give its id and secret.
