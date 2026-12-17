@@ -1,0 +1,140 @@
+import AnnotateCore
+import Foundation
+
+/// Opens session folders and turns engine effects into saved moments.
+///
+/// A session opens at the first moment, or when recording starts. It ends at
+/// stop or at quit. Frames are written off the main thread. A moment commits
+/// after its frame is on disk.
+@MainActor
+final class SessionHost {
+    /// The folder that holds the sessions. `ANNOTATE_SESSIONS_ROOT` overrides it.
+    let root: URL
+    var frames: any FrameProviding
+    var config: AnnotationEngine.Config
+    /// Called after a moment commits or a session opens or ends.
+    var onChange: (() -> Void)?
+
+    private(set) var store: SessionStore?
+    private(set) var recordingSince: Date?
+    private(set) var lastError: String?
+    private(set) var momentsSaved = 0
+    private var frameTasks: [Int: Task<Void, Never>] = [:]
+    private var commitChain: Task<Void, Never>?
+
+    init(root: URL = SessionHost.defaultRoot(), frames: any FrameProviding, config: AnnotationEngine.Config) {
+        self.root = root
+        self.frames = frames
+        self.config = config
+    }
+
+    nonisolated static func defaultRoot(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let path = environment["ANNOTATE_SESSIONS_ROOT"], !path.isEmpty {
+            return URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Movies/Annotate", isDirectory: true)
+    }
+
+    var isRecording: Bool { recordingSince != nil }
+    var folder: URL? { store?.folder }
+    var momentCount: Int { store?.manifest.moments.count ?? 0 }
+
+    @discardableResult
+    private func openStore(title: String? = nil) -> SessionStore? {
+        if let store { return store }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let opened = try SessionStore(root: root, anchor: MonotonicClock.anchor(), title: title, config: config)
+            store = opened
+            onChange?()
+            return opened
+        } catch {
+            lastError = "Cannot open a session in \(root.path): \(error)"
+            return nil
+        }
+    }
+
+    // MARK: Effects
+
+    /// Writes the frame for a `captureFrame` effect. Playground saves nothing.
+    func captureFrame(token: Int, mode: CanvasMode) {
+        guard mode != .playground, let store = openStore() else { return }
+        let url = store.pendingFrameURL(token: token)
+        let frames = self.frames
+        frameTasks[token] = Task.detached(priority: .userInitiated) {
+            guard let data = try? await frames.currentFramePNG() else { return }
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Saves a closed burst once its frame is on disk.
+    func commit(_ draft: MomentDraft) {
+        guard draft.mode != .playground else { return }
+        let waits = frameTasks.filter { $0.key <= draft.frameToken }
+        for key in waits.keys { frameTasks[key] = nil }
+        let previous = commitChain
+        commitChain = Task { [weak self] in
+            await previous?.value
+            for task in waits.values { await task.value }
+            guard let self, let store = self.store else { return }
+            do {
+                try store.commit(draft)
+                self.momentsSaved += 1
+            } catch {
+                self.lastError = "Cannot save a moment: \(error)"
+            }
+            self.onChange?()
+        }
+    }
+
+    /// Waits for frames and moments that are still in flight.
+    func drain() async {
+        for task in frameTasks.values { await task.value }
+        await commitChain?.value
+    }
+
+    // MARK: Recording and session end
+
+    /// Starts a new session for a recording. Capture registers the video file
+    /// through `store.recordingStarted` when it lands.
+    func startRecording(title: String? = nil) async {
+        await end()
+        guard openStore(title: title) != nil else { return }
+        recordingSince = Date()
+        onChange?()
+    }
+
+    func stopRecording() async {
+        await end()
+    }
+
+    /// Finishes the open session, if any.
+    func end() async {
+        await drain()
+        recordingSince = nil
+        guard let store else { return }
+        do {
+            try store.finish(atMonotonicMs: MonotonicClock.nowMs())
+        } catch {
+            lastError = "Cannot finish the session: \(error)"
+        }
+        self.store = nil
+        onChange?()
+    }
+}
+
+/// Frames until the capture layer lands: the ink alone, rendered over the
+/// backdrop of the mode. The capture layer replaces it with real screen frames.
+final class InkSnapshotFrameProvider: FrameProviding {
+    private let source: @MainActor @Sendable () -> InkSnapshot?
+
+    init(source: @escaping @MainActor @Sendable () -> InkSnapshot?) {
+        self.source = source
+    }
+
+    func currentFramePNG() async throws -> Data {
+        guard let snap = await source() else { throw InkRenderer.RenderError.context }
+        return try InkRenderer.png(snap)
+    }
+}

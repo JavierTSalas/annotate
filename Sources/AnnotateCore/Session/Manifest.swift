@@ -99,6 +99,30 @@ public struct Recording: Codable, Sendable, Equatable {
     public var codec: String?
     public var audioTracks: [AudioTrack]
 
+    enum CodingKeys: String, CodingKey {
+        case file, startedAt, endedAt, widthPx, heightPx, codec, audioTracks
+    }
+
+    /// A reader must not fail on an audio track that it does not know. A
+    /// newer writer can add a source, as it did with `meeting`. An unknown
+    /// track is left out, and the other tracks stay usable.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        file = try c.decode(String.self, forKey: .file)
+        startedAt = try c.decode(UTCStamp.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(UTCStamp.self, forKey: .endedAt)
+        widthPx = try c.decodeIfPresent(Int.self, forKey: .widthPx)
+        heightPx = try c.decodeIfPresent(Int.self, forKey: .heightPx)
+        codec = try c.decodeIfPresent(String.self, forKey: .codec)
+        let tracks = try c.decodeIfPresent([LossyAudioTrack].self, forKey: .audioTracks) ?? []
+        audioTracks = tracks.compactMap(\.track)
+    }
+
+    private struct LossyAudioTrack: Decodable {
+        let track: AudioTrack?
+        init(from decoder: Decoder) throws { track = try? AudioTrack(from: decoder) }
+    }
+
     /// The track for a source, if the recording has one.
     public func audioTrack(_ source: AudioTrack.Source) -> AudioTrack? {
         audioTracks.first { $0.source == source }

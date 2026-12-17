@@ -1,0 +1,95 @@
+import AnnotateCore
+import AppKit
+import XCTest
+@testable import AnnotateApp
+
+@MainActor
+final class InkControllerTests: XCTestCase {
+    func testABurstBecomesAMomentWithAFrameInTheSessionFolder() async throws {
+        let (controller, session, clock) = makeController()
+        controller.setPen(true, display: 1)
+        controller.drawLine(y: 0.3, clock: clock)
+        clock.now += 300
+        controller.drawLine(y: 0.4, clock: clock)
+        XCTAssertNotNil(session.folder, "the first frame opens a session")
+        clock.now += 2_600
+        controller.tick()
+        await session.drain()
+        XCTAssertEqual(session.momentCount, 1)
+        let folder = try XCTUnwrap(session.folder)
+        await session.end()
+        let manifest = try SessionStore.load(folder: folder)
+        XCTAssertEqual(manifest.moments.count, 1)
+        XCTAssertEqual(manifest.moments[0].strokes.count, 2)
+        let shot = try XCTUnwrap(manifest.moments[0].screenshot)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(shot).path))
+        XCTAssertTrue(SessionVerifier.verify(folder: folder).isValid)
+    }
+
+    func testPlaygroundSavesNothing() async {
+        let (controller, session, clock) = makeController()
+        controller.setMode(.playground, display: 1)
+        XCTAssertTrue(controller.penOn, "the playground switches the pen on")
+        controller.drawLine(y: 0.5, clock: clock)
+        clock.now += 3_000
+        controller.tick()
+        await session.drain()
+        XCTAssertNil(session.folder)
+    }
+
+    func testExpiryFadesTheInkSwitchesThePenOffAndLeavesTheWhiteboard() {
+        let (controller, _, clock) = makeController(expiryMs: 5_000)
+        var changes: [InkController.Change] = []
+        controller.observe { changes.append($0) }
+        controller.setMode(.whiteboard, display: 1)
+        controller.drawLine(y: 0.5, clock: clock)
+        XCTAssertEqual(controller.expiresInMs, 5_000)
+        clock.now += 5_000
+        controller.tick()
+        XCTAssertTrue(changes.contains(.expired))
+        XCTAssertFalse(controller.penOn)
+        XCTAssertEqual(controller.mode, .screen)
+        XCTAssertTrue(controller.strokes.isEmpty)
+    }
+
+    func testUndoRedoClear() {
+        let (controller, _, clock) = makeController()
+        controller.setPen(true, display: 1)
+        controller.drawLine(y: 0.2, clock: clock)
+        controller.drawLine(y: 0.4, clock: clock)
+        controller.undo()
+        XCTAssertEqual(controller.strokes.count, 1)
+        controller.redo()
+        XCTAssertEqual(controller.strokes.count, 2)
+        controller.clearAll()
+        XCTAssertTrue(controller.strokes.isEmpty)
+        controller.undo()
+        XCTAssertEqual(controller.strokes.count, 2, "clear all is undoable")
+    }
+
+    func testDrawingOnAnotherDisplayMovesTheInk() {
+        let (controller, _, clock) = makeController()
+        controller.setPen(true, display: 1)
+        controller.drawLine(y: 0.2, clock: clock)
+        controller.drawLine(y: 0.5, clock: clock, display: 2)
+        XCTAssertEqual(controller.display, 2)
+        XCTAssertEqual(controller.strokes.count, 1)
+    }
+
+    func testPenOffCancelsAStrokeInProgress() {
+        let (controller, _, _) = makeController()
+        controller.setPen(true, display: 1)
+        controller.beginStroke(InkPoint(x: 0.1, y: 0.1), display: 1)
+        controller.continueStroke(InkPoint(x: 0.5, y: 0.1))
+        controller.setPen(false)
+        XCTAssertFalse(controller.isDrawing)
+        XCTAssertTrue(controller.strokes.isEmpty)
+    }
+
+    func testChoosingAToolArmsThePen() {
+        let (controller, _, _) = makeController()
+        controller.setTool(.eraser, display: 1)
+        XCTAssertTrue(controller.penOn)
+        XCTAssertEqual(controller.tool, .eraser)
+    }
+}

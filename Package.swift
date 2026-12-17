@@ -27,6 +27,7 @@ targets += [
     .testTarget(name: "AnnotateCaptureTests", dependencies: ["AnnotateCapture", "AnnotateCore"]),
     // On-device transcription of the audio tracks.
     .target(name: "AnnotateSpeech", dependencies: ["AnnotateCore"]),
+    .testTarget(name: "AnnotateSpeechTests", dependencies: ["AnnotateSpeech", "AnnotateCore"]),
     // Meeting detection: window titles and microphone use. Rules are in AnnotateCore.
     .target(name: "AnnotateMeetings", dependencies: ["AnnotateCore"]),
     .testTarget(name: "AnnotateMeetingsTests", dependencies: ["AnnotateMeetings"]),
@@ -37,6 +38,8 @@ targets += [
         name: "AnnotateApp",
         dependencies: ["AnnotateCore", "AnnotateCapture", "AnnotateSpeech", "AnnotateDrive", "AnnotateMeetings"]
     ),
+    // Offscreen rendering, synthetic mouse, controller and bench tests of the app.
+    .testTarget(name: "AnnotateAppTests", dependencies: ["AnnotateApp", "AnnotateCore"]),
 ]
 targets.append(.testTarget(name: "AnnotateOnboardingTests", dependencies: ["AnnotateApp", "AnnotateCore"]))
 cliDependencies += ["AnnotateCapture", "AnnotateSpeech", "AnnotateDrive", "AnnotateMeetings"]
