@@ -20,6 +20,9 @@ final class OverlayManager {
     private let controller: InkController
     private(set) var windows: [CGDirectDisplayID: OverlayWindow] = [:]
     private var screenObserver: NSObjectProtocol?
+    /// Our own normal windows (onboarding, Settings, Sessions) lifted above
+    /// the overlay while the pen is live, so they still take clicks.
+    private var lifted: [NSWindow] = []
 
     init(controller: InkController) {
         self.controller = controller
@@ -94,11 +97,25 @@ final class OverlayManager {
             }
             if on { windows.values.first { $0.frame.contains(NSEvent.mouseLocation) }?.canvas.updateCursor() }
             if !on { NSCursor.arrow.set() }
+            liftOwnWindows(on)
         case .mode:
             let target = controller.display ?? NSScreen.underPointer?.displayID
             for (id, w) in windows {
                 w.canvas.setBackdrop(id == target && controller.mode != .screen ? controller.mode : nil)
             }
+        }
+    }
+
+    private func liftOwnWindows(_ penOn: Bool) {
+        if penOn {
+            for w in NSApp.windows where w.isVisible && w.level == .normal && !(w is OverlayWindow)
+                && !lifted.contains(where: { $0 === w }) {
+                w.level = Levels.bar
+                lifted.append(w)
+            }
+        } else {
+            for w in lifted where w.level == Levels.bar { w.level = .normal }
+            lifted.removeAll()
         }
     }
 

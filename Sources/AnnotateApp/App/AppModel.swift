@@ -17,6 +17,7 @@ final class AppModel {
     let hotkeyDriver: HotkeyDriver
     let bar: FloatingBar
     let coach: PlaygroundCoach
+    let screenWatcher: ScreenWatcher
     private(set) var statusItem: StatusItemController?
     private(set) var hotkeyRegistered = false
 
@@ -44,6 +45,9 @@ final class AppModel {
         hotkeyDriver = HotkeyDriver(controller: controller, wheel: wheel, center: hotkeys)
         bar = FloatingBar(controller: controller, session: session, hotkeyDisplay: HotkeyCenter.defaultCombo.display)
         coach = PlaygroundCoach(controller: controller, hotkey: HotkeyCenter.defaultCombo.display)
+        // Screen context follows the live setting, so turning it off stops it at once.
+        screenWatcher = ScreenWatcher(session: session) { SettingsStore.shared.settings.recordScreenContext }
+        session.screenAtFrame = { [weak screenWatcher] in await screenWatcher?.screenNow() }
         bar.onClearAll = { [weak overlays] in overlays?.fadeForClear() }
         if showsStatusItem {
             statusItem = StatusItemController(
@@ -65,6 +69,7 @@ final class AppModel {
     /// Registers the hotkey. Call once the app has finished launching.
     func start() {
         prewarm()
+        screenWatcher.start()
         hotkeyRegistered = hotkeyDriver.start(combo: .fromSettings(settings.hotkey))
         if !hotkeyRegistered {
             NSLog("Annotate: another app holds \(hotkeyDriver.comboDisplay). The menu bar item still works.")
