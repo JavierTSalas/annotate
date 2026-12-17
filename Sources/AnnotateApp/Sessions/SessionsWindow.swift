@@ -314,8 +314,8 @@ struct SessionsRootView: View {
             .allowsHitTesting(!state.isSessionOpen)
             .accessibilityHidden(state.isSessionOpen || state.search.isOpen || state.guide != nil)
             if let review = state.review {
+                // No fade: the session is there in the first frame, as each page of the window is.
                 ReviewView(model: review, state: state, transcriptSearchFocused: $transcriptFocused)
-                    .transition(.opacity)
                     .accessibilityHidden(state.search.isOpen || state.guide != nil)
             }
             if state.search.isOpen {
@@ -330,7 +330,6 @@ struct SessionsRootView: View {
         .background(Palette.ground, ignoresSafeAreaEdges: [])
         .tint(Palette.coral)
         .foregroundStyle(Palette.text)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: state.isSessionOpen)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: state.search.isOpen)
         .sheet(item: $state.sheet) { _ in AgentsSheet(state: state) { state.sheet = nil } }
         .sheet(item: $state.consent) { ConsentSheet(request: $0, state: state) }

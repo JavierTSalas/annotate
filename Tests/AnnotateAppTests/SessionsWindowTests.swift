@@ -30,9 +30,11 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     /// A state with no calendar, a fake Drive and nothing in the background.
-    private func makeState(_ root: URL? = nil, calendar: (any CalendarAccess)? = nil, storage: FakeStorage = FakeStorage()) -> SessionsState {
+    private func makeState(_ root: URL? = nil, calendar: (any CalendarAccess)? = nil, storage: FakeStorage = FakeStorage(),
+                           dictionary: DictionaryStore? = nil) -> SessionsState {
         let library = LibraryModel(library: SessionLibrary(root: root ?? self.root, syncQueueURL: nil), defaults: defaults)
-        return SessionsState(library: library, settings: settings, calendarAccess: calendar, storageBackend: storage, background: false)
+        return SessionsState(library: library, settings: settings, calendarAccess: calendar, storageBackend: storage, background: false,
+                             dictionaryStore: dictionary)
     }
 
     /// The library with its pictures loaded.
@@ -284,6 +286,61 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(Set(SettingsIndex.entries.map(\.pane)), Set(SettingsWindow.Pane.allCases))
     }
 
+    func testTheDictionaryIsAPageOfTheWindow() async throws {
+        let folder = tempFolder()
+        let store = DictionaryStore(url: folder.appendingPathComponent("dictionary.json"))
+        let now = try XCTUnwrap(UTCStamp("2026-12-17T05:00:00.000Z"))
+        try store.update { d in
+            _ = try d.add("kubectl", kind: .code, soundsLike: ["cube cuddle"], by: .person, now: now)
+            _ = try d.add("Dana Ruiz", kind: .person, by: .person, now: now)
+            _ = try d.add("Rummage", kind: .product, by: .agent("Claude Code"), now: now)
+            for s in ["s1", "s2"] {
+                for w in ["OpenRouter", "Parakeet"] { _ = d.observe(.init(text: w, kind: .product, source: .screen, session: s), now: now) }
+            }
+        }
+        let state = makeState(dictionary: store)
+        await state.library.refresh()
+        await state.dictionary.refresh()
+        state.show(.dictionary)
+        XCTAssertEqual(state.dictionary.activeCount, 3)
+        XCTAssertEqual(state.dictionary.newCount, 2)
+        try snap(state, "dictionary")
+        state.dictionary.tab = .new
+        try snap(state, "dictionary-new")
+        state.dictionary.tab = .agents
+        try snap(state, "dictionary-agents")
+    }
+
+    /// The sidebar is longer than a small window. The row of the page that shows is in view,
+    /// also when the search or a key opened the page.
+    func testTheSidebarKeepsTheSelectedRowInView() async throws {
+        let state = await libraryState()
+        let host = Self.host(SessionsRootView(state: state), size: CGSize(width: 1000, height: 600))
+        let list = try XCTUnwrap(Self.scrollViews(host).first { $0.convert($0.bounds, to: host).maxX <= SessionsMetrics.sidebarWidth + 1 })
+        let end = try XCTUnwrap(list.documentView).frame.height - list.contentView.bounds.height
+        XCTAssertGreaterThan(end, 100, "the list must be longer than the window for this test")
+        XCTAssertEqual(list.contentView.bounds.minY, 0, accuracy: 1)
+
+        func settle() async throws {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+        }
+        let last = try XCTUnwrap(SettingsWindow.Pane.allCases.last)
+        state.show(.settings(last))
+        try await settle()
+        XCTAssertGreaterThan(list.contentView.bounds.minY, end - 20, "the last row is in view")
+        try keep(Self.png(host), "sidebar-last-row-dark.png")
+
+        state.show(scope: .all)
+        try await settle()
+        XCTAssertLessThan(list.contentView.bounds.minY, 20, "the first row is in view again")
+    }
+
+    static func scrollViews(_ view: NSView) -> [NSScrollView] {
+        (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
+    }
+
     func testGuideCardsAndHighlights() async throws {
         let state = await libraryState()
         for step in Guide.Step.allCases {
@@ -305,9 +362,11 @@ final class SessionsWindowTests: XCTestCase {
             try keep(Self.png(Self.host(SharePanel(entry: entry, onConnect: {}, onClose: {}), size: CGSize(width: 316, height: 430), appearance: look)), "share-\(name).png")
             let codex = LocalAgentProvider(.codex)
             let ask = ConsentSheet(request: ConsentRequest(provider: .codex, destination: codex.destination, privacyLine: codex.privacyLine), state: state)
-            try keep(Self.png(Self.host(ask, size: CGSize(width: 540, height: 520), appearance: look)), "consent-\(name).png")
+            let host = Self.host(ask, size: CGSize(width: 540, height: 640), appearance: look)
+            XCTAssertLessThanOrEqual(host.fittingSize.height, 640, "the picture shows the whole sheet")
+            try keep(Self.png(host), "consent-\(name).png")
             let once = ConsentSheet(request: ConsentRequest(provider: .codex, destination: codex.destination, privacyLine: codex.privacyLine, only: entry), state: state)
-            try keep(Self.png(Self.host(once, size: CGSize(width: 540, height: 480), appearance: look)), "consent-once-\(name).png")
+            try keep(Self.png(Self.host(once, size: CGSize(width: 540, height: 600), appearance: look)), "consent-once-\(name).png")
         }
         SessionActions.copyPath(entry)
         XCTAssertEqual(Clipboard.board.string(forType: .string), entry.folder.path)
@@ -768,6 +827,115 @@ final class SessionsWindowTests: XCTestCase {
         await measure("close the guide", host) { state.guide = nil }
     }
 
+    /// A drag of the window corner, step by step, and the jump to a zoomed and a full-screen size,
+    /// on each page with each page already built, as in the app.
+    func testResizeZoomAndFullScreenStaySmooth() async throws {
+        let (state, host, window) = try await bigLibrary()
+        for page in SessionsState.Page.all { state.pages.keep(page) }
+        host.layoutSubtreeIfNeeded()
+
+        /// A list or a page that shows touches the right edge.
+        func reaches(_ view: NSView, _ w: CGFloat) -> Bool {
+            if view is NSScrollView, !view.isHiddenOrHasHiddenAncestor, abs(view.convert(view.bounds, to: host).maxX - w) < 1 { return true }
+            return view.subviews.contains { reaches($0, w) }
+        }
+        func size(_ w: CGFloat, _ h: CGFloat) async throws -> Double {
+            // The window takes other work between two steps, as in a drag. Without this pause
+            // SwiftUI keeps the old layout, and the clock measures nothing.
+            try await Task.sleep(for: .milliseconds(8))
+            let start = ContinuousClock.now
+            window.setContentSize(NSSize(width: w, height: h))
+            host.layoutSubtreeIfNeeded()
+            host.display()
+            let ms = (ContinuousClock.now - start) / .milliseconds(1)
+            XCTAssertTrue(reaches(host, w), "the content did not take the width \(w)")
+            XCTAssertEqual(host.bounds.size, NSSize(width: w, height: h))
+            return ms
+        }
+        func drag(_ name: String) async throws {
+            // From a wide window to the smallest one, over the width where the panel moves below the player.
+            var steps: [Double] = []
+            for w in stride(from: CGFloat(1600), through: 820, by: -40) { steps.append(try await size(w, 560 + w / 4)) }
+            steps.removeFirst()
+            let middle = steps.sorted()[steps.count / 2], worst = steps.max() ?? 0
+            print("Interaction resize \(name), middle step: \(String(format: "%.1f", middle)) ms")
+            print("Interaction resize \(name), slowest step: \(String(format: "%.1f", worst)) ms")
+            XCTAssertLessThan(worst, 200, "a step of the resize of \(name)")
+            for (jump, w, h) in [("zoom", CGFloat(1728), CGFloat(1079)), ("full screen", 3008, 1692), ("back", 1320, 820)] {
+                let ms = try await size(w, h)
+                print("Interaction \(jump) \(name): \(String(format: "%.1f", ms)) ms")
+                XCTAssertLessThan(ms, 200, "\(jump) of \(name)")
+            }
+        }
+        for (name, page) in [("library", SessionsState.Page.library), ("calendar", .calendar), ("storage", .storage), ("settings", .settings(.recording))] {
+            state.show(page)
+            host.layoutSubtreeIfNeeded()
+            try await drag(name)
+        }
+        state.show(.library)
+        let one = try XCTUnwrap(state.library.visible.dropFirst(3).first?.entry.id)
+        await state.open(id: one)
+        host.layoutSubtreeIfNeeded()
+        try await drag("session")
+        // Each size draws the whole window.
+        for (w, h) in [(CGFloat(820), CGFloat(560)), (3008, 1692)] {
+            for (name, page) in [("session", SessionsState.Page?.none), ("library", .library), ("calendar", .calendar), ("settings", .settings(.recording))] {
+                if let page { state.closeSession(); state.show(page) }
+                try await Task.sleep(for: .milliseconds(100))
+                _ = try await size(w - 1, h)
+                _ = try await size(w, h)
+                let png = try Self.png(host)
+                XCTAssertLessThan(try Self.holes(png), 0.02, "\(name) at \(w) x \(h)")
+                try keep(png, "size-\(Int(w))-\(name).png")
+            }
+            await state.open(id: one)
+        }
+    }
+
+    /// The times above are only true when the screen has changed at the moment the clock stops:
+    /// no fade that has just begun, no layout that is still to come.
+    func testTheScreenHasChangedWhenTheClockStops() async throws {
+        let (state, host, window) = try await bigLibrary()
+        for page in SessionsState.Page.all { state.pages.keep(page) }
+        await DemoCenter.warmScreens()
+        func check(_ name: String, rightOf x: Double = 0, _ change: () async throws -> Void) async throws {
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+            host.display()
+            try await change()
+            host.layoutSubtreeIfNeeded()
+            host.display()
+            let stop = try Self.png(host)
+            try await Task.sleep(for: .milliseconds(500))
+            host.layoutSubtreeIfNeeded()
+            host.display()
+            let rest = try Self.png(host)
+            let other = try Self.difference(stop, rest, rightOf: x)
+            print(String(format: "Picture %@: %.1f %% changes after the clock stops", name, other * 100))
+            XCTAssertLessThan(other, 0.01, "\(name): the screen was not there yet")
+            try keep(stop, "clock-\(name).png")
+            try keep(rest, "rest-\(name).png")
+        }
+        try await check("calendar") { state.show(.calendar) }
+        try await check("settings") { state.show(.settings(.recording)) }
+        try await check("library") { state.show(.library) }
+        let ids = state.library.visible.prefix(6).map(\.entry.id)
+        // The stage does not count: the player learns later that the made-up recording does not play.
+        try await check("open a session", rightOf: 0.72) { await state.open(id: ids[3]) }
+        try await check("next session", rightOf: 0.72) { await state.open(id: ids[4]) }
+        try await check("back to the library") { state.closeSession() }
+        try await check("add the demo") {
+            state.startDemo()
+            for _ in 0..<500 where state.review?.entry.isDemo != true { try await Task.sleep(for: .milliseconds(2)) }
+            XCTAssertEqual(state.review?.entry.isDemo, true)
+        }
+        try await check("close the demo") { state.closeSession() }
+        try await check("light") { window.appearance = NSAppearance(named: .aqua) }
+        try await check("zoom") { window.setContentSize(NSSize(width: 1728, height: 1079)) }
+        try await check("full screen") { window.setContentSize(NSSize(width: 3008, height: 1692)) }
+        try await check("smallest") { window.setContentSize(NSSize(width: 820, height: 560)) }
+    }
+
     func testOpeningTheShortClipsIsFast() async throws {
         let (state, host, _) = try await bigLibrary()
         state.library.hideShorterThanMs = 30 * 60_000
@@ -821,11 +989,12 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     /// The part of two pictures of the same size that is not the same.
-    static func difference(_ a: Data, _ b: Data) throws -> Double {
+    /// With `rightOf`, only the part of the width after it counts.
+    static func difference(_ a: Data, _ b: Data, rightOf start: Double = 0) throws -> Double {
         let x = try XCTUnwrap(NSBitmapImageRep(data: a)), y = try XCTUnwrap(NSBitmapImageRep(data: b))
         guard x.pixelsWide == y.pixelsWide, x.pixelsHigh == y.pixelsHigh else { return 1 }
         var other = 0, total = 0
-        for i in stride(from: 4, to: x.pixelsWide, by: 16) {
+        for i in stride(from: 4 + Int(Double(x.pixelsWide) * start), to: x.pixelsWide, by: 16) {
             for j in stride(from: 4, to: x.pixelsHigh, by: 16) {
                 total += 1
                 guard let p = x.colorAt(x: i, y: j), let q = y.colorAt(x: i, y: j) else { continue }
