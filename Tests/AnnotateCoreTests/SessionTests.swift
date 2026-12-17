@@ -18,6 +18,13 @@ final class SessionTests: XCTestCase {
         FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path)
     }
 
+    func testMeetingAudioTrackRoundTrips() throws {
+        let track = AudioTrack(index: 4, source: .meeting)
+        let data = try AnnotateJSON.encoder(pretty: false).encode(track)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), #"{"index":4,"source":"meeting","speaker":"others"}"#)
+        XCTAssertEqual(try AnnotateJSON.decoder().decode(AudioTrack.self, from: data), track)
+    }
+
     func testFolderName() {
         XCTAssertEqual(SessionManifest.folderName(startedAt: start, title: "Weekly sync!"), "2026-12-17T04-48-59Z weekly-sync")
         XCTAssertEqual(SessionManifest.folderName(startedAt: start, title: nil), "2026-12-17T04-48-59Z")

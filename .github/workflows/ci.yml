@@ -41,8 +41,33 @@ jobs:
       - name: Build
         run: swift build
       - name: Test
-        run: swift test
+        env:
+          SWIFT_BACKTRACE: enable=yes,sanitize=yes,threads=all
+        run: swift test 2>&1 | cat
       - name: CLI smoke test
         run: |
           swift run annotate simulate --out /tmp/sessions --start 2026-12-17T04:48:59.120Z --title "Weekly sync"
           swift run annotate sessions verify "/tmp/sessions/2026-12-17T04-48-59Z weekly-sync"
+      - name: Capture smoke test (synthetic source)
+        run: |
+          BIN="$(swift build --show-bin-path)/annotate"
+          "$BIN" doctor || true
+          "$BIN" capture screenshot --synthetic --out /tmp/shot.png
+          "$BIN" capture record --synthetic --seconds 3 --out /tmp/capture --title "Capture smoke"
+          S="/tmp/capture/$(ls /tmp/capture | head -1)"
+          "$BIN" sessions verify "$S"
+          "$BIN" capture inspect "$S"/recording_*.mp4 --audio-tracks 4 --min-seconds 2 --decode
+          "$BIN" capture extract-audio "$S" --out /tmp/tracks
+          ls -l /tmp/tracks
+      - name: Kill recovery (kill -9 during a recording)
+        run: |
+          BIN="$(swift build --show-bin-path)/annotate"
+          "$BIN" capture record --synthetic --seconds 60 --fragment-seconds 1 --out /tmp/killed &
+          PID=$!
+          sleep 8
+          kill -9 "$PID"
+          wait "$PID" || true
+          K="/tmp/killed/$(ls /tmp/killed | head -1)"
+          "$BIN" sessions rebuild "$K"
+          "$BIN" sessions verify "$K"
+          "$BIN" capture inspect "$K"/recording_*.mp4 --audio-tracks 4 --min-seconds 3 --decode
