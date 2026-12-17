@@ -262,7 +262,7 @@ struct PermissionsCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Remove the grants of Annotate, to test onboarding from zero.",
             discussion: "Runs `tccutil reset` for the bundle id. Quit Annotate first.")
-        @Option(help: "The bundle id.") var bundleId = "com.annotate.app"
+        @Option(help: "The bundle id.") var bundleId = "app.annotate.Annotate"
         @Argument(help: "screen or microphone. Omit for both.") var kind: Kind?
 
         func run() throws {
