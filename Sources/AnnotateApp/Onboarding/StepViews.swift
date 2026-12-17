@@ -750,7 +750,7 @@ private struct DrivePicture: View {
         ZStack {
             BrandTokens.ground
             VStack(spacing: 14) {
-                DriveGlyph(symbol: symbol, checked: option != .localOnly)
+                DriveGlyph(symbol: symbol, checked: isConnected)
                 Text(place).font(BrandTokens.mono).foregroundStyle(BrandTokens.textSecondary)
                     .lineLimit(1).truncationMode(.middle)
                 Text("\(sample)/").font(BrandTokens.mono).foregroundStyle(BrandTokens.coral)
@@ -760,6 +760,12 @@ private struct DrivePicture: View {
     }
 
     private var symbol: String { option == .localOnly ? "laptopcomputer" : "folder" }
+
+    /// The check mark shows only after the sign-in, so it never says "done" too early.
+    private var isConnected: Bool {
+        if case .connected = option { return true }
+        return false
+    }
 
     private var place: String {
         switch option {
