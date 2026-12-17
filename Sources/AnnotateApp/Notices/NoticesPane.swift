@@ -103,17 +103,39 @@ private struct VolumeSlider: View {
         .accessibilityValue("\(volume) percent")
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: volume = min(100, volume + 5)
-            case .decrement: volume = max(0, volume - 5)
+            case .increment: volume = VolumeStep.nudge(volume, by: 1)
+            case .decrement: volume = VolumeStep.nudge(volume, by: -1)
             @unknown default: break
             }
         }
     }
 }
 
+/// The steps of the volume: 5 for each arrow key or VoiceOver swipe, 0 to 100.
+enum VolumeStep {
+    static func nudge(_ volume: Int, by steps: Int) -> Int {
+        // Down from a value off the grid goes to the grid line below it first.
+        let base = steps < 0 ? (volume + 4) / 5 : volume / 5
+        return min(100, max(0, (base + steps) * 5))
+    }
+
+    /// The step of a key: right and up raise, left and down lower, Home and End go to the ends.
+    static func apply(_ key: KeyEquivalent, to volume: Int) -> Int? {
+        switch key {
+        case .rightArrow, .upArrow: return nudge(volume, by: 1)
+        case .leftArrow, .downArrow: return nudge(volume, by: -1)
+        case .home: return 0
+        case .end: return 100
+        default: return nil
+        }
+    }
+}
+
+/// The lane takes a drag, the arrow keys (with a coral ring while it has the focus) and VoiceOver.
 private struct LevelTrack: View {
     @Binding var volume: Int
     @Environment(\.isEnabled) private var enabled
+    @FocusState private var focused: Bool
 
     var body: some View {
         GeometryReader { g in
@@ -133,6 +155,17 @@ private struct LevelTrack: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                 volume = Self.step(drag.location.x / max(1, width))
             })
+        }
+        .padding(.horizontal, 3)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .strokeBorder(focused ? Palette.coral : Color.clear, lineWidth: 2))
+        .focusable(enabled)
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end]) { press in
+            guard let next = VolumeStep.apply(press.key, to: volume) else { return .ignored }
+            volume = next
+            return .handled
         }
         .opacity(enabled ? 1 : 0.4)
     }
