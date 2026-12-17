@@ -34,6 +34,14 @@ public struct AgentBundle: Codable, Sendable, Equatable {
         public var offsetMs: Int64
         public var speaker: Speaker
         public var text: String
+        /// The corrections of the line. Absent when the line is as the recognizer wrote it.
+        public var fixes: [TranscriptFix]?
+
+        /// ` (fixed: cube cuddle → kubectl)` for a corrected line, else nothing.
+        public var mark: String {
+            guard let fixes, !fixes.isEmpty else { return "" }
+            return " (fixed: " + fixes.map { "\($0.from) → \($0.to)" }.joined(separator: ", ") + ")"
+        }
     }
 
     public struct Image: Codable, Sendable, Equatable {
@@ -99,7 +107,8 @@ public enum AgentExport {
     }
 
     static func line(_ s: TranscriptSegment) -> AgentBundle.Line {
-        .init(at: s.startedAt, clock: SessionMarkdown.shortTime(s.startedAt), offsetMs: s.offsetMs, speaker: s.speaker, text: s.text)
+        .init(at: s.startedAt, clock: SessionMarkdown.shortTime(s.startedAt), offsetMs: s.offsetMs, speaker: s.speaker, text: s.text,
+              fixes: s.isFixed ? s.fixes : nil)
     }
 
     static func union(_ strokes: [Stroke]) -> [Double]? {
@@ -171,13 +180,13 @@ public enum AgentExport {
             if !e.shapes.isEmpty { out.append("- Shapes: \(e.shapes)") }
             if !e.saidAround.isEmpty {
                 out.append("- Said around it:")
-                out += e.saidAround.map { "  - [\($0.clock)] \($0.speaker.rawValue): \($0.text)" }
+                out += e.saidAround.map { "  - [\($0.clock)] \($0.speaker.rawValue): \($0.text)\($0.mark)" }
             }
             out.append("")
         }
         if let t = b.transcript, !t.isEmpty {
-            out += ["## Transcript", ""]
-            out += t.map { "[\($0.clock) +\(SessionMarkdown.clock($0.offsetMs))] \($0.speaker.rawValue): \($0.text)" }
+            out += ["## Transcript", "", TranscriptFixer.caution, ""]
+            out += t.map { "[\($0.clock) +\(SessionMarkdown.clock($0.offsetMs))] \($0.speaker.rawValue): \($0.text)\($0.mark)" }
             out.append("")
         }
         return out.joined(separator: "\n")
