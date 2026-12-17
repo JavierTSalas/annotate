@@ -5,7 +5,7 @@ import SwiftUI
 /// Onboarding and Settings show it before macOS asks.
 struct BannerPreview: View {
     enum Style {
-        /// On the dark ground of onboarding.
+        /// On the ground of onboarding, light or dark.
         case onboarding
         /// In a settings card, light or dark.
         case window
@@ -56,10 +56,12 @@ private struct BannerShape: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let shadow: Double = style == .onboarding ? 0.35 : 0.08
+        // Onboarding: a deep shadow on the dark ground, a light one on the light ground.
+        let shadow = style == .onboarding ? Palette.dynamic(light: 0x000000, lightAlpha: 0.1, dark: 0x000000, darkAlpha: 0.35)
+            : Color.black.opacity(0.08)
         return shape.fill(BannerColors(style: style).fill)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.09)))
-            .shadow(color: .black.opacity(shadow), radius: 10, y: 4)
+            .overlay(shape.strokeBorder(BrandTokens.hairline))
+            .shadow(color: shadow, radius: 10, y: 4)
     }
 }
 
@@ -104,7 +106,7 @@ private struct BannerChip: View {
 
     var body: some View {
         let dark = style == .onboarding
-        let fill: Color = dark ? Color.white.opacity(0.1) : Color.clear
+        let fill: Color = dark ? BrandTokens.line(light: 0.06, dark: 0.1) : Color.clear
         let line: Color = dark ? Color.clear : Palette.stroke
         return Text(title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(BannerColors(style: style).primary)
             .padding(.horizontal, 9).padding(.vertical, 2)

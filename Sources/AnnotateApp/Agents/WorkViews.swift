@@ -73,7 +73,8 @@ final class WorkModel {
             return (now, next, WorkBoard.working(folder: folder, activity: session, work: next ?? Self.read(folder)))
         }.value
         if who != working { working = who }
-        guard now != stamp else { return }
+        // A save of the person runs, or one ended during this read: the end of the save shows the file.
+        guard now != stamp, pending == 0, known == stamp else { return }
         stamp = now
         let changed = WorkBoard.changed(from: work, to: next ?? SessionWork(session: folder.lastPathComponent))
         announceIfFinished(before: work, after: next)
@@ -99,22 +100,44 @@ final class WorkModel {
 
     // MARK: Changes by the person
 
-    func setStatus(_ status: SessionWork.Status, _ id: String) { change { try WorkBoard.setStatus(status, item: id, in: $0) } }
+    /// The new status shows at once. The save to `work.json` runs after it, off the main thread.
+    func setStatus(_ status: SessionWork.Status, _ id: String) {
+        // One time for both, so the file matches what shows and no second draw follows the save.
+        let now = UTCStamp.now()
+        if var next = work, (try? WorkStore.apply(id, WorkBoard.statusChange(status), to: &next, now: now)) != nil {
+            withAnimation(.easeOut(duration: 0.15)) { work = next }
+        }
+        change { try WorkBoard.setStatus(status, item: id, in: $0, now: now) }
+    }
     func rename(_ id: String, _ title: String) { change { try WorkBoard.rename(item: id, to: title, in: $0) } }
     func addNote(_ id: String, _ text: String) { change { try WorkBoard.addNote(text, item: id, in: $0) } }
 
+    /// Waits until every change of the person is in the file.
+    func saved() async { await saving?.value }
+
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    /// Saves that have not ended. While one waits, the file is behind the screen and does not show.
+    @ObservationIgnored private var pending = 0
+
+    /// Saves one change after the one before it, then shows the file as it is. A failed save
+    /// puts back what the file says.
     private func change(_ body: @escaping @Sendable (URL) throws -> SessionWork.Item) {
-        let folder = self.folder
+        let folder = self.folder, before = saving
         lastError = nil
-        Task {
-            let failure = await Task.detached(priority: .userInitiated) { () -> String? in
-                do { _ = try body(folder); return nil } catch { return (error as? WorkStore.Failure)?.description ?? error.localizedDescription }
+        pending += 1
+        saving = Task {
+            await before?.value
+            let (failure, next, stamp) = await Task.detached(priority: .userInitiated) { () -> (String?, SessionWork?, Date?) in
+                var failure: String?
+                do { _ = try body(folder) } catch { failure = (error as? WorkStore.Failure)?.description ?? error.localizedDescription }
+                return (failure, Self.read(folder), Self.modified(folder))
             }.value
-            lastError = failure
-            // The person's change shows at once: no wait for the next look at the file.
-            let next = await Task.detached(priority: .userInitiated) { Self.read(folder) }.value
-            stamp = Self.modified(folder)
-            withAnimation(.easeOut(duration: 0.15)) { work = next }
+            pending -= 1
+            lastError = failure ?? lastError
+            self.stamp = stamp
+            // Only after the last save: an earlier file lacks the later changes, and they would go back for a moment.
+            guard pending == 0 else { return }
+            if next != work { withAnimation(.easeOut(duration: 0.15)) { work = next } }
         }
     }
 }

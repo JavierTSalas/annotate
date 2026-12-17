@@ -115,7 +115,7 @@ private struct GuideHint: View {
     var body: some View {
         Text(text)
             .font(.system(size: 12))
-            .foregroundStyle(BrandTokens.coralHover)
+            .foregroundStyle(BrandTokens.coralText)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
