@@ -1,13 +1,5 @@
 import Foundation
 
-extension AIConsent {
-    /// True when this yes is for the service behind that writer. Never true for a writer on this Mac.
-    public func covers(_ model: InsightsModel) -> Bool { provider == model.provider && destination == model.destination }
-
-    /// True when the text of a session that started at `start` may go to that writer.
-    public func covers(_ model: InsightsModel, startedAt start: UTCStamp) -> Bool { covers(model) && covers(sessionStartedAt: start) }
-}
-
 /// A mark in a session folder: no AI service gets the text of this session.
 ///
 /// The file is `.annotate-no-ai.json`. It is hidden, so Drive sync never uploads it.

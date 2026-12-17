@@ -85,7 +85,10 @@ The app, the CLI and the tests read the same file. Keys use snake_case. A key th
 | `meeting_calendar_link` | `true` | Add the record link to the calendar event when a call ends |
 | `transcript_locale` | system language | Transcript language, for example `en-US` |
 | `transcribe_after_recording` | `true` | Start the transcript when you stop |
-| `session_insights_model` | `off` | Session titles, topics and tags through Claude Code on this Mac: `off`, `haiku` or `sonnet` |
+| `session_insights_model` | `device` | Smart search: who writes session names, summaries and keywords. `device` (the model of macOS, nothing leaves this Mac), `provider` (the `ai_provider`, only after your yes in the app) or `off`. Older values `haiku` and `sonnet` read as `provider` with Claude Code. |
+| `ai_provider` | none | The AI provider of smart search: `claude_code`, `codex`, `openrouter` or `openai_compatible`. None is a default. Keys live in the Keychain, never here. |
+| `ai_model` | `default` | The model of the provider, for example `haiku` or a model name of OpenRouter |
+| `ai_endpoint` | none | The base URL of an OpenAI-compatible endpoint, for example `http://localhost:11434/v1`. On localhost nothing leaves the Mac. |
 | `onboarding_completed` | `false` | Set to `false` to see onboarding at the next start |
 | `onboarding_step` | none | The onboarding step to resume after a restart |
 

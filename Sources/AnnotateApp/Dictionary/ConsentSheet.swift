@@ -1,12 +1,18 @@
 import AnnotateCore
 import SwiftUI
 
-/// A writer that sends text off this Mac, and what it wants to write.
+/// A provider that sends text off this Mac, and what it wants to write. The sheet says the
+/// facts of this provider; the yes is for this provider and this destination only.
 struct ConsentRequest: Identifiable, Equatable {
     let id = UUID()
-    var model: InsightsModel
+    var provider: AIProviderID
+    /// Where the text goes, as `AIProvider.destination` says it.
+    var destination: String
+    var privacyLine: String
     /// One session, for "Write again". Nil for the setting.
     var only: LibraryEntry?
+
+    var label: String { provider.label }
 }
 
 /// The question before any text leaves this Mac, with the facts next to it.
@@ -19,13 +25,14 @@ struct ConsentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PageTitle("This sends text off your Mac", detail: "Annotate can write better names with Claude. For that, Claude must read your sessions.")
+            PageTitle("This sends text off your Mac",
+                      detail: "Smart search with \(request.label) writes better names and keywords. For that, \(request.label) must read your sessions.")
             Card(padding: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     fact("text.quote", "What goes", "The words that were said, names of people, window titles, and the text that Annotate read from the screen. "
                          + "Text on the screen can hold private data of other people, such as a contact list or an email.")
                     line
-                    fact("arrow.up.right", "Where it goes", "To \(request.model.destination ?? "an AI service"), with your sign-in.")
+                    fact("arrow.up.right", "Where it goes", "To \(request.destination). \(request.privacyLine)")
                     line
                     fact("lock", "What is not sent", "Sound, video and screenshots.")
                 }
@@ -44,7 +51,7 @@ struct ConsentSheet: View {
             HStack(spacing: 10) {
                 Spacer()
                 Button("Cancel") { state.consent = nil }.buttonStyle(QuietButton(size: .large)).keyboardShortcut(.defaultAction)
-                Button(request.only == nil ? "Turn on names with Claude" : "Send this session to Claude") { state.agree(request, scope: scope) }
+                Button(request.only == nil ? "Turn on with \(request.label)" : "Send this session to \(request.label)") { state.agree(request, scope: scope) }
                     .buttonStyle(CoralButton(size: .large))
             }
         }
@@ -57,8 +64,9 @@ struct ConsentSheet: View {
     private var total: Int { state.library.library.entries.filter { !$0.isEmpty && $0.keptFromAI != true }.count }
     private var all: String { total == 1 ? "Your 1 session too" : "All \(total) sessions too" }
     private var waiting: String {
-        let n = state.insights.waiting(for: request.model)
-        return n == 0 ? "None of them needs a name now." : n == 1 ? "1 older session goes to Claude now." : "\(n) older sessions go to Claude now, one by one."
+        let n = state.insights.waitingForProvider()
+        let to = request.label
+        return n == 0 ? "None of them needs a name now." : n == 1 ? "1 older session goes to \(to) now." : "\(n) older sessions go to \(to) now, one by one."
     }
 
     private var line: some View { Rectangle().fill(Palette.hairline).frame(height: 1).padding(.leading, 48) }

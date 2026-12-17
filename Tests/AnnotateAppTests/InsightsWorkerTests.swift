@@ -17,25 +17,45 @@ final class InsightsWorkerTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
-    /// What the worker asked for.
-    private actor Calls {
-        var models: [InsightsModel] = [], claudes: [URL?] = [], sent: [String] = []
-        func add(_ m: InsightsModel, _ c: URL?, _ id: String) { models.append(m); claudes.append(c); if c != nil { sent.append(id) } }
+    /// A provider that leaves the Mac and is never called: the worker's `enrich` is a fake.
+    private struct Remote: AIProvider {
+        var id = "codex"
+        var label = "Codex"
+        var privacyLine = "Text goes to a test."
+        var leavesDevice = true
+        var destination = "OpenAI, through Codex"
+        func availability() async -> AIAvailability { .ready }
+        func complete(_ request: AIRequest) async throws -> AIResponse { XCTFail("a real call"); throw AIFailure.noAnswer }
     }
 
-    private func worker(_ model: InsightsModel, calls: Calls, agreed: Bool = true, located: @escaping () -> Void) async -> (InsightsWorker, LibraryModel) {
+    /// What the worker asked for.
+    private actor Calls {
+        var models: [InsightsModel] = [], providers: [String?] = [], sent: [String] = []
+        func add(_ m: InsightsModel, _ p: (any AIProvider)?, _ id: String) {
+            models.append(m)
+            providers.append(p?.id)
+            if p != nil { sent.append(id) }
+        }
+    }
+
+    private func yes(_ scope: AIConsent.Scope = .allSessions) -> AIConsent {
+        AIConsent(provider: "codex", destination: "OpenAI, through Codex", scope: scope)
+    }
+
+    private func worker(_ model: InsightsModel, calls: Calls, agreed: Bool = true, made: @escaping () -> Void) async -> (InsightsWorker, LibraryModel) {
         let settings = SettingsStore(url: root.appendingPathComponent("settings.json"))
         settings.update {
+            $0.setAIProvider(.codex)
             $0.sessionInsightsModel = model
-            if agreed, let p = model.provider { $0.aiConsent = AIConsent(provider: p, destination: "Anthropic, through Claude Code", scope: .allSessions) }
+            if agreed, model == .provider { $0.aiConsent = yes() }
         }
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil),
                                    defaults: UserDefaults(suiteName: "annotate.tests.\(UUID().uuidString)")!)
         await library.refresh()
         let worker = InsightsWorker(library: library, settings: settings)
-        worker.locate = { located(); return URL(fileURLWithPath: "/nonexistent/claude") }
+        worker.makeProvider = { _ in made(); return Remote() }
         worker.enrich = { job in
-            await calls.add(job.model, job.claude, job.entry.id)
+            await calls.add(job.model, job.provider, job.entry.id)
             return .nothingToSay
         }
         return (worker, library)
@@ -48,154 +68,148 @@ final class InsightsWorkerTests: XCTestCase {
         }
     }
 
-    /// "On this Mac" never looks for Claude Code and never passes it on.
-    func testOnThisMacNeverTouchesClaudeCode() async throws {
+    /// "On this Mac" never makes a provider and never passes one on.
+    func testOnThisMacNeverTouchesAProvider() async throws {
         let calls = Calls()
-        var looked = 0
-        let (worker, library) = await worker(.device, calls: calls) { looked += 1 }
+        var made = 0
+        let (worker, library) = await worker(.device, calls: calls) { made += 1 }
         worker.kick()
         try await finish(worker, calls, atLeast: 1)
         worker.redo(try XCTUnwrap(library.library.entries.first { $0.hasTranscript }))
         try await Task.sleep(for: .milliseconds(100))
-        let models = await calls.models, claudes = await calls.claudes
+        let models = await calls.models, providers = await calls.providers
         XCTAssertFalse(models.isEmpty)
-        XCTAssertTrue(models.allSatisfy { !$0.usesClaude }, "\(models)")
-        XCTAssertTrue(claudes.allSatisfy { $0 == nil })
-        XCTAssertEqual(looked, 0, "the worker looked for Claude Code")
+        XCTAssertTrue(models.allSatisfy { $0 != .provider }, "\(models)")
+        XCTAssertTrue(providers.allSatisfy { $0 == nil })
+        XCTAssertEqual(made, 0, "the worker made a provider")
+        XCTAssertTrue(worker.statusText.hasPrefix("Smart search · On this Mac") || OnDeviceInsights.problem != nil, worker.statusText)
     }
 
-    func testOffNeverTouchesClaudeCode() async throws {
+    func testOffNeverTouchesAProvider() async throws {
         let calls = Calls()
-        var looked = 0
-        let (worker, _) = await worker(.off, calls: calls) { looked += 1 }
+        var made = 0
+        let (worker, _) = await worker(.off, calls: calls) { made += 1 }
         worker.kick()
         try await finish(worker, calls, atLeast: 1)
-        let models = await calls.models, claudes = await calls.claudes
+        let models = await calls.models, providers = await calls.providers
         XCTAssertTrue(models.allSatisfy { $0 == .off })
-        XCTAssertTrue(claudes.allSatisfy { $0 == nil })
-        XCTAssertEqual(looked, 0)
-        XCTAssertEqual(worker.statusText, "Automatic names are off")
+        XCTAssertTrue(providers.allSatisfy { $0 == nil })
+        XCTAssertEqual(made, 0)
+        XCTAssertEqual(worker.statusText, "Smart search · Off · Turn it on in Settings")
     }
 
-    /// Only a person who picked Claude gets Claude.
-    func testClaudeRunsOnlyWhenItIsPicked() async throws {
+    /// Only a person who picked a provider, and said yes, gets it.
+    func testTheProviderRunsOnlyWhenItIsPicked() async throws {
         let calls = Calls()
-        var looked = 0
-        let (worker, _) = await worker(.haiku, calls: calls) { looked += 1 }
+        var made = 0
+        let (worker, _) = await worker(.provider, calls: calls) { made += 1 }
         worker.kick()
         try await finish(worker, calls, atLeast: 1)
-        let claudes = await calls.claudes
-        XCTAssertGreaterThan(looked, 0)
-        XCTAssertTrue(claudes.contains { $0 != nil })
+        let providers = await calls.providers
+        XCTAssertGreaterThan(made, 0)
+        XCTAssertTrue(providers.contains("codex"))
     }
 
-    /// A second guard in the runner: it starts no process for a setting that stays on this Mac.
-    func testTheRunnerRefusesASettingThatStaysOnThisMac() async throws {
-        let marker = root.appendingPathComponent("started")
-        let script = root.appendingPathComponent("claude")
-        try Data("#!/bin/sh\ntouch '\(marker.path)'\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        do {
-            _ = try await ClaudeCodeRunner(executable: script, model: .device).run(prompt: "hello")
-            XCTFail("the runner started")
-        } catch let e as ClaudeCodeRunner.Failure {
-            XCTAssertEqual(e, .notForClaude)
-        }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
-    }
-
-    /// "On this Mac" stops a Claude run that is under way: the process ends, and no answer comes back.
-    func testACancelledRunStopsTheProcess() async throws {
-        let pidFile = root.appendingPathComponent("pid")
-        let script = root.appendingPathComponent("claude")
-        try Data("#!/bin/sh\necho $$ > '\(pidFile.path)'\nexec sleep 30\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        setenv("ANNOTATE_SUPPORT_DIR", root.appendingPathComponent("support").path, 1)
-        defer { unsetenv("ANNOTATE_SUPPORT_DIR") }
-        let run = Task { try await ClaudeCodeRunner(executable: script, model: .haiku).run(prompt: "hello") }
-        var pid: pid_t = 0
-        for _ in 0..<400 where pid == 0 {
-            try await Task.sleep(for: .milliseconds(10))
-            pid = (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
-        }
-        XCTAssertGreaterThan(pid, 0)
-        run.cancel()
-        let start = ContinuousClock.now
-        do { _ = try await run.value; XCTFail("a cancelled run gave an answer") } catch {}
-        for _ in 0..<200 where kill(pid, 0) == 0 { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertNotEqual(kill(pid, 0), 0, "the process still runs")
-        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
-        let left = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("support/agent-context").path)
-        XCTAssertEqual(left, [], "the prompt stayed on disk")
-    }
-
-    /// The worker drops the old writer's work, and the new writer gets the same session again.
-    func testANewWriterTakesOverAtOnce() async throws {
+    /// The bug of today: back to "On this Mac" from any screen stops the run under way at once.
+    /// Here the change comes as a plain settings write, as from the Settings page or the command line.
+    func testSwitchingBackFromAnyScreenStopsTheRunAtOnce() async throws {
         let calls = Calls()
-        let (worker, _) = await worker(.haiku, calls: calls) {}
+        let (worker, _) = await worker(.provider, calls: calls) {}
         worker.enrich = { job in
-            await calls.add(job.model, job.claude, job.entry.id)
-            if job.model.usesClaude { try await Task.sleep(for: .seconds(20)); XCTFail("the old run went on") }
+            await calls.add(job.model, job.provider, job.entry.id)
+            if job.provider != nil { try await Task.sleep(for: .seconds(20)); XCTFail("the old run went on") }
             return .nothingToSay
         }
         worker.kick()
-        for _ in 0..<400 where await calls.models.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<400 where await calls.sent.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         let start = ContinuousClock.now
         worker.setModel(.device)
         try await finish(worker, calls, atLeast: 3)
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
         let models = await calls.models
-        XCTAssertEqual(models.filter(\.usesClaude).count, 1)
-        XCTAssertFalse(models.dropFirst().isEmpty)
-        XCTAssertTrue(models.dropFirst().allSatisfy { !$0.usesClaude })
+        XCTAssertEqual(models.filter { $0 == .provider }.count, 1)
+        XCTAssertTrue(models.dropFirst().allSatisfy { $0 != .provider })
     }
 
-    /// Picking Claude asks first. Until the named button, the setting stays and nothing runs.
-    func testClaudeAsksFirst() async throws {
+    /// A change of the settings file alone (another screen, the command line) restarts the worker too.
+    func testAChangeOfTheSettingsFromElsewhereStopsTheRun() async throws {
+        let calls = Calls()
+        let (worker, _) = await worker(.provider, calls: calls) {}
+        worker.enrich = { job in
+            await calls.add(job.model, job.provider, job.entry.id)
+            if job.provider != nil { try await Task.sleep(for: .seconds(20)); XCTFail("the old run went on") }
+            return .nothingToSay
+        }
+        worker.kick()
+        for _ in 0..<400 where await calls.sent.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        var old = AnnotateSettings()
+        old.sessionInsightsModel = .provider
+        var new = old
+        new.sessionInsightsModel = .device
+        let start = ContinuousClock.now
+        worker.settingsChanged(old, new)
+        XCTAssertNil(worker.current)
+        XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(200))
+    }
+
+    /// Picking a provider that leaves the Mac asks first. Until the named button, the setting stays and nothing runs.
+    func testAProviderAsksFirst() async throws {
         let window = SessionsWindow(root: root, syncQueueURL: nil, live: false)
         defer { window.close() }
         let state = window.state
-        state.insights.locate = { XCTFail("looked for Claude Code before the answer"); return nil }
+        state.settings.update { $0.setAIProvider(.codex) }
+        state.insights.makeProvider = { _ in XCTFail("made a provider before the answer"); return nil }
         let before = state.insights.model
-        XCTAssertFalse(before.usesClaude)
-        state.chooseWriter(.sonnet)
-        XCTAssertEqual(state.consent?.model, .sonnet)
+        XCTAssertEqual(before, .device)
+        state.chooseWriter(.provider)
+        XCTAssertEqual(state.consent?.provider, .codex)
+        XCTAssertEqual(state.consent?.destination, "OpenAI, through Codex")
         XCTAssertEqual(state.insights.model, before)
         state.consent = nil
         XCTAssertEqual(state.insights.model, before)
         XCTAssertNil(state.settings.settings.aiConsent)
 
-        state.insights.locate = { nil }
-        state.chooseWriter(.sonnet)
+        state.insights.makeProvider = { _ in Remote() }
+        state.chooseWriter(.provider)
         state.agree(try XCTUnwrap(state.consent), scope: .newSessions)
         XCTAssertNil(state.consent)
-        XCTAssertEqual(state.insights.model, .sonnet)
-        let yes = try XCTUnwrap(state.settings.settings.aiConsent)
-        XCTAssertEqual(yes.provider, "claude_code")
-        XCTAssertEqual(yes.destination, "Anthropic, through Claude Code")
-        XCTAssertEqual(yes.scope, .newSessions)
-        // The other Claude model has the same provider. Back to this Mac takes the yes back.
-        state.chooseWriter(.haiku)
-        XCTAssertNil(state.consent)
+        XCTAssertEqual(state.insights.model, .provider)
+        let given = try XCTUnwrap(state.settings.settings.aiConsent)
+        XCTAssertEqual(given.provider, "codex")
+        XCTAssertEqual(given.destination, "OpenAI, through Codex")
+        XCTAssertEqual(given.scope, .newSessions)
+        // Back to this Mac takes the yes back. A new change needs a new yes.
         state.chooseWriter(.device)
         XCTAssertNil(state.settings.settings.aiConsent)
-        state.chooseWriter(.haiku)
-        XCTAssertNotNil(state.consent, "a new change to Claude needs a new yes")
+        state.chooseWriter(.provider)
+        XCTAssertNotNil(state.consent, "a new change to the provider needs a new yes")
+        XCTAssertEqual(state.insights.model, .device)
+    }
+
+    /// No provider picked yet: the choice opens the settings page and changes nothing.
+    func testNoProviderOpensItsSettings() async throws {
+        let window = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+        defer { window.close() }
+        let state = window.state
+        state.settings.update { $0.setAIProvider(nil) }
+        state.chooseWriter(.provider)
+        XCTAssertNil(state.consent)
+        XCTAssertEqual(state.page, .settings(.ai))
         XCTAssertEqual(state.insights.model, .device)
     }
 
     /// A setting alone, for example from the command line, sends nothing.
     func testASettingWithoutAYesSendsNothing() async throws {
         let calls = Calls()
-        var looked = 0
-        let (worker, _) = await worker(.sonnet, calls: calls, agreed: false) { looked += 1 }
+        let (worker, _) = await worker(.provider, calls: calls, agreed: false) {}
         worker.kick()
         try await finish(worker, calls, atLeast: 4)
         let sent = await calls.sent, models = await calls.models
         XCTAssertEqual(sent, [])
-        XCTAssertTrue(models.allSatisfy { !$0.usesClaude })
-        XCTAssertEqual(looked, 0)
-        XCTAssertEqual(worker.statusText, "Names wait for your yes to Claude")
+        XCTAssertTrue(models.allSatisfy { $0 != .provider })
+        XCTAssertEqual(worker.statusText, "Smart search waits for your yes to Codex")
+        XCTAssertTrue(worker.waitsForYes)
+        XCTAssertEqual(worker.consentRequest()?.provider, .codex)
     }
 
     /// "New sessions only" leaves the older ones alone, and "All" still skips a marked one.
@@ -204,8 +218,7 @@ final class InsightsWorkerTests: XCTestCase {
         let (worker, library) = await worker(.device, calls: calls) {}
         worker.kick()
         try await finish(worker, calls, atLeast: 4)
-        func yes(_ scope: AIConsent.Scope) -> AIConsent { AIConsent(provider: "claude_code", destination: "Anthropic, through Claude Code", scope: scope) }
-        worker.setModel(.sonnet, consent: yes(.newSessions))
+        worker.setModel(.provider, consent: yes(.newSessions))
         try await finish(worker, calls, atLeast: 8)
         var sent = await calls.sent
         XCTAssertEqual(sent, [], "an older session went out")
@@ -214,7 +227,7 @@ final class InsightsWorkerTests: XCTestCase {
 
         try worker.keepFromAI(true, old)
         await library.refresh()
-        worker.setModel(.sonnet, consent: yes(.allSessions))
+        worker.setModel(.provider, consent: yes(.allSessions))
         try await finish(worker, calls, atLeast: 16)
         sent = await calls.sent
         XCTAssertFalse(sent.isEmpty)
@@ -230,10 +243,10 @@ final class InsightsWorkerTests: XCTestCase {
     /// The mark stops the run that is under way.
     func testTheMarkStopsARun() async throws {
         let calls = Calls()
-        let (worker, library) = await worker(.sonnet, calls: calls) {}
+        let (worker, library) = await worker(.provider, calls: calls) {}
         worker.enrich = { job in
-            await calls.add(job.model, job.claude, job.entry.id)
-            if job.claude != nil { try await Task.sleep(for: .seconds(20)); XCTFail("the run went on") }
+            await calls.add(job.model, job.provider, job.entry.id)
+            if job.provider != nil { try await Task.sleep(for: .seconds(20)); XCTFail("the run went on") }
             return .nothingToSay
         }
         worker.kick()
@@ -246,6 +259,17 @@ final class InsightsWorkerTests: XCTestCase {
         worker.setModel(.off)
         let sent = await calls.sent
         XCTAssertLessThanOrEqual(sent.filter { $0 == id }.count, 2)
+    }
+
+    /// Keys of providers never reach the Keychain in a test.
+    func testKeysStayInMemoryInTests() throws {
+        XCTAssertTrue(AIKeyStore.store is MemoryAIKeyStore)
+        XCTAssertNil(AIKeyStore.read(.openRouter))
+        XCTAssertThrowsError(try AIKeyStore.save("sk-test", for: .openRouter))
+        let memory = MemoryAIKeyStore()
+        try memory.save("sk-test", for: .openRouter)
+        XCTAssertEqual(AIKeyStore.reader(for: .openRouter, in: memory)(), "sk-test")
+        XCTAssertNil(AIKeyStore.reader(for: .codex, in: memory)(), "an agent takes no key")
     }
 
     func testTestsNeverTouchTheClipboardOfThePerson() {

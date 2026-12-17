@@ -466,6 +466,18 @@ public struct LocalAgentRunner: Sendable {
         func raise() { lock.lock(); raised = true; lock.unlock() }
     }
 
+    /// Ends the process: first politely, and after `grace` seconds for sure. An agent that
+    /// ignores the polite stop must not go on after the person switched the provider.
+    /// It does not wait: the run ends at once, and the hard stop follows on its own.
+    static func end(_ p: Process, grace: TimeInterval = 1) {
+        guard p.isRunning else { return }
+        p.terminate()
+        let pid = p.processIdentifier
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + grace) {
+            if p.isRunning, p.processIdentifier == pid { kill(pid, SIGKILL) }
+        }
+    }
+
     private static func runBlocking(_ command: IsolatedCommand, check: AgentStreamCheck, limit: TimeInterval,
                                     stop sign: StopSign) throws -> Answer {
         if sign.isRaised { throw CancellationError() }
@@ -490,12 +502,12 @@ public struct LocalAgentRunner: Sendable {
         let deadline = Date().addingTimeInterval(limit)
         var buffer = [UInt8](repeating: 0, count: 16_384)
         func stop(_ failure: Failure) -> Failure {
-            if p.isRunning { p.terminate() }
+            Self.end(p)
             return failure
         }
         reading: while true {
             if sign.isRaised {
-                if p.isRunning { p.terminate() }
+                Self.end(p)
                 throw CancellationError()
             }
             if Date() > deadline { throw stop(.timeout) }

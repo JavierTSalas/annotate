@@ -28,8 +28,8 @@ enum SettingsWindow {
             case .recording: return "What a recording keeps, and how it turns into words."
             case .notices: return "How Annotate tells you that a recording starts, ends or needs you."
             case .meetings: return "What happens when a call starts and when it ends."
-            case .sync: return "Names, where sessions live, and the copy in Google Drive."
-            case .ai: return "Who writes the names, the summaries and the new words."
+            case .sync: return "Where sessions live, and the copy in Google Drive."
+            case .ai: return "Find a session by what was said. On this Mac, or with the AI provider that you pick."
             case .agents: return "Let your own AI agent read your sessions and work on them."
             case .permissions: return "What macOS lets Annotate see and hear."
             }
