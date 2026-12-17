@@ -188,3 +188,20 @@ annotate sync pull --via drive-folder --from "~/Library/CloudStorage/GoogleDrive
 | `ANNOTATE_GOOGLE_CLIENT_SECRET` | OAuth client secret. Overrides the settings. |
 | `ANNOTATE_TOKEN_FILE` | Keep tokens in this file (mode 0600) instead of the Keychain. For CI and scripts. |
 | `ANNOTATE_SUPPORT_DIR` | Use this folder instead of `~/Library/Application Support/Annotate` for settings and the queue. |
+
+## Local storage
+
+Sessions of the last 30 days stay whole on the Mac. In older sessions, recordings and files of 20 MB or more can leave the Mac after a verified sync, and come back on demand.
+
+- A file leaves only when its sync job is done and the local fingerprint matches the synced one. In Google mode, Drive's MD5 and size must match the local file. In Drive-folder mode, the copy must exist with the same size.
+- `.annotate-offloaded.json` (hidden, never uploaded) lists the files that live only at the destination. `annotate sessions verify` counts them as present.
+- A fetch downloads the file again (resumable), checks the MD5, and restores the old modification time, so the next sync does not upload it again.
+- The Drive viewer link plays an offloaded recording without a download.
+
+```
+annotate storage status [--json]            local, Drive-only and reclaimable space per session
+annotate storage offload [SESSION] [--file PATH] [--force]
+annotate storage fetch SESSION [--file PATH]
+```
+
+The app uses `StorageManager(sync: DriveSync)`: `report()`, `offload(session:paths:force:)`, `autoOffload()`, `fetch(session:paths:progress:)`, `streamLink(session:path:)`. The policy is `StoragePolicy(keepDays: 30, minFileBytes: 20 MiB, autoOffload: true)`.

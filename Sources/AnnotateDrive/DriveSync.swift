@@ -20,6 +20,14 @@ public struct DriveSync: Sendable {
         ])
     }
 
+    /// Parts given directly, for tests and for an app that builds its own engine.
+    public init(settings: AnnotateSettings, drive: DriveSettings, auth: GoogleAuth, engine: SyncEngine) {
+        self.settings = settings
+        self.drive = drive
+        self.auth = auth
+        self.engine = engine
+    }
+
     /// The destination of the configured sync mode. Nil when sync is off.
     public var destination: SyncDestination? { SyncDestination(settings.syncMode) }
 

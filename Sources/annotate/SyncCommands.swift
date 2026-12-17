@@ -9,7 +9,7 @@ import AnnotateDrive
 enum DriveCommands {
     static var all: [any ParsableCommand.Type] {
         #if os(macOS)
-        return [Sync.self]
+        return [Sync.self, Storage.self]
         #else
         return []
         #endif

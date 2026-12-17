@@ -131,3 +131,16 @@ extension DriveClient {
         }
     }
 }
+
+extension DriveClient {
+    /// One file with its size and MD5, or nil when Drive does not have it (or it is in the trash).
+    public func item(id: String) async throws -> DriveItem? {
+        let url = Self.url(Self.apiBase, "files/\(id)", ["fields": Self.itemFields + ",trashed", "supportsAllDrives": "true"])
+        let response = try await authorized { Self.jsonRequest(url, method: "GET", body: nil) }
+        if response.status == 404 { return nil }
+        struct Trashed: Decodable { var trashed: Bool? }
+        let checked = try http.check(response)
+        if (try? checked.json(Trashed.self))?.trashed == true { return nil }
+        return try checked.json(DriveItem.self)
+    }
+}
