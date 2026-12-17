@@ -23,7 +23,7 @@ struct ReviewView: View {
                     HStack(spacing: 0) {
                         if state.showTranscript {
                             // The guide stands at the top of the side panel, so the stage keeps its width.
-                            ReviewStage(model: model, state: state)
+                            stage(g.size.height)
                             VDivider()
                             VStack(spacing: 0) {
                                 if showsGuide {
@@ -37,14 +37,14 @@ struct ReviewView: View {
                             }
                             .frame(width: SessionsMetrics.panelWidth)
                         } else {
-                            stageRow
+                            stageRow(g.size.height)
                         }
                     }
                 } else {
                     VStack(spacing: 0) {
                         if state.showTranscript {
-                            ReviewStage(model: model, state: state)
-                                .frame(height: g.size.height * (showsGuide ? 0.62 : 0.54))
+                            let height = g.size.height * Self.stageShare(g.size.height, guide: showsGuide)
+                            stage(height).frame(height: height)
                             Rectangle().fill(Palette.hairline).frame(height: 1)
                             // The guide stands beside the side panel, below the stage, so the stage keeps the full width.
                             HStack(alignment: .top, spacing: 0) {
@@ -56,7 +56,7 @@ struct ReviewView: View {
                                 }
                             }
                         } else {
-                            stageRow
+                            stageRow(g.size.height)
                         }
                     }
                 }
@@ -68,6 +68,17 @@ struct ReviewView: View {
         .onChange(of: state.focus) { _, f in if f == .transcript { model.tab = .transcript } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Session: \(model.entry.displayTitle)")
+    }
+
+    /// The share of the height for the recording when the side panel is below it. A low window
+    /// gives it more: the title, the controls and the timeline take the same room in each window.
+    static func stageShare(_ height: CGFloat, guide: Bool) -> CGFloat { guide ? 0.62 : height < 620 ? 0.66 : 0.6 }
+
+    /// Below this height the recording needs the room of the speaker rows.
+    static let lowStage: CGFloat = 520
+
+    private func stage(_ height: CGFloat) -> some View {
+        ReviewStage(model: model, state: state, low: height < Self.lowStage)
     }
 
     private var showsGuide: Bool { model.entry.isDemo == true && state.demo.showGuide }
@@ -85,9 +96,9 @@ struct ReviewView: View {
     }
 
     /// The stage, and with no side panel the guide in a column at its right.
-    private var stageRow: some View {
+    private func stageRow(_ height: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            ReviewStage(model: model, state: state)
+            stage(height)
             if showsGuide {
                 guide
                     .padding(.top, 18).padding(.bottom, 18).padding(.trailing, AgentGuideCard.gap)
@@ -206,25 +217,27 @@ struct EditableTitle: View {
 struct ReviewStage: View {
     @Bindable var model: ReviewModel
     let state: SessionsState
+    /// Little height: less air and no speaker rows, so that the recording stays large.
+    var low = false
 
     private var review: SessionReview { model.review }
     private var hasTimeline: Bool { model.player != nil || (!review.transcript.isEmpty || review.markers.count > 1) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: low ? 10 : 14) {
+            VStack(alignment: .leading, spacing: low ? 2 : 5) {
                 EditableTitle(entry: model.entry) { state.rename(model.entry, to: $0) }.id(model.entry.id)
                 SessionFacts(entry: model.entry, durationMs: review.durationMs)
             }
             picture.fills()
             if hasTimeline {
-                VStack(spacing: 10) {
+                VStack(spacing: low ? 6 : 10) {
                     if model.player != nil { PlaybackBar(model: model, state: state) }
-                    SpeakerTimeline(model: model)
+                    SpeakerTimeline(model: model, low: low)
                 }
             }
         }
-        .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 18)
+        .padding(.horizontal, 24).padding(.vertical, low ? 12 : 18)
     }
 
     @ViewBuilder private var picture: some View {
@@ -528,13 +541,15 @@ private struct PlaybackClock: View {
 // MARK: Timeline
 
 /// Moments, the playhead, and who spoke when. Click or drag to seek.
+/// In a low stage the speaker rows go away: the moments and the playhead stay.
 struct SpeakerTimeline: View {
     let model: ReviewModel
+    var low = false
     @State private var hoverMs: Int64?
     @State private var hoverMarker: String?
 
     private let lane: CGFloat = 8
-    private var hasLanes: Bool { !model.review.transcript.isEmpty }
+    private var hasLanes: Bool { !low && !model.review.transcript.isEmpty }
     private var labelWidth: CGFloat { hasLanes ? 132 : 0 }
 
     var body: some View {
@@ -552,7 +567,7 @@ struct SpeakerTimeline: View {
             }
         }
         .overlay(alignment: .topLeading) { seekSurface }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, 14).padding(.vertical, low ? 8 : 12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
         .accessibilityElement(children: .contain)

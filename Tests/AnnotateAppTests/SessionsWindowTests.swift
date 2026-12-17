@@ -1,5 +1,6 @@
 import AnnotateCore
 import AppKit
+import AVKit
 import SwiftUI
 import XCTest
 @testable import AnnotateApp
@@ -812,6 +813,25 @@ final class SessionsWindowTests: XCTestCase {
         try keep(stepped, "session-next.png")
         // Open and close many times: each view stops its watch before it goes.
         for _ in 0..<3 { await state.open(first.entry); host.layoutSubtreeIfNeeded(); state.closeSession(); host.layoutSubtreeIfNeeded() }
+    }
+
+    /// In a small window the recording was 15 pt high: the title, the controls and the speaker rows took the rest.
+    func testTheRecordingStaysLargeInASmallWindow() async throws {
+        let state = await openState()
+        XCTAssertNotNil(state.review?.player)
+        func player(_ view: NSView) -> NSView? { view is AVPlayerView ? view : view.subviews.lazy.compactMap(player).first }
+        for (name, size, least) in [("smallest", CGSize(width: 820, height: 560), CGFloat(130)),
+                                    ("narrow", CGSize(width: 840, height: 820), 250),
+                                    ("low", CGSize(width: 1320, height: 560), 300),
+                                    ("large", CGSize(width: 1320, height: 820), 400)] {
+            let host = Self.host(SessionsRootView(state: state), size: size)
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+            let height = try XCTUnwrap(player(host), name).frame.height
+            print("Recording height \(name) \(Int(size.width)) x \(Int(size.height)): \(Int(height)) pt")
+            XCTAssertGreaterThanOrEqual(height, least, "\(name): \(size)")
+            try snap(state, "recording-\(name)", size: size)
+        }
     }
 
     func testAnotherListOpensAtItsTop() async throws {
