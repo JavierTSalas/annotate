@@ -79,7 +79,10 @@ func folderURL(_ path: String) -> URL {
 }
 
 func printJSON<T: Encodable>(_ value: T) throws {
-    print(String(decoding: try AnnotateJSON.encoder().encode(value), as: UTF8.self))
+    // Write straight to the file descriptor, so a redirect gets the JSON even if the process ends early.
+    var data = try AnnotateJSON.encoder().encode(value)
+    data.append(0x0A)
+    FileHandle.standardOutput.write(data)
 }
 
 struct Sessions: ParsableCommand {
