@@ -131,8 +131,11 @@ private func hotkeyEventHandler(_ call: EventHandlerCallRef?, _ event: EventRef?
     let pressed = kind == UInt32(kEventHotKeyPressed)
     let id = hotKeyID.id
     let time = GetEventTime(event)
+    // A plain address is Sendable. The raw pointer is not.
+    let address = UInt(bitPattern: userData)
     let handled = MainActor.assumeIsolated {
-        let center = Unmanaged<HotkeyCenter>.fromOpaque(userData).takeUnretainedValue()
+        guard let pointer = UnsafeMutableRawPointer(bitPattern: address) else { return false }
+        let center = Unmanaged<HotkeyCenter>.fromOpaque(pointer).takeUnretainedValue()
         return center.handle(id: id, pressed: pressed, eventTime: time)
     }
     return handled ? OSStatus(noErr) : OSStatus(eventNotHandledErr)
