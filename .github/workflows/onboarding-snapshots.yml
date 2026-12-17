@@ -2,23 +2,8 @@ name: Onboarding snapshots
 
 # Renders every onboarding step and Settings pane on macOS and keeps the
 # PNGs as a build artifact, so the UI can be reviewed without a Mac.
+# Not run on push. Start it by hand (Actions tab, "Run workflow").
 on:
-  push:
-    # Only the owner's branches and the base. A merge of the base into
-    # another thread's branch must not take a macOS runner for this.
-    branches:
-      - claude/project-thread-qc7tvt
-      - claude/project-thread-b5y76w
-      - "claude/onboarding-**"
-      - claude/project-thread-6q9s1f
-    paths:
-      - "Sources/AnnotateApp/Onboarding/**"
-      - "Sources/AnnotateApp/Settings/**"
-      - "Sources/AnnotateApp/Permissions/**"
-      - "Sources/AnnotateApp/Notices/**"
-      - "Sources/AnnotateApp/Cues/**"
-      - "Tests/AnnotateOnboardingTests/**"
-      - ".github/workflows/onboarding-snapshots.yml"
   workflow_dispatch:
 
 concurrency:
