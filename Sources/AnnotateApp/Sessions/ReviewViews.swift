@@ -27,8 +27,10 @@ struct ReviewView: View {
                             VDivider()
                             VStack(spacing: 0) {
                                 if showsGuide {
-                                    guide.padding(AgentGuideCard.gap)
-                                        .frame(maxHeight: g.size.height * Self.guideShare, alignment: .top)
+                                    // As tall as the card, up to a share of the height.
+                                    CappedHeight(cap: g.size.height * Self.guideShare) {
+                                        guide.padding(AgentGuideCard.gap)
+                                    }
                                     Rectangle().fill(Palette.hairline).frame(height: 1)
                                 }
                                 panel
@@ -42,7 +44,7 @@ struct ReviewView: View {
                     VStack(spacing: 0) {
                         if state.showTranscript {
                             ReviewStage(model: model, state: state)
-                                .frame(height: g.size.height * (showsGuide ? 0.5 : 0.54))
+                                .frame(height: g.size.height * (showsGuide ? 0.62 : 0.54))
                             Rectangle().fill(Palette.hairline).frame(height: 1)
                             // The guide stands beside the side panel, below the stage, so the stage keeps the full width.
                             HStack(alignment: .top, spacing: 0) {
