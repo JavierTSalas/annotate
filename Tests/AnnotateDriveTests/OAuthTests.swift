@@ -305,6 +305,8 @@ final class DriveSettingsTests: XCTestCase {
         let saved = DriveSettings(clientId: "file-id", clientSecret: "file-secret")
         try saved.save(environment: env)
         XCTAssertEqual(DriveSettings.url(environment: env).path, dir.appendingPathComponent("drive.json").path)
+        let mode = try FileManager.default.attributesOfItem(atPath: DriveSettings.url(environment: env).path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(mode?.intValue, 0o600)
         XCTAssertEqual(DriveSettings.load(environment: env), saved)
         XCTAssertEqual(DriveSettings.load(environment: env).oauthClient, OAuthClient(id: "file-id", secret: "file-secret"))
 

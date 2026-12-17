@@ -90,6 +90,8 @@ public struct DriveSettings: Codable, Equatable, Sendable {
         let url = Self.url(environment: environment)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try AnnotateJSON.encoder().encode(self).write(to: url, options: .atomic)
+        // The file holds the client secret: owner read and write only.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     public var oauthClient: OAuthClient? {

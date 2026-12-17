@@ -36,16 +36,6 @@ public struct KeychainTokenStore: TokenStoring {
         return try AnnotateJSON.decoder().decode(OAuthTokens.self, from: data)
     }
 
-    /// A valid token whose grant includes `scope`. Throws an `.auth` error when
-    /// the person has not granted it yet: call `signIn(open:extraScopes:)` with it.
-    public func validAccessToken(requiring scope: String) async throws -> String {
-        guard let current = try tokens() else { throw DriveError.notSignedIn() }
-        if current.scope != nil, !current.grants(scope) {
-            throw DriveError(reason: "missing_scope", message: "Sign in again to allow \(scope)", kind: .auth)
-        }
-        return try await accessToken()
-    }
-
     public func save(_ tokens: OAuthTokens) throws {
         let data = try AnnotateJSON.encoder(pretty: false).encode(tokens)
         let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -140,6 +130,16 @@ public actor GoogleAuth {
         try store.save(fresh)
         cached = fresh
         return fresh.accessToken
+    }
+
+    /// A valid token whose grant includes `scope`. Throws an `.auth` error when
+    /// the person has not granted it yet: call `signIn(open:extraScopes:)` with it.
+    public func validAccessToken(requiring scope: String) async throws -> String {
+        guard let current = try tokens() else { throw DriveError.notSignedIn() }
+        if current.scope != nil, !current.grants(scope) {
+            throw DriveError(reason: "missing_scope", message: "Sign in again to allow \(scope)", kind: .auth)
+        }
+        return try await accessToken()
     }
 
     public func save(_ tokens: OAuthTokens) throws {
