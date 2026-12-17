@@ -172,7 +172,7 @@ final class NoticeCenter: NSObject {
     }
 
     static func isWindowInFront() -> Bool {
-        NSApp.isActive && SessionsWindow.shared?.window?.isKeyWindow == true
+        NSApp?.isActive == true && SessionsWindow.shared?.window?.isKeyWindow == true
     }
 
     // MARK: Permission

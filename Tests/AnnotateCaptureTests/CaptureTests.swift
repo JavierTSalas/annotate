@@ -408,6 +408,29 @@ final class RecorderTests: XCTestCase {
         XCTAssertGreaterThan(system.silenceFrames, 40_000)
     }
 
+    /// System audio that stops a little before the stop gets silence to the end of the video.
+    /// That padding is no break of the source, so the report lists no gap.
+    func testTheSilenceAtTheStopIsNoGap() async throws {
+        var options = SyntheticCaptureSource.Options()
+        options.systemAudioBreaks = [1.2...60]
+        var settings = RecordingSettings()
+        settings.microphone = false
+        settings.meetingAudio = false
+        let (recorder, _) = try makeRecorder(settings, options: options)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(1.5))
+        let result = try await recorder.stop()
+        let seconds = Double(result.durationMs) / 1000
+
+        for index in [1, 2] {
+            let s = try await samples(of: result.file, audioTrack: index)
+            XCTAssertEqual(Double(s.count) / 48_000, seconds, accuracy: 0.1, "track \(index) length")
+        }
+        let system = try XCTUnwrap(result.audio.first { $0.source == "system" })
+        XCTAssertGreaterThan(system.silenceFrames, 4_800, "the padding still counts as silence: \(system)")
+        XCTAssertEqual(system.gapsAt, [], "\(system)")
+    }
+
     /// The same click at the same host time in system audio and microphone
     /// must land at the same place in tracks 1, 2 and 3, read as a player
     /// reads them (edits applied). A real Mac showed system 0.5 s ahead.
