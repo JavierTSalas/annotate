@@ -34,7 +34,7 @@ extension TokenStoring {
 /// no-UI switch covers only the unlock dialog). Reading attributes needs no
 /// OK. So the item carries its writer's tag in `kSecAttrGeneric`, and
 /// `load()` reads the secret only when that tag is this program's own
-/// team signature. Otherwise it throws a `.keychain` error and reads nothing.
+/// signature: the same team and the same signing identifier. Otherwise it throws a `.keychain` error and reads nothing.
 /// Only `load(allowUI: true)`, on a path the person chose, reads anyway.
 ///
 /// A test process never gets near it: there is no sign-in to read, and a write fails. A test
@@ -75,9 +75,12 @@ public struct KeychainTokenStore: TokenStoring {
     static let authUIKey = "u_AuthUI"
     static let authUIFail = "u_AuthUIF"
 
-    /// "teamid:XXXXXXXXXX" when this program has a Developer ID or Apple
-    /// Development signature. The item's access list trusts every program of
-    /// that team, so a rebuild reads the item without a dialog.
+    /// "teamid:XXXXXXXXXX;id:app.annotate.Annotate" when this program has a
+    /// team signature. The access list of the item names the program that
+    /// made it, so the tag names that program, not only its team. A rebuild
+    /// with the same team and identifier keeps its designated requirement and
+    /// reads the item without a dialog. Another program of the team, such as
+    /// the CLI in the bundle, does not match and asks the app instead.
     public static func signingTag() -> String? {
         var code: SecCode?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
@@ -87,9 +90,10 @@ public struct KeychainTokenStore: TokenStoring {
         guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: UInt32(kSecCSSigningInformation)), &info)
                 == errSecSuccess,
               let dict = info as? [String: Any],
-              let team = dict[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty
+              let team = dict[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty,
+              let identifier = dict[kSecCodeInfoIdentifier as String] as? String, !identifier.isEmpty
         else { return nil }
-        return "teamid:\(team)"
+        return "teamid:\(team);id:\(identifier)"
     }
 
     /// True when a program with tag `writer` may read an item tagged `owner`
