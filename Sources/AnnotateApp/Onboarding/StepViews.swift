@@ -621,7 +621,7 @@ struct MicrophoneStep: View {
 
     private func trackRow(_ name: String, color: Color, live: Double?, seed: Double) -> some View {
         HStack(spacing: 16) {
-            Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(color).frame(width: 56, alignment: .leading)
+            Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(BrandTokens.label(color)).frame(width: 56, alignment: .leading)
             Waveform(color: color, live: live, seed: seed).frame(height: 34)
         }
     }
@@ -787,7 +787,7 @@ private struct DrivePicture: View {
                 DriveGlyph(symbol: symbol, checked: isConnected)
                 Text(place).font(BrandTokens.mono).foregroundStyle(BrandTokens.textSecondary)
                     .lineLimit(1).truncationMode(.middle)
-                Text("\(sample)/").font(BrandTokens.mono).foregroundStyle(BrandTokens.coral)
+                Text("\(sample)/").font(BrandTokens.mono).foregroundStyle(BrandTokens.coralText)
             }
             .padding(.horizontal, 24)
         }

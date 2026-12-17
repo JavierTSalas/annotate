@@ -25,6 +25,9 @@ enum BrandTokens {
     static let halo = Color(brandHex: 0x0D0D0F).opacity(0.55)
     static let paper = Color(brandHex: 0xF4F2EE)
 
+    /// The text form of a track color: coral text is darker in light mode.
+    static func label(_ color: Color) -> Color { color == coral ? coralText : color }
+
     /// Black in light mode, white in dark mode, at an opacity for each.
     static func line(light: Double, dark: Double) -> Color {
         Palette.dynamic(light: 0x000000, lightAlpha: light, dark: 0xFFFFFF, darkAlpha: dark)
