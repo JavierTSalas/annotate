@@ -272,13 +272,23 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(review.activeLine.map { review.review.transcript[$0].text }, "Hosting costs doubled since October.")
     }
 
+    // Every settings pane as a page of the window, in both looks. The panes are in two
+    // tests, so that the two halves run side by side.
+
     func testSettingsArePagesOfTheWindow() async throws {
+        try await snapSettingsPanes(half: 0)
+    }
+
+    func testTheOtherSettingsPanesArePagesOfTheWindow() async throws {
+        try await snapSettingsPanes(half: 1)
+    }
+
+    private func snapSettingsPanes(half: Int) async throws {
         let state = await libraryState()
-        for pane in SettingsWindow.Pane.allCases {
+        for (index, pane) in SettingsWindow.Pane.allCases.enumerated() where index % 2 == half {
             state.show(.settings(pane))
             XCTAssertEqual(state.page, .settings(pane))
-            // Dark only: OnboardingSnapshotTests.testEverySettingsPaneRenders draws each pane in both looks.
-            try snap(state, "settings-\(pane.rawValue)", looks: [("dark", .darkAqua)])
+            try snap(state, "settings-\(pane.rawValue)")
         }
         // Every entry of the search index names a pane that exists, and has a title once.
         XCTAssertEqual(Set(SettingsIndex.entries.map(\.title)).count, SettingsIndex.entries.count)
@@ -824,9 +834,8 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     /// Draws the window in both looks, and checks that no part stays blank.
-    private func snap(_ state: SessionsState, _ name: String, size: CGSize = CGSize(width: 1320, height: 820),
-                      looks: [(String, NSAppearance.Name)] = [("dark", .darkAqua), ("light", .aqua)]) throws {
-        for (look, appearance) in looks {
+    private func snap(_ state: SessionsState, _ name: String, size: CGSize = CGSize(width: 1320, height: 820)) throws {
+        for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             let png = try Self.png(Self.host(SessionsRootView(state: state), size: size, appearance: appearance))
             let holes = try Self.holes(png)
             XCTAssertLessThan(holes, 0.02, "\(name)-\(look): \(Int(holes * 100)) % of the window drew nothing")
