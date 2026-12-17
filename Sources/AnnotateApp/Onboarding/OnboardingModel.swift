@@ -67,6 +67,7 @@ final class OnboardingModel {
     private func stepChanged(from old: OnboardingStep) {
         persist()
         updateWatching()
+        if step == .context { browsers.refresh() }
     }
 
     private func persist() {
@@ -141,6 +142,22 @@ final class OnboardingModel {
             self.permissions.relaunch()
         }
     }
+
+    // MARK: Browsers
+
+    let browsers = BrowserAutomation.shared
+
+    func allowBrowsers() {
+        Task { @MainActor in
+            await browsers.requestAll()
+            guard step == .context, browsers.allGranted else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if step == .context { flow.update(permissions.facts) }
+        }
+    }
+
+    /// Moments keep the app and window title, but not the page.
+    func skipBrowsers() { next() }
 
     // MARK: Drive
 

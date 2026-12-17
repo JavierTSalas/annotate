@@ -172,6 +172,10 @@ private struct RecordingPane: View {
                 Picker("Moment ends after a pause of", selection: store.binding(\.momentGapMs)) {
                     ForEach(gapChoices, id: \.1) { Text($0.0).tag($0.1) }
                 }
+                Toggle(isOn: store.binding(\.captureMomentContext)) {
+                    Text("Save where each moment was")
+                    Text("The app, the window title and the web page.")
+                }
             } header: { Text("Moments") } footer: {
                 Text("A moment is one burst of strokes. Annotate saves a screenshot at its end.")
             }
@@ -327,6 +331,7 @@ enum DriveFolderLocator {
 
 private struct PermissionsPane: View {
     @State private var center = PermissionCenter.shared
+    @State private var browsers = BrowserAutomation.shared
 
     var body: some View {
         Form {
@@ -335,9 +340,39 @@ private struct PermissionsPane: View {
             } footer: {
                 Text("Drawing needs no permission. Recording needs Screen Recording. Your voice needs Microphone.")
             }
+            Section {
+                ForEach(browsers.installed) { browser in BrowserPermissionRow(browser: browser, automation: browsers) }
+            } header: { Text("Web pages") } footer: {
+                Text("Automation lets a moment save the address of the page in each browser.")
+            }
         }
-        .onAppear { center.beginWatching() }
+        .onAppear { center.beginWatching(); browsers.refresh() }
         .onDisappear { center.endWatching() }
+    }
+}
+
+struct BrowserPermissionRow: View {
+    let browser: BrowserAutomation.Browser
+    let automation: BrowserAutomation
+
+    var body: some View {
+        let status = automation.status(browser)
+        let granted = status == .granted
+        HStack(spacing: 12) {
+            Image(nsImage: automation.icon(browser)).resizable().frame(width: 24, height: 24)
+            Text(browser.name)
+            Spacer()
+            HStack(spacing: 6) {
+                Circle().fill(granted ? Color.green : BrandTokens.coral).frame(width: 7, height: 7)
+                Text(status.label).font(.callout).foregroundStyle(.secondary)
+            }
+            if status == .denied {
+                Button("Open Settings") { automation.openSystemSettings() }
+            } else if !granted {
+                Button("Allow") { Task { await automation.requestAll() } }
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

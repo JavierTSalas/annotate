@@ -30,13 +30,14 @@ struct OnboardingView: View {
         case .hotkey: HotkeyStep(model: model)
         case .screenRecording: ScreenRecordingStep(model: model)
         case .microphone: MicrophoneStep(model: model)
+        case .context: ContextStep(model: model)
         case .drive: DriveStep(model: model)
         case .meetTip: MeetTipStep(model: model)
         }
     }
 }
 
-/// Progress dots and "STEP 2 OF 6".
+/// Progress dots and "STEP 2 OF 7".
 struct StepHeader: View {
     let step: OnboardingStep
 
@@ -51,13 +52,13 @@ struct StepHeader: View {
             }
             .animation(BrandTokens.easeOut, value: step)
             Spacer()
-            Text("STEP \(step.number) OF 6")
+            Text("STEP \(step.number) OF \(OnboardingStep.count)")
                 .font(BrandTokens.label)
                 .tracking(12 * 0.14)
                 .foregroundStyle(BrandTokens.textSecondary)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(step.number) of 6")
+        .accessibilityLabel("Step \(step.number) of \(OnboardingStep.count)")
     }
 }
 

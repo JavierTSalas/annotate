@@ -83,8 +83,11 @@ final class PermissionCenter {
     }
 
     var facts: OnboardingFacts {
-        OnboardingFacts(screenRecordingGranted: screenRecording == .granted, microphoneGranted: microphone == .granted,
-                        driveConnected: SettingsStore.shared.settings.syncMode != .off)
+        let settings = SettingsStore.shared.settings
+        return OnboardingFacts(screenRecordingGranted: screenRecording == .granted,
+                               microphoneGranted: microphone == .granted,
+                               driveConnected: settings.syncMode != .off,
+                               browsersReady: !settings.captureMomentContext || BrowserAutomation.shared.allGranted)
     }
 
     func refresh() {

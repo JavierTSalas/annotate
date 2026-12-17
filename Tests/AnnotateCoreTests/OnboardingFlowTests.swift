@@ -2,10 +2,20 @@ import XCTest
 @testable import AnnotateCore
 
 final class OnboardingFlowTests: XCTestCase {
-    func testSixStepsWithDrawingFirst() {
-        XCTAssertEqual(OnboardingStep.allCases.count, 6)
+    func testSevenStepsWithDrawingFirst() {
+        XCTAssertEqual(OnboardingStep.count, 7)
         XCTAssertEqual(OnboardingStep.allCases.first, .draw)
-        XCTAssertEqual(OnboardingStep.meetTip.number, 6)
+        XCTAssertEqual(OnboardingStep.context.number, 5)
+        XCTAssertEqual(OnboardingStep.meetTip.number, 7)
+        XCTAssertTrue(OnboardingStep.context.isOptional)
+    }
+
+    func testReadyBrowsersPassOverTheContextStep() {
+        var flow = OnboardingFlow(start: .microphone, facts: .init(microphoneGranted: false, browsersReady: true))
+        flow.advance()
+        XCTAssertEqual(flow.step, .drive)
+        flow.back()
+        XCTAssertEqual(flow.step, .microphone)
     }
 
     func testDrawingIsNeededBeforeNext() {
@@ -21,7 +31,7 @@ final class OnboardingFlowTests: XCTestCase {
     func testGrantedStepsArePassedOver() {
         var flow = OnboardingFlow(start: .hotkey, facts: .init(screenRecordingGranted: true, microphoneGranted: true))
         flow.advance()
-        XCTAssertEqual(flow.step, .drive)
+        XCTAssertEqual(flow.step, .context)
         flow.back()
         XCTAssertEqual(flow.step, .hotkey)
     }
@@ -29,7 +39,7 @@ final class OnboardingFlowTests: XCTestCase {
     func testAGrantOnTheCurrentStepMovesOn() {
         var flow = OnboardingFlow(start: .microphone)
         flow.update(.init(microphoneGranted: true))
-        XCTAssertEqual(flow.step, .drive)
+        XCTAssertEqual(flow.step, .context)
     }
 
     func testTheLastStepFinishes() {
