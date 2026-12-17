@@ -206,11 +206,15 @@
       "audio_tracks" : [
         {
           "index" : 1,
+          "source" : "mix"
+        },
+        {
+          "index" : 2,
           "source" : "system",
           "speaker" : "others"
         },
         {
-          "index" : 2,
+          "index" : 3,
           "source" : "microphone",
           "speaker" : "me"
         }
