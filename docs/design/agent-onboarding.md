@@ -36,6 +36,16 @@ minutes, without reading documentation.**
 Every step can be skipped, the guide can be closed and reopened ("Agent guide" in the review header of the
 demo), and nothing in it is modal.
 
+Built in Core: `AgentGuide` (`AnnotateCore/Demo/AgentGuide.swift`) is the model of the guide, a pure function
+of `AgentGuide.Input`. It gives the four cards (`Card`, with `State` and `Action`), `current`, `dots`, the
+five rows of step 4 (`CheckRow`, with a hint on the first open check), `checksLine`, `stallHint` (the 45 s
+hint of section 3), `finish`, the prompt and the expected answer. `AgentGuide.entry(_:demoAdded:agentConnected:)`
+gives the words and the action of each entry point (`Entry`). The app draws what the model gives.
+An agent can do the work at any time: when check 1 passes, the guide goes to step 4, and when all five
+pass, the guide is complete. `AgentLiveLine` (`AnnotateCore/Demo/AgentLiveLine.swift`) gives the live line
+("Claude Code · reading moment 3…") and "Claude Code is working…" from `agent-activity.json`, for 30 s
+after a call. For the number, each entry of that file has an optional `hint`.
+
 ## 2. The demo meeting (hardcoded)
 
 Title: **The Great Snack Budget Review**. 1 min 20 s. People: Priya Raman (Finance), Otto Lindqvist (Office
