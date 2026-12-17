@@ -18,9 +18,29 @@ and saves each drawing as a timestamped moment that you and your agents can find
 
 ---
 
-> **Status: early build.** The session format, the core rules and the session CLI work and are tested.
-> Screen and audio capture is in review. The menu bar app, the transcript and Drive sync are in progress.
-> Each page marks what is **Available**, **In review** or **Planned**. See [`docs/workstreams.md`](docs/workstreams.md).
+> **Status: early build.** The menu bar app (ink, hotkey, wheel, bar), onboarding, settings, capture, the on-device transcript and the agent tools are merged.
+> Drive sync and the meeting review page are in review. See [`docs/workstreams.md`](docs/workstreams.md).
+
+## Screenshots
+
+Onboarding takes less than a minute. Drawing comes first, because it needs no permission.
+
+<table>
+  <tr>
+    <td><img src="docs/guide/images/onboarding-1-draw.png" alt="Onboarding step 1: draw something" width="400"></td>
+    <td><img src="docs/guide/images/onboarding-2-hotkey.png" alt="Onboarding step 2: your hotkey" width="400"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/guide/images/onboarding-3-screen_recording.png" alt="Onboarding step 3: allow Screen Recording" width="400"></td>
+    <td><img src="docs/guide/images/onboarding-6-meet_tip.png" alt="Onboarding step 6: share your entire screen in Meet" width="400"></td>
+  </tr>
+</table>
+
+Settings: hotkey, wheel hold, ink fade time, color and width.
+
+<p><img src="docs/guide/images/settings-general-dark.png" alt="Settings, General pane" width="400"></p>
+
+These images are rendered by the app's own SwiftUI views in CI (`.github/workflows/onboarding-snapshots.yml`). Captures of ink on screen, the floating bar, the wheel and the sessions window follow from a real Mac.
 
 ## Why
 
@@ -73,10 +93,10 @@ The full steps, including the first-launch permissions, are in [Install](docs/gu
 
 ## Quick start (60 s)
 
-1. **Open Annotate.** Onboarding starts in the playground. Draw something. No permission is needed yet. *(Planned)*
-2. **Press ⌃⌥A.** The pen goes live. Draw over any app. Press Esc to stop. *(Planned)*
-3. **Hold ⌃⌥A.** The wheel opens at the cursor: Pencil, Eraser, Undo, Redo, Clear all. Flick and release. *(Planned)*
-4. **Click Record** in the menu bar or the floating bar. Allow Screen Recording and Microphone once. *(In review: `annotate capture record`)*
+1. **Open Annotate.** Onboarding starts in the playground. Draw something. No permission is needed yet.
+2. **Press ⌃⌥A.** The pen goes live. Draw over any app. Press Esc to stop.
+3. **Hold ⌃⌥A.** The wheel opens at the cursor: Pencil, Eraser, Undo, Redo, Clear all. Flick and release.
+4. **Click Record** in the menu bar or the floating bar. Allow Screen Recording and Microphone once.
 5. **In Google Meet, share "Entire screen".** A tab or window share hides your ink from the others.
 6. **Stop.** Open the session folder. Open `SESSION.md`. Each moment has its screenshot, its video offset and what was said.
 
