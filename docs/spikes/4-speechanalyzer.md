@@ -47,6 +47,7 @@ Record:
 - Mac: MacBook Air, Apple silicon, macOS 26.2, Swift 6.2.1.
 - Locales: 9 English locales installed, 30 supported. No download was needed for en-US.
 - Short clip: a 7.2 s clip gave 4 correct lines in 0.8 s (real-time factor 0.11).
+- Real 62 s recording, microphone track: 6 lines, all text correct, 62 s of audio in 1.0 s, time error 0 s on 3 of 3 sentences.
 - Prompts: none. The CLI transcribed with no Speech Recognition prompt.
 - E2E test (`ANNOTATE_SPEECH_E2E=1`): pass.
 - Speed for 1 h: PENDING.
@@ -60,7 +61,7 @@ Record:
   It gives final results only (no volatile results) and word time ranges. This is the offline configuration for files.
 - Run at `.utility` priority. Transcription starts after the recording stops.
 - Copy each audio track to a 16 kHz mono CAF file first (`AVAudioExtractor`). It reads any track by index, keeps the start offset of the track, and measures the peak. A silent track (a source that was off) is skipped.
-- Choose tracks by `source`, never by index. Skip the `mix`. The microphone is `me`; every other source is `others`. If a dedicated meeting track (Google Meet audio only) is added later, it replaces the system track for `others`, so lines are not doubled.
+- Choose tracks by `source`, never by index. Skip the `mix`. The microphone is `me`; every other source is `others`. When a `meeting` track (the meeting app alone, for example Google Meet) has sound, it is read for `others` in place of `system`, so lines are not doubled. A silent `meeting` track falls back to `system`.
 - Cut lines at a sentence end, at a pause of 1.2 s, or at 20 s. Short lines make `said_around` precise.
 - Download the model when it is missing, with progress. An unsupported language is an error that lists the supported ones and says how to change `transcriptLocale`.
 

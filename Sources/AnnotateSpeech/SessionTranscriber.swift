@@ -36,24 +36,41 @@ public protocol AudioExtracting: Sendable {
 /// Rules:
 /// - The playback mix (`mix`) is never read: it repeats the other tracks.
 /// - The microphone is speaker `me`. Every other source is speaker `others`.
-/// - When a recording has a dedicated meeting-app track (for example Google
-///   Meet only) and a full system-audio track, the meeting track wins: system
-///   audio already contains the meeting, so reading both would double each line.
+/// - When a recording has a `meeting` track (the meeting app alone, for
+///   example Google Meet in a browser), it is read for `others` in place of
+///   `system`: system audio already contains the meeting, so reading both
+///   would double each line, and the meeting track has no notification sounds
+///   or music. If the meeting track is silent (the app was not found),
+///   `system` is read instead.
 /// - A recording with no track list is an early recording: track 1 is system
 ///   audio, track 2 is the microphone. New recordings use `AudioTrack.standard`.
 public enum TrackPlan {
-    public static func tracks(for recording: Recording) -> [AudioTrack] {
+    /// One speaker side: the tracks to try, best first. The first track that
+    /// is not silent is used.
+    public struct Choice: Sendable, Equatable {
+        public var speaker: Speaker
+        public var tracks: [AudioTrack]
+    }
+
+    public static func choices(for recording: Recording) -> [Choice] {
         let listed = recording.audioTracks.isEmpty
             ? [AudioTrack(index: 1, source: .system, speaker: .others),
                AudioTrack(index: 2, source: .microphone, speaker: .me)]
             : recording.audioTracks
         let readable = listed.filter { $0.source != .mix }
-        // A source that is not system audio and not the microphone is a
-        // dedicated meeting track (planned: Google Meet audio only).
-        let hasDedicatedOthers = readable.contains { $0.source != .system && $0.source != .microphone }
-        return readable
-            .filter { !(hasDedicatedOthers && $0.source == .system) }
-            .sorted { $0.index < $1.index }
+        let mine = readable.filter { $0.source == .microphone }.sorted { $0.index < $1.index }
+        let rank: (AudioTrack) -> Int = { $0.source == .meeting ? 0 : ($0.source == .system ? 2 : 1) }
+        let theirs = readable.filter { $0.source != .microphone }
+            .sorted { (rank($0), $0.index) < (rank($1), $1.index) }
+        var out: [Choice] = []
+        if !theirs.isEmpty { out.append(Choice(speaker: .others, tracks: theirs)) }
+        if !mine.isEmpty { out.append(Choice(speaker: .me, tracks: mine)) }
+        return out
+    }
+
+    /// The first track of each choice: what is read when no track is silent.
+    public static func tracks(for recording: Recording) -> [AudioTrack] {
+        choices(for: recording).compactMap(\.tracks.first).sorted { $0.index < $1.index }
     }
 
     /// The speaker for a track. The microphone is always `me`; every other
@@ -183,14 +200,18 @@ public struct OnDeviceTranscriber: AudioTranscribing {
         var tracks: [TranscriptionReport.Track] = []
         for recording in recordings {
             let media = folder.appendingPathComponent(recording.file)
-            for track in TrackPlan.tracks(for: recording) {
-                let speaker = TrackPlan.speaker(for: track)
-                let result = try await transcribe(media: media, audioTrackIndex: track.index, speaker: speaker,
-                                                  recordingStartedAt: recording.startedAt)
-                if speaker == .me { mine += result.segments } else { theirs += result.segments }
-                tracks.append(.init(recording: recording.file, index: track.index, source: track.source.rawValue,
-                                    speaker: speaker, audioMs: result.audio.durationMs,
-                                    segments: result.segments.count, skippedAsSilent: result.audio.isSilent))
+            for choice in TrackPlan.choices(for: recording) {
+                for (n, track) in choice.tracks.enumerated() {
+                    let result = try await transcribe(media: media, audioTrackIndex: track.index,
+                                                      speaker: choice.speaker, recordingStartedAt: recording.startedAt)
+                    tracks.append(.init(recording: recording.file, index: track.index, source: track.source.rawValue,
+                                        speaker: choice.speaker, audioMs: result.audio.durationMs,
+                                        segments: result.segments.count, skippedAsSilent: result.audio.isSilent))
+                    // A silent track falls back to the next one of the same side.
+                    if result.audio.isSilent, n < choice.tracks.count - 1 { continue }
+                    if choice.speaker == .me { mine += result.segments } else { theirs += result.segments }
+                    break
+                }
             }
         }
 
