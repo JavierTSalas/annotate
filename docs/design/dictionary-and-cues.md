@@ -80,8 +80,33 @@ Each term: `text`, `sounds_like` (misheard forms seen), `kind` (person, product,
    (only tokens that look like names: CamelCase, ALLCAPS, words with digits, words not in the system lexicon).
 3. What is said: tokens the recognizer gave low confidence, and words next to a correction.
 4. Corrections: when the person edits a transcript line, the pair (heard → meant) is learned at once.
-5. AI pass (provider of section 1, optional): given the term candidates and transcript excerpts, return
+5. **Agent work, the strongest signal.** What an agent writes into a session through the work tools
+   (`work.json` / `WORK.md`: the summary, action item titles and notes, screen names, themes, the work log)
+   is treated as checked: the agent saw the screenshots and the context, and it knows the transcript can
+   be wrong. Every name-like token in agent text becomes `active` at once, with source `agent` and a link
+   to the item it came from. When an agent word sounds like a transcript token near the same moment
+   (edit distance on a phonetic key), the transcript token is stored as its `sounds_like`, so the next
+   recognition and the replace pass get it right. The library watches `work.json`, so this runs as soon
+   as the agent writes, not at the next launch. Screenshots count the same way when the agent names what
+   is on them (`screen_name`), and OCR of the screenshots stays a source of its own (item 2).
+6. AI pass (provider of section 1, optional): given the term candidates and transcript excerpts, return
    structured `{term, kind, sounds_like[], confidence, evidence}`. It proposes; it never edits text alone.
+
+**The agent can read and write the dictionary** (MCP server and CLI, same rules for both):
+- `read_dictionary` (filter by state, kind, text): the terms with `sounds_like`, sources and uses.
+- `add_dictionary_term` (`text`, `kind`, `sounds_like[]`, `evidence`: session + moment or line): active at
+  once, source `agent`. `update_dictionary_term` (rename, add `sounds_like`, change kind, set `ignored`).
+- `correct_transcript` (`session`, `line` or time, `from`, `to`, optional `term`): fixes one place, keeps
+  `original_text`, and teaches the pair. This is the only way an agent changes transcript text.
+- `read_transcript`, `read_timeline`, `read_moment` and `SESSION.md` say in one line that the transcript
+  is machine-made and may mishear names and technical words, attach the dictionary terms that occur in
+  the range, and mark corrected words, so the agent trusts screenshots over words where they differ.
+- Limits: an agent cannot delete a term the person pinned or typed, and cannot un-ignore a term the person
+  ignored; it gets a clear tool error instead. Every agent change is in the Dictionary view under
+  "Added by agents" with its evidence and Undo, and counts toward the "new words" notification.
+- CLI twins: `annotate dictionary list|add|update|remove|export`, `annotate transcript fix`.
+- Docs: `docs/agents.md` gets a "Dictionary" section, and the tool descriptions tell the agent when to
+  call them ("when a screenshot shows a name the transcript spells differently").
 
 **How terms are used**:
 - Before recognition: active terms go to the engine as vocabulary.
@@ -92,7 +117,7 @@ Each term: `text`, `sounds_like` (misheard forms seen), `kind` (person, product,
 - Search: active terms and their `sounds_like` forms are search synonyms.
 
 **Self-updating rules**: a candidate seen in 2 sessions or from 2 sources becomes `suggested`; a person,
-or a term the person accepts or types, is `active` at once; a suggested term unused for 60 days fades out;
+a term from agent work, or a term the person accepts or types, is `active` at once; a suggested term unused for 60 days fades out;
 `ignored` never comes back. Caps: 500 active terms, so the vocabulary stays effective.
 
 **UI** (sidebar item "Dictionary", onboarding card style):
@@ -150,5 +175,8 @@ guide all build from it. A gallery test renders every component in light and dar
 
 - Provider tests with fake transports: schema validation, repair turn, timeout, each provider's request shape.
 - Dictionary tests: learning rules, fade-out, deterministic replace keeps case and boundaries, undo.
+- Agent tests over JSON-RPC: a term added by `add_action_item` text shows up active with source `agent`;
+  `add_dictionary_term`, `update_dictionary_term` and `correct_transcript` round-trip; the limits return
+  tool errors; `read_transcript` carries the note and the terms. `sessions verify` still passes after each.
 - Every new interaction under 200 ms on a 200-session library and a 500-term dictionary.
 - Accessibility: labels, keyboard for every dictionary action, contrast test covers new colors.
