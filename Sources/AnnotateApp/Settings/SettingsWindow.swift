@@ -2,12 +2,10 @@ import AnnotateCore
 import AppKit
 import SwiftUI
 
-/// The Settings window: toolbar tabs, as in the system apps.
-///
-/// Workstream A calls `SettingsWindow.show()` from the menu.
+/// The settings. They are pages of the one window, in its sidebar.
 @MainActor
 enum SettingsWindow {
-    enum Pane: String, CaseIterable {
+    enum Pane: String, CaseIterable, Hashable, Sendable {
         case general, recording, meetings, sync, permissions
 
         var title: String {
@@ -15,8 +13,19 @@ enum SettingsWindow {
             case .general: return "General"
             case .recording: return "Recording"
             case .meetings: return "Meetings"
-            case .sync: return "Sessions"
+            case .sync: return "Sessions & Drive"
             case .permissions: return "Permissions"
+            }
+        }
+
+        /// One line under the title.
+        var detail: String {
+            switch self {
+            case .general: return "The pen, the ink and the look of Annotate."
+            case .recording: return "What a recording keeps, and how it turns into words."
+            case .meetings: return "What happens when a call starts and when it ends."
+            case .sync: return "Names, where sessions live, and the copy in Google Drive."
+            case .permissions: return "What macOS lets Annotate see and hear."
             }
         }
 
@@ -25,53 +34,43 @@ enum SettingsWindow {
             case .general: return "gearshape"
             case .recording: return "record.circle"
             case .meetings: return "video"
-            case .sync: return "externaldrive.badge.icloud"
+            case .sync: return "cloud"
             case .permissions: return "hand.raised"
             }
         }
     }
 
-    private static var window: NSWindow?
-    private static var tabs: NSTabViewController?
-
-    /// Signs in to Google for Drive sync. Workstream C sets it. Returns the account name.
+    /// Signs in to Google for Drive sync. Returns the account name.
     static var connectGoogleDrive: (@MainActor () async throws -> String?)?
 
-    static var isVisible: Bool { window?.isVisible ?? false }
-
-    /// Shows the window, or brings it to the front. Opens `pane` when given.
+    /// Opens the window on a settings page.
     static func show(_ pane: Pane? = nil) {
-        if window == nil { makeWindow() }
-        if let pane, let tabs, let i = Pane.allCases.firstIndex(of: pane) { tabs.selectedTabViewItemIndex = i }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        SessionsWindow.show(root: MainMenu.shared.sessionsRoot?() ?? SettingsStore.shared.settings.sessionsRootURL)
+        guard let state = SessionsWindow.shared?.state else { return }
+        if let pane { state.show(.settings(pane)) } else if case .settings = state.page, !state.isSessionOpen {} else { state.show(.settings(.general)) }
     }
+}
 
-    static func close() { window?.close() }
+/// One settings page: the title, then the cards.
+struct SettingsPage: View {
+    let pane: SettingsWindow.Pane
+    let state: SessionsState
+    var leading: CGFloat = 0
 
-    private static func makeWindow() {
-        let store = SettingsStore.shared
-        let tabs = NSTabViewController()
-        tabs.tabStyle = .toolbar
-        tabs.canPropagateSelectedChildViewControllerTitle = true
-        for pane in Pane.allCases {
-            let host = NSHostingController(rootView: SettingsPaneView(pane: pane, store: store))
-            host.sizingOptions = [.preferredContentSize]
-            host.title = pane.title
-            let item = NSTabViewItem(viewController: host)
-            item.label = pane.title
-            item.image = NSImage(systemSymbolName: pane.symbol, accessibilityDescription: pane.title)
-            tabs.addTabViewItem(item)
+    var body: some View {
+        VStack(spacing: 0) {
+            HeaderRow(line: false) { Color.clear.frame(width: leading, height: 1); Spacer() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    PageTitle(pane.title, detail: pane.detail)
+                    SettingsPaneView(pane: pane, store: state.settings, state: state)
+                }
+                .frame(maxWidth: 640, alignment: .leading)
+                .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 48)
+                .frame(maxWidth: .infinity)
+            }
+            .id(pane)
         }
-        let w = NSWindow(contentViewController: tabs)
-        w.styleMask = [.titled, .closable]
-        w.isReleasedWhenClosed = false
-        w.toolbarStyle = .preference
-        w.identifier = NSUserInterfaceItemIdentifier("annotate.settings")
-        w.setFrameAutosaveName("AnnotateSettings")
-        w.center()
-        window = w
-        self.tabs = tabs
-        WindowLift.track(w)
+        .background(Palette.ground, ignoresSafeAreaEdges: [])
     }
 }

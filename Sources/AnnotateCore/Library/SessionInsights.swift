@@ -309,12 +309,15 @@ public struct ClaudeCodeRunner: Sendable {
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case off
+        /// The setting keeps the words on this Mac. Claude Code must not get them.
+        case notForClaude
         case exit(Int32, String)
         case timeout
 
         public var description: String {
             switch self {
             case .off: return "Insights are off. Set session_insights_model to haiku or sonnet."
+            case .notForClaude: return "This setting keeps the words on this Mac. Nothing was sent to Claude Code."
             case .exit(let code, let err): return "Claude Code stopped with code \(code). \(err)"
             case .timeout: return "Claude Code did not answer in time."
             }
@@ -332,6 +335,7 @@ public struct ClaudeCodeRunner: Sendable {
     /// Sends the prompt and returns standard output.
     public func run(prompt: String) async throws -> Data {
         guard model != .off else { throw Failure.off }
+        guard model.usesClaude else { throw Failure.notForClaude }
         let exe = executable, args = arguments, limit = timeout
         return try await Task.detached(priority: .utility) {
             let work = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-insights-\(UUID().uuidString)")

@@ -2,10 +2,10 @@ import AnnotateCore
 import AppKit
 import SwiftUI
 
-/// The Sessions window: a sidebar to organize, the list of sessions, and the
-/// review of the selected one, with its transcript at the side.
+/// The one window of Annotate: the library, one open session, the calendar, the
+/// storage page and the settings, with the sidebar at the left.
 ///
-/// The menu bar item and the Dock icon open it through `AppHooks.openSessions`.
+/// The menu bar item, the Dock icon and ⌘, open it.
 /// The window is made once and kept, so a second open is instant.
 @MainActor
 final class SessionsWindow: NSWindowController, NSWindowDelegate {
@@ -14,6 +14,7 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     let library: LibraryModel
     let state: SessionsState
     private var keyMonitor: Any?
+    private var buttons: WindowButtons?
 
     /// Opens the window on `root`, or brings it to the front.
     static func show(root: URL) {
@@ -22,7 +23,7 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
             return
         }
         shared?.close()
-        let window = SessionsWindow(root: root)
+        let window = SessionsWindow(root: root, indexURL: SessionLibrary.defaultIndexURL(root: root))
         shared = window
         window.present()
     }
@@ -31,21 +32,53 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     /// as fast as the next ones. Nothing shows.
     static func prewarm(root: URL) {
         guard shared == nil else { return }
-        let window = SessionsWindow(root: root)
+        let window = SessionsWindow(root: root, indexURL: SessionLibrary.defaultIndexURL(root: root))
         shared = window
         window.window?.contentView?.layoutSubtreeIfNeeded()
-        Task { await window.library.refresh() }
+        Task {
+            await window.library.restore()
+            await window.library.refresh()
+            await warmUp(window.state)
+        }
     }
 
-    init(root: URL, syncQueueURL: URL? = SessionLibrary.defaultSyncQueueURL) {
-        library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: syncQueueURL))
-        state = SessionsState(library: library)
+    /// True while the pen is on or a recording runs. Then nothing else takes the main thread.
+    static var isBusy: () -> Bool = { RecordingStatus.shared.since != nil }
+
+    /// Builds each page once, off screen: SwiftUI needs two to three times longer for
+    /// the first one of a kind. One page at a time, with a pause between them.
+    static func warmUp(_ state: SessionsState, pause: Duration = .milliseconds(120)) async {
+        func build<V: View>(_ view: V) async {
+            while isBusy() { try? await Task.sleep(for: .seconds(2)) }
+            let host = makeContent(view.tint(Palette.coral).foregroundStyle(Palette.text))
+            host.frame = NSRect(x: 0, y: 0, width: 1080, height: 820)
+            host.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: pause)
+        }
+        for pane in SettingsWindow.Pane.allCases { await build(SettingsPage(pane: pane, state: state)) }
+        await build(StorageView(model: state.storage) { _ in })
+        await build(CalendarWeekView(model: state.calendar) { _ in })
+        guard let entry = state.library.visible.first(where: { $0.entry.hasRecording && $0.entry.hasTranscript })?.entry ?? state.library.visible.first?.entry
+        else { return }
+        let folder = entry.folder
+        guard let review = await Task.detached(priority: .utility, operation: { try? SessionReview(folder: folder) }).value else { return }
+        let model = ReviewModel(review: review, entry: entry)
+        await build(ReviewStageWarmUp(model: model, state: state))
+        model.close()
+    }
+
+    init(root: URL, syncQueueURL: URL? = SessionLibrary.defaultSyncQueueURL, indexURL: URL? = nil, live: Bool = true) {
+        library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: syncQueueURL, indexURL: indexURL))
+        state = live
+            ? SessionsState(library: library, agendaURL: SessionLibrary.defaultIndexURL(root: root).deletingPathExtension().appendingPathExtension("agenda.json"))
+            : SessionsState(library: library, calendarAccess: nil, background: false)
         let window = Self.makeWindow()
-        window.contentView = NSHostingView(rootView: SessionsRootView(state: state))
+        window.contentView = Self.makeContent(SessionsRootView(state: state))
         window.center()
         window.setFrameAutosaveName("AnnotateSessions")
         super.init(window: window)
         window.delegate = self
+        buttons = WindowButtons(window)
     }
 
     /// The window without its content. The tests draw into the same one, so
@@ -54,20 +87,27 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
-        window.title = "Sessions"
+        window.title = "Annotate"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        // An empty unified toolbar gives the tall title bar, so the window
-        // buttons sit in the middle of the 52 pt header rows.
-        let toolbar = NSToolbar(identifier: "AnnotateSessions")
         window.titlebarSeparatorStyle = .none
-        window.toolbar = toolbar
-        window.toolbarStyle = .unified
-        window.minSize = NSSize(width: 760, height: 520)
+        window.minSize = NSSize(width: 820, height: 560)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
         return window
+    }
+
+    /// The content view. The app and the tests use the same one.
+    static func makeContent<V: View>(_ view: V) -> NSHostingView<V> {
+        let host = NSHostingView(rootView: view)
+        // Each page draws its own header row under the window buttons. Without this,
+        // macOS stretches a scroll view up under the title bar.
+        host.safeAreaRegions = []
+        // The window has its own minimum size. Without this, each change measures the
+        // smallest, the ideal and the largest size of the whole tree.
+        host.sizingOptions = []
+        return host
     }
 
     @available(*, unavailable)
@@ -79,21 +119,28 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         NSApp.activate()
         library.startWatching()
         installKeys()
-        Task { await library.refresh() }
+        state.calendar.loadAgenda()
+        Task {
+            await library.restore()
+            await library.refresh()
+        }
+        // The guide shows once, to a person who has not seen it.
+        if !UserDefaults.standard.bool(forKey: Guide.seenKey), !Onboarding.isVisible { state.guide = Guide() }
     }
+
+    func windowDidBecomeKey(_ notification: Notification) { state.calendar.loadAgenda() }
 
     func windowWillClose(_ notification: Notification) {
         library.stopWatching()
         state.review?.pause()
+        // That page asks macOS twice a second. A closed window has no use for it.
+        if state.page == .settings(.permissions) { state.show(.library) }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
     }
 
     // MARK: Keys
 
-    /// Space, J K L and the arrows drive playback while no text field has
-    /// focus. Up and down pick the session. Command-F finds in the library,
-    /// Command-Shift-F in the transcript.
     private func installKeys() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -105,124 +152,112 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private enum Key { static let up: UInt16 = 126, down: UInt16 = 125, left: UInt16 = 123, right: UInt16 = 124, esc: UInt16 = 53, enter: UInt16 = 36, space: UInt16 = 49 }
+
+    /// The shortcuts of the window. The search panel and the guide take the keys first.
     func handle(_ event: NSEvent) -> Bool {
-        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if HotkeyRecorder.isCapturing { return false }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if mods == .command, chars == "f" { state.mode = .sessions; state.focus = .library; return true }
-        if mods == [.command, .shift], chars == "f" {
-            state.showTranscript = true
-            state.focus = .transcript
+        if state.sheet != nil { return false }
+        if let guide = state.guide { return handle(guide, event.keyCode, mods) }
+        if state.search.isOpen { return handleSearch(event.keyCode, mods, chars) }
+
+        switch (mods, chars) {
+        case (.command, "k"): state.openSearch(); return true
+        case (.command, "f"):
+            if state.isSessionOpen { findInTranscript() } else { state.openSearch() }
             return true
+        case ([.command, .shift], "f") where state.isSessionOpen: findInTranscript(); return true
+        case (.command, "[") where state.isSessionOpen: state.closeSession(); return true
+        case ([.command, .shift], "c"): return copy { SessionActions.copyForAgent($0); state.say("Copied for your agent") }
+        case ([.command, .option], "c"): return copy { SessionActions.copyPath($0); state.say("Copied the file path") }
+        default: break
         }
-        if event.keyCode == 53 { // Esc leaves a search field.
+        if state.isSessionOpen, mods == .command {
+            if event.keyCode == Key.up { state.step(-1); return true }
+            if event.keyCode == Key.down { state.step(1); return true }
+        }
+        if event.keyCode == Key.esc {
             if state.focus != nil { state.focus = nil; return true }
+            if window?.firstResponder is NSTextView { return false }
+            if state.isSessionOpen { state.closeSession(); return true }
+            if !library.query.isEmpty { library.query = ""; return true }
             return false
         }
-        // In the library search field, up and down still move through the list.
-        let inLibrarySearch = state.focus == .library
-        if inLibrarySearch, mods.subtracting([.numericPad, .function]).isEmpty {
-            if event.keyCode == 126 { library.move(by: -1); return true }
-            if event.keyCode == 125 { library.move(by: 1); return true }
-        }
-        if window?.firstResponder is NSTextView { return false }
-        guard mods.subtracting([.numericPad, .function]).isEmpty, state.mode == .sessions else { return false }
+        if window?.firstResponder is NSTextView || !mods.isEmpty { return false }
+        if let review = state.review { return handle(review, event.keyCode, chars) }
+        guard state.page == .library else { return false }
         switch event.keyCode {
-        case 126: library.move(by: -1); return true           // up
-        case 125: library.move(by: 1); return true            // down
+        case Key.up: library.move(by: -1); return true
+        case Key.down: library.move(by: 1); return true
+        case Key.enter:
+            guard let id = library.selection else { return false }
+            Task { await state.open(id: id) }
+            return true
+        default: return false
+        }
+    }
+
+    /// The session that is open, or the one that the arrow keys are on.
+    private func copy(_ run: (LibraryEntry) -> Void) -> Bool {
+        guard let entry = state.review?.entry ?? (state.page == .library ? library.selectedEntry : nil) else { return false }
+        run(entry)
+        return true
+    }
+
+    private func findInTranscript() {
+        state.showTranscript = true
+        state.review?.tab = .transcript
+        state.focus = .transcript
+    }
+
+    private func handle(_ review: ReviewModel, _ code: UInt16, _ chars: String) -> Bool {
+        switch code {
+        case Key.space: review.togglePlay(); return true
+        case Key.left: review.skip(byMs: -5_000); return true
+        case Key.right: review.skip(byMs: 5_000); return true
         default: break
         }
-        guard let review = state.review else { return false }
-        switch event.keyCode {
-        case 49: review.togglePlay(); return true             // space
-        case 123: review.skip(byMs: -5_000); return true      // left
-        case 124: review.skip(byMs: 5_000); return true       // right
+        switch chars {
+        case "j", "k", "l": review.shuttle(chars.first!); return true
+        case "c": review.showCaptions.toggle(); return true
+        case "m": review.isMuted.toggle(); return true
+        default: return false
+        }
+    }
+
+    private func handleSearch(_ code: UInt16, _ mods: NSEvent.ModifierFlags, _ chars: String) -> Bool {
+        switch code {
+        case Key.up where mods.isEmpty: state.search.move(-1); return true
+        case Key.down where mods.isEmpty: state.search.move(1); return true
+        case Key.enter: state.search.choose(); return true
+        case Key.esc: state.closeSearch(); return true
         default: break
         }
-        if let c = chars.first, "jkl".contains(c) { review.shuttle(c); return true }
+        if mods == .command, chars == "k" { state.closeSearch(); return true }
+        if mods == .command, let n = Int(chars), (1...5).contains(n) { state.search.jump(to: n - 1); return true }
         return false
+    }
+
+    private func handle(_ guide: Guide, _ code: UInt16, _ mods: NSEvent.ModifierFlags) -> Bool {
+        guard mods.isEmpty else { return false }
+        switch code {
+        case Key.esc: state.endGuide(); return true
+        case Key.left: guide.back(); return true
+        case Key.right, Key.enter, Key.space: if !guide.next() { state.endGuide() }; return true
+        default: return true
+        }
     }
 }
 
-/// What the root view shows: the library, the open review, and the focus.
-@MainActor
-@Observable
-final class SessionsState {
-    enum Focus: Hashable { case library, transcript }
-    enum Mode: String, Hashable, CaseIterable { case sessions = "Sessions", calendar = "Calendar", storage = "Storage" }
+/// The review with a focus of its own, for `warmUp`.
+private struct ReviewStageWarmUp: View {
+    let model: ReviewModel
+    let state: SessionsState
+    @FocusState private var focused: Bool
 
-    let library: LibraryModel
-    let insights: InsightsWorker
-    let calendar: CalendarModel
-    let storage: StorageModel
-    var mode: Mode = .sessions
-    var showSidebar = true
-    var showTranscript = true
-    private(set) var review: ReviewModel?
-    private(set) var loadingId: String?
-    var focus: Focus?
-
-    init(library: LibraryModel, settings: SettingsStore = .shared, calendarAccess: (any CalendarAccess)? = GoogleCalendarAccess(),
-         storageBackend: (any StorageBackend)? = nil) {
-        self.library = library
-        insights = InsightsWorker(library: library, settings: settings)
-        calendar = CalendarModel(library: library, access: calendarAccess)
-        storage = StorageModel(backend: storageBackend ?? DriveStorageBackend(settings: settings.settings, root: library.library.root),
-                               settings: settings, root: library.library.root)
-        storage.onChange = { [weak self] in self?.filesMoved() }
-        library.onRefresh = { [weak self] in self?.refreshed() }
-    }
-
-    /// New insights or sync state reach the open review, and insights start.
-    private func refreshed() {
-        insights.kick()
-        calendar.rejoin()
-        if let review, let fresh = library.library.entries.first(where: { $0.id == review.entry.id }), fresh != review.entry {
-            review.entry = fresh
-        }
-    }
-
-    /// Files moved to or from Drive: read the folder and the open session again.
-    private func filesMoved() {
-        Task {
-            await library.refresh()
-            if let entry = review?.entry {
-                review?.close()
-                review = nil
-                await open(entry)
-            }
-        }
-    }
-
-    /// Shows a session from the calendar or the Storage page.
-    func openFromCalendar(_ id: String) {
-        library.query = ""
-        library.organizer.scope = .all
-        library.selection = id
-        mode = .sessions
-    }
-
-    /// Picks a sidebar scope and shows the list.
-    func show(scope: LibraryOrganizer.Scope) {
-        library.organizer.scope = scope
-        mode = .sessions
-    }
-
-    /// Opens the selected session. The file reads run off the main thread.
-    func open(_ entry: LibraryEntry?) async {
-        guard let entry else { review?.close(); review = nil; return }
-        if review?.entry.id == entry.id {
-            if let ms = library.takePendingSeek(for: entry.id) { review?.seek(toMs: ms) }
-            return
-        }
-        loadingId = entry.id
-        let folder = entry.folder
-        let loaded = await Task.detached(priority: .userInitiated) { try? SessionReview(folder: folder) }.value
-        guard loadingId == entry.id else { return }
-        loadingId = nil
-        review?.close()
-        review = loaded.map { ReviewModel(review: $0, entry: entry) }
-        if let ms = library.takePendingSeek(for: entry.id) { review?.seek(toMs: ms) }
-    }
+    var body: some View { ReviewView(model: model, state: state, transcriptSearchFocused: $focused) }
 }
 
 /// Sizes shared by the columns, so that their header rows line up.
@@ -230,282 +265,91 @@ enum SessionsMetrics {
     /// The header row of each column: the height of a unified title bar.
     static let header: CGFloat = 52
     /// Room for the close, minimize and zoom buttons.
-    static let windowButtons: CGFloat = 78
-    static let sidebarWidth: CGFloat = 212
-    static let listWidth: CGFloat = 296
-    static let transcriptWidth: CGFloat = 340
+    static let windowButtons: CGFloat = 84
+    static let sidebarWidth: CGFloat = 240
+    static let railWidth: CGFloat = 52
+    static let panelWidth: CGFloat = 392
 }
 
 struct SessionsRootView: View {
     @Bindable var state: SessionsState
-    @FocusState private var libraryFocused: Bool
+    @FocusState private var searchFocused: Bool
     @FocusState private var transcriptFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 0) {
-            if state.showSidebar {
-                SessionsSidebar(state: state)
-                    .frame(width: SessionsMetrics.sidebarWidth)
-                    .transition(.move(edge: .leading))
+        ZStack {
+            // The library stays under an open session, so that Back is instant and keeps the place.
+            HStack(spacing: 0) {
+                if state.showSidebar {
+                    Sidebar(state: state).frame(width: SessionsMetrics.sidebarWidth)
+                } else {
+                    SidebarRail(state: state).frame(width: SessionsMetrics.railWidth)
+                }
                 VDivider()
+                page.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            content
+            .opacity(state.isSessionOpen ? 0 : 1)
+            .allowsHitTesting(!state.isSessionOpen)
+            .accessibilityHidden(state.isSessionOpen || state.search.isOpen || state.guide != nil)
+            if let review = state.review {
+                ReviewView(model: review, state: state, transcriptSearchFocused: $transcriptFocused)
+                    .id(review.entry.id)
+                    .transition(.opacity)
+                    .accessibilityHidden(state.search.isOpen || state.guide != nil)
+            }
+            if state.search.isOpen {
+                SearchPanel(model: state.search, focused: $searchFocused) { state.closeSearch() }
+                    .transition(.opacity)
+                    .onAppear { searchFocused = true }
+            }
         }
+        .overlay(alignment: .bottom) { ToastView(state: state) }
+        .overlay { if let guide = state.guide { GuideView(guide: guide, state: state) } }
         .background(Palette.ground, ignoresSafeAreaEdges: [])
-        .ignoresSafeArea()
         .tint(Palette.coral)
-        .animation(BrandTokens.easeOut, value: state.showSidebar)
-        .animation(BrandTokens.easeOut, value: state.showTranscript)
-        .task(id: "\(state.library.selection ?? "")#\(state.library.seekToken)") { await state.open(state.library.selectedEntry) }
+        .foregroundStyle(Palette.text)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: state.isSessionOpen)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: state.search.isOpen)
+        .sheet(item: $state.sheet) { _ in AgentSheet(model: state.agents) { state.sheet = nil } }
         .onChange(of: state.focus) { _, f in
-            libraryFocused = f == .library
+            searchFocused = f == .search
             transcriptFocused = f == .transcript
         }
-        .onChange(of: libraryFocused) { _, on in if on { state.focus = .library } else if state.focus == .library { state.focus = nil } }
         .onChange(of: transcriptFocused) { _, on in if on { state.focus = .transcript } else if state.focus == .transcript { state.focus = nil } }
     }
 
-    @ViewBuilder private var content: some View {
-        switch state.mode {
-        case .calendar:
-            CalendarWeekView(model: state.calendar, leading: AnyView(leadingInset)) { state.openFromCalendar($0) }
-        case .storage:
-            StorageView(model: state.storage, leading: AnyView(leadingInset)) { state.openFromCalendar($0) }
-        case .sessions:
-            SessionList(state: state, searchFocused: $libraryFocused)
-                .frame(width: SessionsMetrics.listWidth)
-            VDivider()
-            detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+    /// Room for the window buttons, which hang over the rail.
+    private var leading: CGFloat { state.showSidebar ? 0 : SessionsMetrics.windowButtons - SessionsMetrics.railWidth - 16 }
+
+    @ViewBuilder private var page: some View {
+        switch state.page {
+        case .library: LibraryPage(state: state, leading: leading)
+        case .calendar: CalendarWeekView(model: state.calendar, leading: leading) { state.openFromCalendar($0) }
+        case .storage: StorageView(model: state.storage, leading: leading) { state.openFromCalendar($0) }
+        case .settings(let pane): SettingsPage(pane: pane, state: state, leading: leading)
         }
     }
+}
 
-    /// With the sidebar hidden, the first column leaves room for the window buttons.
-    private var leadingInset: some View {
-        HStack(spacing: 4) {
-            if !state.showSidebar {
-                Color.clear.frame(width: SessionsMetrics.windowButtons - 12, height: 1)
-                SidebarToggle(state: state)
-            }
-        }
-    }
+/// A short message at the bottom, with Undo when the step can go back.
+struct ToastView: View {
+    let state: SessionsState
 
-    @ViewBuilder private var detail: some View {
-        if let review = state.review {
-            ReviewView(model: review, state: state, transcriptSearchFocused: $transcriptFocused)
-                .id(review.entry.id)
+    var body: some View {
+        ZStack {
+            if let toast = state.toast {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.others)
+                    Text(toast.text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
+                    if !toast.undo.isEmpty { Button("Undo") { state.putBack(toast.undo) }.buttonStyle(QuietButton()) }
+                }
+                .padding(.leading, 14).padding(.trailing, toast.undo.isEmpty ? 16 : 8).frame(height: 44)
+                .floating(radius: 12, line: Palette.stroke, shadow: 0.2, blur: 16)
+                .padding(.bottom, 24)
                 .transition(.opacity)
-        } else {
-            VStack(spacing: 0) {
-                HeaderRow { Spacer() }
-                Group {
-                    if state.loadingId != nil {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        EmptyMessage(symbol: "rectangle.stack",
-                                     title: state.library.loaded ? (state.library.visible.isEmpty ? "Nothing here yet" : "Pick a session")
-                                                                 : "Loading sessions…",
-                                     detail: state.library.loaded && state.library.allEntries.isEmpty
-                                        ? "Start a recording from the menu bar. Each meeting shows up here." : nil)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .animation(.easeOut(duration: 0.12), value: state.toast)
     }
-}
-
-// MARK: Sidebar
-
-/// Library scopes, people and topics, then Calendar and Storage.
-struct SessionsSidebar: View {
-    @Bindable var state: SessionsState
-
-    private var library: LibraryModel { state.library }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HeaderRow {
-                Spacer()
-                SidebarToggle(state: state)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(LibraryOrganizer.Scope.smart, id: \.self) { scope in
-                        if scope != .pinned || library.count(.pinned) > 0 {
-                            row(scope, count: library.count(scope))
-                        }
-                    }
-                    let people = library.people
-                    if !people.isEmpty {
-                        SidebarHeading("People")
-                        ForEach(people, id: \.name) { p in row(.person(p.name), count: p.count) }
-                    }
-                    let topics = library.topics
-                    if !topics.isEmpty {
-                        SidebarHeading("Topics")
-                        ForEach(topics, id: \.name) { t in row(.topic(t.name), count: t.count) }
-                    }
-                    SidebarHeading("Views")
-                    SidebarItem(title: "Calendar", symbol: "calendar.day.timeline.left", count: nil,
-                                selected: state.mode == .calendar) { state.mode = .calendar }
-                    SidebarItem(title: "Storage", symbol: "externaldrive", count: nil,
-                                selected: state.mode == .storage) { state.mode = .storage }
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 12)
-            }
-            .scrollIndicators(.never)
-            Rectangle().fill(Palette.hairline).frame(height: 1)
-            InsightsFooter(worker: state.insights)
-        }
-        .background(Palette.sidebar, ignoresSafeAreaEdges: [])
-    }
-
-    private func row(_ scope: LibraryOrganizer.Scope, count: Int) -> some View {
-        SidebarItem(title: scope.title, symbol: scope.symbol, count: count,
-                    selected: state.mode == .sessions && library.organizer.scope == scope) {
-            state.show(scope: scope)
-        }
-    }
-}
-
-struct SidebarHeading: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Palette.textTertiary)
-            .padding(.horizontal, 8)
-            .padding(.top, 14)
-            .padding(.bottom, 3)
-    }
-}
-
-struct SidebarItem: View {
-    let title: String
-    let symbol: String
-    let count: Int?
-    let selected: Bool
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(selected ? Palette.coralText : Palette.textSecondary)
-                    .frame(width: 16)
-                Text(title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if let count {
-                    Text("\(count)")
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(Palette.textTertiary)
-                }
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(selected ? Palette.selection : hover ? Palette.hover : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-struct SidebarToggle: View {
-    @Bindable var state: SessionsState
-
-    var body: some View {
-        IconButton(symbol: "sidebar.left", help: state.showSidebar ? "Hide the sidebar (⌃⌘S)" : "Show the sidebar (⌃⌘S)") {
-            state.showSidebar.toggle()
-        }
-    }
-}
-
-// MARK: Shared pieces
-
-/// A column header: 52 pt high, a hairline below, and it drags the window.
-struct HeaderRow<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        HStack(spacing: 6) { content }
-            .padding(.horizontal, 12)
-            .frame(height: SessionsMetrics.header)
-            .frame(maxWidth: .infinity)
-            .background(WindowDragArea())
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
-    }
-}
-
-struct VDivider: View {
-    var body: some View { Rectangle().fill(Palette.hairline).frame(width: 1) }
-}
-
-/// A borderless icon button of the header rows.
-struct IconButton: View {
-    let symbol: String
-    let help: String
-    var active = false
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(active ? Palette.coralText : Palette.textSecondary)
-                .frame(width: 28, height: 26)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hover ? Palette.hover : .clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .onHover { hover = $0 }
-        .help(help)
-        .accessibilityLabel(help)
-    }
-}
-
-struct EmptyMessage: View {
-    let symbol: String
-    let title: String
-    var detail: String?
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 26, weight: .light)).foregroundStyle(Palette.textTertiary)
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text)
-            if let detail {
-                Text(detail).font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
-                    .multilineTextAlignment(.center).frame(maxWidth: 260)
-            }
-        }
-        .padding(20)
-    }
-}
-
-/// An empty area that moves the window, as a title bar does.
-struct WindowDragArea: NSViewRepresentable {
-    final class DragView: NSView {
-        override var mouseDownCanMoveWindow: Bool { true }
-        override func mouseDown(with event: NSEvent) {
-            if event.clickCount == 2 {
-                window?.performZoom(nil)
-            } else {
-                window?.performDrag(with: event)
-            }
-        }
-    }
-
-    func makeNSView(context: Context) -> DragView { DragView() }
-    func updateNSView(_ nsView: DragView, context: Context) {}
 }

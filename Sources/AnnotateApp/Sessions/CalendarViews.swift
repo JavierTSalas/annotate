@@ -6,8 +6,8 @@ import SwiftUI
 /// session. Others show who was invited and the join link.
 struct CalendarWeekView: View {
     let model: CalendarModel
-    /// Room for the window buttons and the sidebar button, when the sidebar is hidden.
-    var leading: AnyView = AnyView(EmptyView())
+    /// Room for the window buttons, when the sidebar is folded.
+    var leading: CGFloat = 0
     let onOpenSession: (String) -> Void
 
     private let hourHeight: CGFloat = 52
@@ -36,7 +36,7 @@ struct CalendarWeekView: View {
 
     private var header: some View {
         HeaderRow {
-            leading
+            Color.clear.frame(width: leading, height: 1)
             Text(model.weekLabel).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
             Spacer()
             statusView

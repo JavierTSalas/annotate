@@ -76,15 +76,16 @@ struct PersonAvatar: View {
             .font(.system(size: size * 0.4, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Circle().fill(Self.tint(person.label)))
+            .background(Circle().fill(Self.tint(person.shortLabel)))
             .overlay(Circle().strokeBorder(Palette.ground, lineWidth: 1.5))
             .help(person.label + (person.organizer ? " (organizer)" : ""))
+            .accessibilityLabel(person.shortLabel)
     }
 
     /// A stable muted color for a name.
     static func tint(_ name: String) -> Color {
         let hash = name.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
-        return Color(hue: Double(hash % 360) / 360, saturation: 0.42, brightness: 0.6)
+        return Color(hue: Double(hash % 360) / 360, saturation: 0.5, brightness: 0.52)
     }
 }
 
@@ -117,10 +118,21 @@ final class ThumbnailCache {
 
     private struct Box: @unchecked Sendable { let image: CGImage? }
 
-    func cached(_ url: URL) -> NSImage? { cache.object(forKey: url as NSURL) }
+    /// The large copy for the stage has a key of its own.
+    private func key(_ url: URL, large: Bool) -> NSURL { (large ? url.appendingPathExtension("large") : url) as NSURL }
 
-    func image(_ url: URL, maxPixel: Int = 960) async -> NSImage? {
-        if let hit = cached(url) { return hit }
+    func cached(_ url: URL, large: Bool = false) -> NSImage? { cache.object(forKey: key(url, large: large)) }
+
+    /// Loads the pictures of the moments before their tab opens.
+    func warm(_ urls: [URL]) {
+        let wanted = urls.prefix(40).filter { cached($0) == nil }
+        guard !wanted.isEmpty else { return }
+        Task { for url in wanted { _ = await image(url) } }
+    }
+
+    func image(_ url: URL, large: Bool = false) async -> NSImage? {
+        if let hit = cached(url, large: large) { return hit }
+        let maxPixel = large ? 2_400 : 960
         let box = await Task.detached(priority: .userInitiated) { () -> Box in
             guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return Box(image: nil) }
             let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -130,30 +142,58 @@ final class ThumbnailCache {
         }.value
         guard let cg = box.image else { return nil }
         let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        cache.setObject(image, forKey: url as NSURL)
+        cache.setObject(image, forKey: key(url, large: large))
         return image
     }
 }
 
-/// An image from the thumbnail cache, with a quiet placeholder while it loads.
+/// A screenshot of a moment. The tile holds its place in the ground color, and the
+/// picture fades in when it was not in memory, so nothing jumps or blinks.
 struct Thumbnail: View {
     let url: URL?
     @State private var image: NSImage?
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(Palette.raised)
-            if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: "photo").foregroundStyle(Palette.textTertiary)
+        Rectangle().fill(Palette.raised)
+            .overlay {
+                if let image = image ?? url.flatMap({ ThumbnailCache.shared.cached($0) }) {
+                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fill).transition(.opacity)
+                }
             }
-        }
-        .clipped()
-        .task(id: url) {
-            guard let url else { image = nil; return }
-            image = ThumbnailCache.shared.cached(url)
-            if image == nil { image = await ThumbnailCache.shared.image(url) }
-        }
+            .clipped()
+            .task(id: url) {
+                guard let url, ThumbnailCache.shared.cached(url) == nil else { return }
+                let loaded = await ThumbnailCache.shared.image(url)
+                withAnimation(.easeOut(duration: 0.12)) { image = loaded }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The picture of a session, or a tile that says what the session is.
+struct Poster: View {
+    let entry: LibraryEntry
+    var radius: CGFloat = 8
+    @State private var image: NSImage?
+
+    var body: some View {
+        let picture = PosterStore.shared.cached(entry) ?? image
+        RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Palette.raised)
+            .overlay {
+                if let picture {
+                    Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill).transition(.opacity)
+                } else if PosterStore.shared.hasNone(entry) {
+                    Image(systemName: entry.isMeeting ? "video" : entry.hasTranscript ? "waveform" : "scribble.variable")
+                        .font(.system(size: radius * 2)).foregroundStyle(Palette.textTertiary)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Palette.hairline))
+            .task(id: entry.id) {
+                guard PosterStore.shared.cached(entry) == nil else { return }
+                let loaded = await PosterStore.shared.image(entry)
+                withAnimation(.easeOut(duration: 0.12)) { image = loaded }
+            }
+            .accessibilityHidden(true)
     }
 }

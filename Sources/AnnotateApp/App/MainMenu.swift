@@ -21,6 +21,9 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         main.addItem(submenu("View", viewMenu()))
         let window = windowMenu()
         main.addItem(submenu("Window", window))
+        let help = helpMenu()
+        main.addItem(submenu("Help", help))
+        NSApp.helpMenu = help
         NSApp.mainMenu = main
         NSApp.windowsMenu = window
     }
@@ -78,8 +81,11 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         let sidebar = item("Hide Sidebar", #selector(toggleSidebar), key: "s")
         sidebar.keyEquivalentModifierMask = [.command, .control]
         sidebar.identifier = NSUserInterfaceItemIdentifier("sidebar")
+        let search = item("Search Everything…", #selector(search), key: "k")
+        m.addItem(search)
+        m.addItem(.separator())
         m.addItem(sidebar)
-        let transcript = item("Hide Transcript Column", #selector(toggleTranscript), key: "t")
+        let transcript = item("Hide Side Panel", #selector(toggleTranscript), key: "t")
         transcript.keyEquivalentModifierMask = [.command, .option]
         transcript.identifier = NSUserInterfaceItemIdentifier("transcript")
         m.addItem(transcript)
@@ -103,9 +109,16 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         m.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
         m.addItem(NSMenuItem(title: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
         m.addItem(.separator())
-        m.addItem(item("Sessions", #selector(openSessions), key: "0"))
+        m.addItem(item("Annotate", #selector(openSessions), key: "0"))
         m.addItem(.separator())
         m.addItem(NSMenuItem(title: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""))
+        return m
+    }
+
+    private func helpMenu() -> NSMenu {
+        let m = NSMenu(title: "Help")
+        m.addItem(item("Annotate Guide", #selector(showGuide)))
+        m.addItem(item("Connect Your AI Agent…", #selector(connectAgent)))
         return m
     }
 
@@ -139,6 +152,16 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         AppHooks.openSessions?(root)
     }
 
+    @objc private func showGuide() {
+        openSessions()
+        SessionsWindow.shared?.state.guide = Guide()
+    }
+
+    @objc private func connectAgent() {
+        openSessions()
+        SessionsWindow.shared?.state.sheet = .agents
+    }
+
     @objc private func openSettings() { AppHooks.openSettings?() }
 
     @objc private func about() {
@@ -147,6 +170,11 @@ final class MainMenu: NSObject, NSMenuItemValidation {
     }
 
     @objc private func recordAction() { toggleRecording?() }
+
+    @objc private func search() {
+        openSessions()
+        SessionsWindow.shared?.state.openSearch()
+    }
 
     @objc private func toggleSidebar() { SessionsWindow.shared?.state.showSidebar.toggle() }
 
@@ -165,7 +193,7 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             menuItem.title = sessions?.state.showSidebar == false ? "Show Sidebar" : "Hide Sidebar"
             return sessionsKey
         case #selector(toggleTranscript):
-            menuItem.title = sessions?.state.showTranscript == false ? "Show Transcript Column" : "Hide Transcript Column"
+            menuItem.title = sessions?.state.showTranscript == false ? "Show Side Panel" : "Hide Side Panel"
             return sessionsKey
         case #selector(chooseAppearance(_:)):
             menuItem.state = (menuItem.representedObject as? String) == SettingsStore.shared.settings.appearance.rawValue ? .on : .off

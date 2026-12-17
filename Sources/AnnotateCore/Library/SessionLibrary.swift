@@ -160,14 +160,44 @@ public struct LibraryEntry: Codable, Sendable, Equatable, Identifiable {
     /// The meeting or session title when it says something. A bare Meet code does not.
     public var givenTitle: String? { title.flatMap { SessionTitle.isGeneric($0) ? nil : SessionTitle.clean($0) } }
 
-    /// The title to show: the given title, else the title that Claude Code
-    /// wrote, else where it happened, else the bare title.
-    public var displayTitle: String {
-        if let named = givenTitle ?? insights?.title ?? spoken ?? context { return named }
-        if isMeeting { return (meetingProvider ?? "Meeting") + (meetingProvider == nil ? "" : " call") }
-        if hasRecording { return "Screen recording" }
-        if moments > 0 { return moments == 1 ? "Drawing on screen" : "\(moments) drawings on screen" }
-        return "Empty session"
+    /// Where the shown title comes from, so that the UI can tell a name that
+    /// Annotate wrote from a name that a person gave.
+    public enum TitleSource: String, Codable, Sendable {
+        /// The calendar, the meeting, or the person.
+        case given
+        /// The name that the language model wrote from the words and the screens.
+        case written
+        /// The first thing that someone said.
+        case spoken
+        /// The window that was in front.
+        case screen
+        /// The day and time: nothing else is known.
+        case time
+
+        public var isAutomatic: Bool { self != .given }
+        /// For a tooltip. Nil for a given title.
+        public var explanation: String? {
+            switch self {
+            case .given: return nil
+            case .written: return "Named from what was said and shown"
+            case .spoken: return "Named from the transcript"
+            case .screen: return "Named from the window in front"
+            case .time: return "Named by its time"
+            }
+        }
+    }
+
+    public var titleSource: TitleSource { named.source }
+    /// The title to show. It never reads "Untitled session".
+    public var displayTitle: String { named.title }
+
+    private var named: (title: String, source: TitleSource) {
+        if let t = givenTitle { return (t, .given) }
+        if let t = insights?.title, !SessionTitle.isGeneric(t) { return (t, .written) }
+        if let t = spoken { return (t, .spoken) }
+        if isMeeting { return ((meetingProvider.map { $0 + " call" }) ?? "Meeting", .time) }
+        if let t = context { return (t, .screen) }
+        return (SessionTitle.byTime(startedAt, recording: hasRecording || recordingElsewhere == true), .time)
     }
 
     /// A second line under a calendar title, so that each "Weekly sync" says what it was about.
@@ -408,6 +438,25 @@ public final class SessionLibrary: @unchecked Sendable {
                 return d.lines.map { ($0, query.score($0.text)) }.filter { $0.1 > 0 }.max { $0.1 < $1.1 }.map { ($0.0, 1) }
             }
         })
+        #endif
+    }
+
+    /// Single lines of every session that have all words: what was said, drawn or
+    /// shown, with the place in the recording. The best first.
+    public func findLines(_ text: String, kinds: [SearchDocument.Kind], limit: Int = 5)
+        -> (hits: [LibraryHit], total: Int) {
+        let query = SearchQuery(text)
+        lock.lock()
+        let entries = cache
+        lock.unlock()
+        #if canImport(SQLite3)
+        guard let found = try? index?.lines(query, kinds: kinds, limit: limit) else { return ([], 0) }
+        let hits = found.lines.compactMap { row in
+            entries[row.key].map { Self.hit($0.entry, query: query, score: 0, found: (row.line, 1)) }
+        }
+        return (hits, found.total)
+        #else
+        return ([], 0)
         #endif
     }
 

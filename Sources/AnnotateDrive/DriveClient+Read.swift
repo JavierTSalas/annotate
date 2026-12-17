@@ -147,3 +147,21 @@ extension DriveClient {
         return try checked.json(DriveItem.self)
     }
 }
+
+extension DriveClient {
+    /// The bytes `range` of a file. The player asks for the parts it needs.
+    public func read(fileId: String, range: Range<Int64>) async throws -> Data {
+        let url = Self.url(Self.apiBase, "files/\(fileId)", ["alt": "media", "supportsAllDrives": "true"])
+        let response = try await authorized {
+            var r = URLRequest(url: url)
+            r.httpMethod = "GET"
+            r.timeoutInterval = 30
+            r.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
+            return r
+        }
+        guard response.status == 206 || (response.status == 200 && range.lowerBound == 0) else {
+            throw DriveError.from(status: response.status, body: response.body)
+        }
+        return response.body.prefix(Int(range.upperBound - range.lowerBound))
+    }
+}

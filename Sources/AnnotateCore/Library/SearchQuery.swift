@@ -153,7 +153,7 @@ public struct SearchQuery: Sendable, Equatable {
     }
 
     /// True when a text has every free word of the query.
-    func matches(allIn text: String) -> Bool {
+    public func matches(allIn text: String) -> Bool {
         guard !terms.isEmpty else { return false }
         let have = Self.words(text)
         return terms.allSatisfy { Self.found($0, in: have) }

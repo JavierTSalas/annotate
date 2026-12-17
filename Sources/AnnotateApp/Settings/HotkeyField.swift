@@ -36,7 +36,9 @@ struct KeyPress: Sendable {
 /// Records the next chord that the person types, in this app only.
 @MainActor @Observable
 final class HotkeyRecorder {
-    private(set) var isRecording = false
+    private(set) var isRecording = false { didSet { Self.isCapturing = isRecording } }
+    /// True while a field waits for a chord, so that the window leaves the keys alone.
+    private(set) static var isCapturing = false
     /// The modifiers held now, for live feedback while recording.
     private(set) var heldModifiers: HotkeyChord.Modifiers = []
     private(set) var error: String?

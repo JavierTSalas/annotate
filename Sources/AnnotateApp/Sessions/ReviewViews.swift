@@ -2,142 +2,55 @@ import AnnotateCore
 import AVKit
 import SwiftUI
 
-/// The review of one session.
-///
-/// A fixed layout, so nothing scrolls out of reach: the header, the player
-/// and the timeline stay put. Below them a tabbed panel holds the moments,
-/// the summary and, in a narrow window, the transcript. In a wide window the
-/// transcript is a column at the right.
+/// One session over the whole window: the recording at the left, and the summary,
+/// the transcript and the moments at the right. In a narrow window the panel goes below.
 struct ReviewView: View {
     @Bindable var model: ReviewModel
     let state: SessionsState
     @FocusState.Binding var transcriptSearchFocused: Bool
-    @State private var tab: ReviewTab = .moments
 
-    /// The detail width from which the transcript gets its own column.
-    static let wideWidth: CGFloat = 780
+    /// The width from which the side panel gets its own column.
+    static let wideWidth: CGFloat = 900
 
     var body: some View {
         VStack(spacing: 0) {
             ReviewHeader(model: model, state: state)
             GeometryReader { g in
-                let side = state.showTranscript && g.size.width >= Self.wideWidth
-                HStack(spacing: 0) {
-                    main(size: CGSize(width: side ? g.size.width - SessionsMetrics.transcriptWidth - 1 : g.size.width,
-                                      height: g.size.height), side: side)
-                    if side {
-                        VDivider()
-                        TranscriptPanel(model: model, searchFocused: $transcriptSearchFocused)
-                            .frame(width: SessionsMetrics.transcriptWidth)
+                let wide = g.size.width >= Self.wideWidth
+                if wide {
+                    HStack(spacing: 0) {
+                        ReviewStage(model: model, state: state)
+                        if state.showTranscript {
+                            VDivider()
+                            panel.frame(width: SessionsMetrics.panelWidth)
+                        }
                     }
-                }
-                .onChange(of: side) { _, isSide in
-                    if isSide && tab == .transcript { tab = .moments }
-                }
-                .onAppear { if !side && state.focus == .transcript { tab = .transcript } }
-                .onChange(of: state.focus) { _, f in
-                    if f == .transcript && !side { tab = .transcript }
+                } else {
+                    VStack(spacing: 0) {
+                        ReviewStage(model: model, state: state)
+                            .frame(height: state.showTranscript ? g.size.height * 0.54 : g.size.height)
+                        if state.showTranscript {
+                            Rectangle().fill(Palette.hairline).frame(height: 1)
+                            panel
+                        }
+                    }
                 }
             }
         }
         .background(Palette.ground, ignoresSafeAreaEdges: [])
+        .onAppear { if state.focus == .transcript { model.tab = .transcript } }
+        .onChange(of: state.focus) { _, f in if f == .transcript { model.tab = .transcript } }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Session: \(model.entry.displayTitle)")
     }
 
-    private func main(size: CGSize, side: Bool) -> some View {
-        let inner = size.width - 32
-        let playerHeight = max(140, min(inner * 10 / 16, (size.height - 24) * 0.48))
-        let tabs: [ReviewTab] = side ? [.moments, .summary] : [.transcript, .moments, .summary]
-        return VStack(alignment: .leading, spacing: 10) {
-            PlayerArea(model: model, storage: state.storage)
-                .frame(height: playerHeight)
-            SpeakerTimeline(model: model)
-            ReviewTabs(model: model, insights: state.insights, tabs: tabs, tab: $tab,
-                       transcriptSearchFocused: $transcriptSearchFocused)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .frame(width: size.width, height: size.height, alignment: .top)
-    }
-}
-
-enum ReviewTab: String, Hashable {
-    case transcript = "Transcript", moments = "Moments", summary = "Summary"
-}
-
-/// The lower panel: a tab bar and the content of one tab.
-struct ReviewTabs: View {
-    @Bindable var model: ReviewModel
-    let insights: InsightsWorker
-    let tabs: [ReviewTab]
-    @Binding var tab: ReviewTab
-    var transcriptSearchFocused: FocusState<Bool>.Binding
-
-    private var current: ReviewTab { tabs.contains(tab) ? tab : tabs[0] }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(tabs, id: \.self) { t in
-                    TabButton(title: t.rawValue, count: count(t), selected: t == current) { tab = t }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.bottom, 6)
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
-            Group {
-                switch current {
-                case .transcript:
-                    TranscriptPanel(model: model, searchFocused: transcriptSearchFocused, inset: false)
-                case .moments:
-                    MomentGrid(model: model)
-                case .summary:
-                    SummaryPanel(model: model, insights: insights)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-    }
-
-    private func count(_ t: ReviewTab) -> Int? {
-        switch t {
-        case .transcript: return model.review.transcript.isEmpty ? nil : model.review.transcript.count
-        case .moments: return model.review.markers.count
-        case .summary: return nil
-        }
-    }
-}
-
-struct TabButton: View {
-    let title: String
-    let count: Int?
-    let selected: Bool
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title).font(.system(size: 12, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? Palette.text : Palette.textSecondary)
-                if let count {
-                    Text("\(count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.textTertiary)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(selected ? Palette.raised : hover ? Palette.hover : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
+    private var panel: some View {
+        ReviewPanel(model: model, state: state, transcriptSearchFocused: $transcriptSearchFocused)
     }
 }
 
 // MARK: Header
 
-/// Title and one line of facts at the left, the actions at the right.
 struct ReviewHeader: View {
     let model: ReviewModel
     let state: SessionsState
@@ -146,170 +59,235 @@ struct ReviewHeader: View {
 
     var body: some View {
         HeaderRow {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(e.displayTitle)
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text)
-                    .lineLimit(1).truncationMode(.tail)
-                    .textSelection(.enabled)
-                facts
-            }
-            .layoutPriority(1)
+            Color.clear.frame(width: SessionsMetrics.windowButtons - 16, height: 1)
+            Button { state.closeSession() } label: { Label("Library", systemImage: "chevron.left") }
+                .buttonStyle(QuietButton())
+                .help("Back to the library (Esc)")
+            IconButton(symbol: "chevron.up", help: "Newer session (⌘↑)") { state.step(-1) }
+                .disabled(state.library.neighbour(of: e.id, by: -1) == nil)
+            IconButton(symbol: "chevron.down", help: "Older session (⌘↓)") { state.step(1) }
+                .disabled(state.library.neighbour(of: e.id, by: 1) == nil)
             Spacer(minLength: 8)
-            actions.fixedSize()
-        }
-    }
-
-    private var facts: some View {
-        HStack(spacing: 5) {
-            Text(e.startedAt.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
-            Text("·")
-            Text(SessionsStyle.length(model.review.durationMs))
-            if let provider = e.meetingProvider { Text("·"); Text(provider) }
-            if !e.people.isEmpty {
-                Text("·")
-                PeopleStack(people: e.people, limit: 4, size: 14)
-                Text(peopleLine)
-            }
-        }
-        .font(.system(size: 11)).foregroundStyle(Palette.textSecondary)
-        .lineLimit(1)
-    }
-
-    private var peopleLine: String {
-        let names = e.people.prefix(2).map { $0.name ?? $0.email ?? "?" }
-        let rest = e.people.count - names.count
-        return names.joined(separator: ", ") + (rest > 0 ? " +\(rest)" : "")
-    }
-
-    private var actions: some View {
-        HStack(spacing: 2) {
-            Image(systemName: SessionsStyle.syncSymbol(e.sync.state))
-                .font(.system(size: 12))
-                .foregroundStyle(e.sync.state == .failed ? Palette.coralText : Palette.textTertiary)
-                .frame(width: 24)
-                .help(SessionsStyle.syncLabel(e.sync))
-            IconButton(symbol: state.library.isPinned(e.id) ? "pin.fill" : "pin",
-                       help: state.library.isPinned(e.id) ? "Unpin" : "Pin to the sidebar",
+            SyncMark(sync: e.sync)
+            IconButton(symbol: state.library.isPinned(e.id) ? "pin.fill" : "pin", help: state.library.isPinned(e.id) ? "Unpin" : "Pin",
                        active: state.library.isPinned(e.id)) { state.library.togglePin(e.id) }
-            IconButton(symbol: "folder", help: "Show the session folder in Finder") { model.openInFinder() }
-            IconButton(symbol: "arrow.up.forward.app", help: model.driveLink == nil
-                       ? "Not in Drive yet" : "Open the session in Google Drive") { model.openInDrive() }
-                .disabled(model.driveLink == nil)
-            if model.reviewPage != nil {
-                IconButton(symbol: "safari", help: "Open review.html in the browser") { model.openReviewPage() }
-            }
-            CopyButton(title: "Copy for agent",
-                       help: "Copy the session as Markdown for an agent: moments, screenshots, transcript") { model.copyForAgent() }
-                .padding(.leading, 4)
-            IconButton(symbol: "sidebar.right", help: state.showTranscript ? "Hide the transcript column (⌥⌘T)"
-                                                                            : "Show the transcript column (⌥⌘T)",
+            IconButton(symbol: "sidebar.right", help: state.showTranscript ? "Hide the side panel (⌥⌘T)" : "Show the side panel (⌥⌘T)",
                        active: state.showTranscript) { state.showTranscript.toggle() }
-                .padding(.leading, 2)
+            ShareButton(entry: e) { state.sheet = .agents }.padding(.leading, 6)
         }
     }
 }
 
-/// The one filled button of the header. Says "Copied" for a moment.
-struct CopyButton: View {
-    let title: String
-    let help: String
-    let action: () -> Void
-    @State private var copied = false
+struct SyncMark: View {
+    let sync: LibrarySync
 
     var body: some View {
-        Button {
-            action()
-            copied = true
-            Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
-        } label: {
-            Label(copied ? "Copied" : title, systemImage: copied ? "checkmark" : "doc.on.clipboard")
-                .font(.system(size: 12, weight: .semibold))
-                .lineLimit(1)
-                .padding(.horizontal, 10).frame(height: 26)
-                .foregroundStyle(BrandTokens.onCoral)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.coral))
+        Image(systemName: SessionsStyle.syncSymbol(sync.state)).font(.system(size: 13))
+            .foregroundStyle(sync.state == .failed ? Palette.coralText : Palette.textTertiary)
+            .frame(width: 28, height: 28)
+            .help(SessionsStyle.syncLabel(sync))
+            .accessibilityLabel(SessionsStyle.syncLabel(sync))
+    }
+}
+
+/// The name of the session. A click edits it. A spark marks a name that Annotate wrote.
+struct EditableTitle: View {
+    let entry: LibraryEntry
+    let onRename: (String) -> Void
+    @State private var editing = false
+    @State private var draft = ""
+    @State private var hover = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Group {
+            if editing {
+                TextField("Name", text: $draft)
+                    .textFieldStyle(.plain).font(BrandTokens.title)
+                    .focused($focused)
+                    .onSubmit(save)
+                    .onExitCommand { editing = false }
+                    .onChange(of: focused) { _, on in if !on && editing { save() } }
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.field))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.coral, lineWidth: 2))
+                    .padding(.leading, -8)
+                    .onAppear { focused = true }
+            } else {
+                Button {
+                    draft = entry.displayTitle
+                    editing = true
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(entry.displayTitle).font(BrandTokens.title).tracking(-22 * 0.015)
+                            .foregroundStyle(Palette.text).lineLimit(2).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let why = entry.titleSource.explanation {
+                            Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textTertiary).help(why)
+                        }
+                        Image(systemName: "pencil").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.textTertiary)
+                            .opacity(hover ? 1 : 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hover = $0 }
+                .help("Click to rename")
+                .accessibilityLabel("\(entry.displayTitle). \(entry.titleSource.explanation ?? "")")
+                .accessibilityHint("Renames the session")
+            }
         }
-        .buttonStyle(PressStyle())
-        .help(help)
-        .accessibilityLabel(title)
+        .foregroundStyle(Palette.text)
+    }
+
+    private func save() {
+        guard editing else { return }
+        editing = false
+        if draft.trimmingCharacters(in: .whitespaces) != entry.displayTitle { onRename(draft) }
     }
 }
 
-/// Scale 0.96 for 80 ms on press, as the brand motion tokens say.
-struct PressStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(enabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed ? BrandTokens.pressScale : 1)
-            .animation(.easeOut(duration: BrandTokens.pressDuration), value: configuration.isPressed)
+// MARK: Stage
+
+/// The left side: name, picture or recording, controls and timeline.
+struct ReviewStage: View {
+    @Bindable var model: ReviewModel
+    let state: SessionsState
+
+    private var review: SessionReview { model.review }
+    private var hasTimeline: Bool { model.player != nil || (!review.transcript.isEmpty || review.markers.count > 1) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                EditableTitle(entry: model.entry) { state.rename(model.entry, to: $0) }
+                SessionFacts(entry: model.entry, durationMs: review.durationMs)
+            }
+            picture.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if hasTimeline {
+                VStack(spacing: 10) {
+                    if model.player != nil { PlaybackBar(model: model, state: state) }
+                    SpeakerTimeline(model: model)
+                }
+            }
+        }
+        .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 18)
+    }
+
+    @ViewBuilder private var picture: some View {
+        if model.player != nil {
+            PlayerArea(model: model, storage: state.storage)
+        } else if !review.markers.isEmpty {
+            MomentStage(model: model)
+        } else if let off = model.offloadedRecording {
+            DriveCard(model: model, storage: state.storage, size: off.size)
+        } else {
+            EmptyMessage(symbol: "waveform", title: review.transcript.isEmpty ? "Nothing was captured" : "Words only",
+                         detail: review.transcript.isEmpty ? "This session has no recording, no words and no drawing."
+                                                           : "This session has a transcript and no recording.")
+        }
     }
 }
 
-// MARK: Player
+/// Time, length, people: one quiet line.
+struct SessionFacts: View {
+    let entry: LibraryEntry
+    var durationMs: Int64?
 
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(entry.startedAt.date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))
+            if let ms = entry.durationMs ?? durationMs, ms > 999 { Text("·"); Text(SessionsStyle.length(ms)) }
+            if let provider = entry.meetingProvider { Text("·"); Text(provider) }
+            if !entry.people.isEmpty {
+                Text("·")
+                PeopleStack(people: entry.people, limit: 4, size: 18)
+                Text(Self.names(entry.people))
+            }
+        }
+        .font(.system(size: 13)).foregroundStyle(Palette.textSecondary).lineLimit(1)
+        .help(entry.people.map(\.shortLabel).joined(separator: ", "))
+    }
+
+    static func names(_ people: [LibraryPerson], limit: Int = 3) -> String {
+        let names = people.prefix(limit).map(\.shortLabel)
+        let rest = people.count - names.count
+        return names.joined(separator: ", ") + (rest > 0 ? " +\(rest)" : "")
+    }
+}
+
+/// The player in the shape of the recording, with its first picture under it until it draws.
 struct PlayerArea: View {
     let model: ReviewModel
     let storage: StorageModel
+    @State private var ready = false
+
+    private var ratio: CGFloat {
+        guard let r = model.review.recording, let w = r.widthPx, let h = r.heightPx, w > 0, h > 0 else { return 16 / 10 }
+        return CGFloat(w) / CGFloat(h)
+    }
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.well)
-            if let player = model.player {
-                PlayerView(player: player)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } else if let off = model.offloadedRecording {
-                InDrivePlaceholder(model: model, storage: storage, path: off.path, size: off.size)
-            } else {
-                VStack(spacing: 6) {
-                    Image(systemName: "video.slash").font(.system(size: 26))
-                    Text("No recording on this Mac").font(.system(size: 13, weight: .semibold))
-                    Text("Moments and words still line up on the timeline.").font(.system(size: 12))
-                }
-                .foregroundStyle(Color.white.opacity(0.6))
+            Rectangle().fill(Palette.well)
+            if !ready, let poster = PosterStore.shared.cached(model.entry) {
+                Image(nsImage: poster).resizable().aspectRatio(contentMode: .fit)
+            }
+            if let player = model.player { PlayerView(player: player) { ready = true } }
+        }
+        .overlay(alignment: .bottom) {
+            if let text = model.caption {
+                Text(text).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
+                    .multilineTextAlignment(.center).lineLimit(3)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.black.opacity(0.72)))
+                    .padding(.horizontal, 32).padding(.bottom, 18)
             }
         }
-        .aspectRatio(16 / 10, contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottomTrailing) {
-            if model.player != nil { RateMenu(model: model).padding(10) }
+        .overlay(alignment: .top) { if let problem = model.problem { notice(problem) } }
+        .contentShape(Rectangle())
+        .onTapGesture { model.togglePlay() }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
+        .aspectRatio(ratio, contentMode: .fit)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Recording")
+    }
+
+    private func notice(_ text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "icloud.slash")
+            Text(text).font(.system(size: 12.5, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+            if model.isStreaming {
+                Button("Download") { storage.download(id: model.entry.id, folder: model.review.folder, title: model.entry.displayTitle) }
+                    .buttonStyle(QuietButton())
+            }
         }
+        .foregroundStyle(.white).padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.75)))
+        .padding(12)
     }
 }
 
-struct RateMenu: View {
-    let model: ReviewModel
-
-    var body: some View {
-        Menu {
-            ForEach(ReviewModel.rates, id: \.self) { r in
-                Button("\(Self.text(r))×") { model.setRate(r) }
-            }
-        } label: {
-            Text("\(Self.text(model.rate))×").font(.system(size: 12, weight: .semibold, design: .monospaced))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .padding(.horizontal, 8).frame(height: 24)
-        .background(Capsule().fill(.black.opacity(0.55)))
-        .help("Playback speed")
-    }
-
-    static func text(_ r: Float) -> String {
-        r == r.rounded() ? String(Int(r)) : String(format: "%g", r)
-    }
-}
-
-/// AVKit's player view with the floating controls of macOS.
+/// AVKit's player view without its own controls: the bar below has them.
 struct PlayerView: NSViewRepresentable {
     let player: AVPlayer
+    let onReady: () -> Void
+
+    final class Coordinator { var watch: NSKeyValueObservation? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> AVPlayerView {
         let v = AVPlayerView()
         v.player = player
-        v.controlsStyle = .floating
-        v.showsFullScreenToggleButton = true
+        v.controlsStyle = .none
         v.videoGravity = .resizeAspect
+        // Clear until the first frame, so that the picture under it shows and nothing flashes.
+        v.wantsLayer = true
+        v.layer?.backgroundColor = .clear
+        context.coordinator.watch = v.observe(\.isReadyForDisplay, options: [.initial, .new]) { view, _ in
+            Task { @MainActor in if view.isReadyForDisplay { onReady() } }
+        }
         return v
     }
 
@@ -318,288 +296,557 @@ struct PlayerView: NSViewRepresentable {
     }
 }
 
+/// A session with drawings and no recording: the drawing, large.
+struct MomentStage: View {
+    @Bindable var model: ReviewModel
+
+    var body: some View {
+        let markers = model.review.markers
+        let marker = markers[min(model.shownMoment, markers.count - 1)]
+        VStack(spacing: 10) {
+            BigScreenshot(url: marker.screenshot)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityLabel("Moment \(marker.number): \(SessionMarkdown.describeInk(marker.moment.strokes))")
+            HStack(spacing: 8) {
+                IconButton(symbol: "chevron.left", help: "Previous moment") { step(-1) }.disabled(model.shownMoment == 0)
+                Text("Moment \(marker.number) of \(markers.count)").font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Palette.text)
+                IconButton(symbol: "chevron.right", help: "Next moment") { step(1) }.disabled(model.shownMoment >= markers.count - 1)
+            }
+            .opacity(markers.count > 1 ? 1 : 0)
+        }
+    }
+
+    private func step(_ d: Int) {
+        let markers = model.review.markers
+        model.show(markers[min(max(0, model.shownMoment + d), markers.count - 1)])
+    }
+}
+
+/// A screenshot that keeps its shape.
+struct BigScreenshot: View {
+    let url: URL?
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            // The small copy is there at once. The sharp one takes its place.
+            if let image = image ?? url.flatMap({ ThumbnailCache.shared.cached($0, large: true) ?? ThumbnailCache.shared.cached($0) }) {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
+            } else {
+                Color.clear
+            }
+        }
+        .task(id: url) {
+            guard let url else { image = nil; return }
+            image = ThumbnailCache.shared.cached(url, large: true)
+            image = await ThumbnailCache.shared.image(url, large: true)
+        }
+    }
+}
+
+/// The recording is in Drive and cannot stream, for example with no sign-in.
+struct DriveCard: View {
+    let model: ReviewModel
+    let storage: StorageModel
+    let size: Int64
+
+    var body: some View {
+        let id = model.entry.id
+        VStack(spacing: 14) {
+            Image(systemName: "icloud").font(.system(size: 30, weight: .light)).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
+            VStack(spacing: 5) {
+                Text("The recording is in Google Drive").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.text)
+                Text("The words and the moments stay on this Mac.").font(.system(size: 13)).foregroundStyle(Palette.textSecondary)
+            }
+            if let p = storage.busy[id], p >= 0 {
+                HStack(spacing: 10) {
+                    ProgressView(value: p).frame(width: 200).accessibilityLabel("Download")
+                    Button("Stop") { storage.cancelDownload(id) }.buttonStyle(QuietButton())
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Button("Download \(StorageModel.bytes(size))") { storage.download(id: id, folder: model.review.folder, title: model.entry.displayTitle) }
+                        .buttonStyle(CoralButton(size: .large))
+                    if let file = model.offloadedRecording?.path, let link = storage.streamLink(folder: model.review.folder, path: file) {
+                        Button("Play in Drive") { NSWorkspace.shared.open(link) }.buttonStyle(QuietButton(size: .large))
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
+        .aspectRatio(16 / 10, contentMode: .fit)
+    }
+}
+
+// MARK: Controls
+
+struct PlaybackBar: View {
+    @Bindable var model: ReviewModel
+    let state: SessionsState
+
+    var body: some View {
+        HStack(spacing: 4) {
+            IconButton(symbol: "gobackward.10", help: "Back 10 seconds (J)") { model.skip(byMs: -10_000) }
+            Button { model.togglePlay() } label: {
+                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Palette.ground).frame(width: 34, height: 34).background(Circle().fill(Palette.text))
+                    .overlay { if model.isBuffering && model.isPlaying { BufferRing() } }
+            }
+            .buttonStyle(PressStyle())
+            .help(model.isPlaying ? "Pause (Space)" : "Play (Space)").accessibilityLabel(model.isPlaying ? "Pause" : "Play")
+            IconButton(symbol: "goforward.10", help: "Forward 10 seconds") { model.skip(byMs: 10_000) }
+            PlaybackClock(model: model).padding(.leading, 8)
+            Spacer()
+            if !model.review.transcript.isEmpty {
+                IconButton(symbol: model.showCaptions ? "captions.bubble.fill" : "captions.bubble", help: "Captions (C)",
+                           active: model.showCaptions) { model.showCaptions.toggle() }
+            }
+            IconButton(symbol: model.isMuted ? "speaker.slash.fill" : "speaker.wave.2", help: model.isMuted ? "Sound on (M)" : "Mute (M)",
+                       active: model.isMuted) { model.isMuted.toggle() }
+            Menu {
+                ForEach(ReviewModel.rates, id: \.self) { r in
+                    Button { model.setRate(r) } label: {
+                        if r == model.rate { Label("\(Self.text(r))×", systemImage: "checkmark") } else { Text("\(Self.text(r))×") }
+                    }
+                }
+            } label: {
+                Text("\(Self.text(model.rate))×").font(.system(size: 13, weight: .semibold).monospacedDigit()).foregroundStyle(Palette.textSecondary)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(width: 44, height: 30)
+            .help("Playback speed").accessibilityLabel("Playback speed, \(Self.text(model.rate)) times")
+        }
+    }
+
+    static func text(_ r: Float) -> String { r == r.rounded() ? String(Int(r)) : String(format: "%g", r) }
+}
+
+/// A thin ring around Play while Drive sends the next part. It waits a moment, so a short wait shows nothing.
+private struct BufferRing: View {
+    @State private var shown = false
+    @State private var turn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Circle().trim(from: 0, to: 0.3).stroke(Palette.coral, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .rotationEffect(.degrees(turn ? 360 : 0)).padding(-3).opacity(shown ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .milliseconds(350))
+                shown = true
+                if !reduceMotion { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turn = true } }
+            }
+    }
+}
+
+/// The clock is its own view, so that ten ticks a second redraw two numbers and nothing else.
+private struct PlaybackClock: View {
+    let model: ReviewModel
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(SessionsStyle.clock(model.currentMs)).foregroundStyle(Palette.text)
+            Text("/").foregroundStyle(Palette.textTertiary)
+            Text(SessionsStyle.clock(model.review.durationMs)).foregroundStyle(Palette.textSecondary)
+        }
+        .font(.system(size: 13, weight: .medium).monospacedDigit())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: Timeline
 
-/// One lane for each speaker, a marker for each moment, and the playhead.
-/// Click or drag to seek. Hover over a marker to see its screenshot.
+/// Moments, the playhead, and who spoke when. Click or drag to seek.
 struct SpeakerTimeline: View {
     let model: ReviewModel
     @State private var hoverMs: Int64?
     @State private var hoverMarker: String?
 
-    private let laneHeight: CGFloat = 10
-    private let labelWidth: CGFloat = 78
+    private let lane: CGFloat = 8
+    private var hasLanes: Bool { !model.review.transcript.isEmpty }
+    private var labelWidth: CGFloat { hasLanes ? 132 : 0 }
 
     var body: some View {
         let review = model.review
-        VStack(spacing: 6) {
-            HStack(spacing: 0) {
-                Color.clear.frame(width: labelWidth, height: 16)
-                GeometryReader { g in
-                    ZStack(alignment: .topLeading) {
-                        ForEach(review.markers) { m in
-                            MarkerDot(marker: m, hovered: hoverMarker == m.id)
-                                .position(x: x(m.positionMs, g.size.width), y: 8)
-                                .onHover { hoverMarker = $0 ? m.id : (hoverMarker == m.id ? nil : hoverMarker) }
-                                .onTapGesture { model.seek(toMs: m.positionMs) }
-                                .popover(isPresented: Binding(get: { hoverMarker == m.id }, set: { if !$0 { hoverMarker = nil } }),
-                                         arrowEdge: .top) {
-                                    MarkerPreview(marker: m)
-                                }
-                        }
+        VStack(spacing: 7) {
+            if !review.markers.isEmpty { markers }
+            track
+            if hasLanes {
+                ForEach([Speaker.me, .others], id: \.self) { s in
+                    HStack(spacing: 0) {
+                        label(s)
+                        LaneCanvas(spans: review.lanes[s] ?? [], durationMs: review.durationMs, color: SessionsStyle.color(s)).frame(height: lane)
                     }
-                }
-                .frame(height: 16)
-            }
-            ForEach([Speaker.me, .others], id: \.self) { speaker in
-                HStack(spacing: 0) {
-                    HStack(spacing: 4) {
-                        Circle().fill(SessionsStyle.color(speaker)).frame(width: 6, height: 6)
-                        Text(SessionReview.label(speaker)).foregroundStyle(Palette.textSecondary)
-                        Text(share(speaker)).foregroundStyle(Palette.textTertiary).monospacedDigit()
-                    }
-                    .font(.system(size: 11, weight: .medium))
-                    .frame(width: labelWidth, alignment: .leading)
-                    .help("Talk time")
-                    Canvas { ctx, size in
-                        ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), with: .color(SessionsStyle.lane))
-                        let color = SessionsStyle.color(speaker)
-                        for span in review.lanes[speaker] ?? [] {
-                            let x0 = x(span.startMs, size.width), x1 = x(span.endMs, size.width)
-                            ctx.fill(Path(roundedRect: CGRect(x: x0, y: 0, width: max(2, x1 - x0), height: size.height), cornerRadius: 2),
-                                     with: .color(color))
-                        }
-                    }
-                    .frame(height: laneHeight)
-                }
-            }
-            HStack(spacing: 0) {
-                Color.clear.frame(width: labelWidth, height: 1)
-                HStack {
-                    Text(SessionsStyle.clock(model.currentMs))
-                    Spacer()
-                    if let hoverMs { Text(SessionsStyle.clock(hoverMs)).foregroundStyle(Palette.textSecondary) }
-                    Spacer()
-                    Text(SessionsStyle.clock(review.durationMs))
-                }
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(Palette.textTertiary)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            GeometryReader { g in
-                let width = g.size.width - labelWidth
-                let px = labelWidth + x(model.currentMs, width)
-                ZStack(alignment: .topLeading) {
-                    // The seek surface over the lanes.
-                    Color.clear.contentShape(Rectangle())
-                        .frame(width: width, height: laneHeight * 2 + 6 + 6)
-                        .offset(x: labelWidth, y: 22)
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                            model.seek(toMs: ms(v.location.x, width))
-                        })
-                        .onContinuousHover { phase in
-                            if case .active(let p) = phase { hoverMs = ms(p.x, width) } else { hoverMs = nil }
-                        }
-                    Rectangle().fill(BrandTokens.coral).frame(width: 2, height: laneHeight * 2 + 26)
-                        .offset(x: px - 1, y: 16)
-                        .allowsHitTesting(false)
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
+        .overlay(alignment: .topLeading) { seekSurface }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Speaker timeline")
+        .accessibilityLabel("Timeline")
+    }
+
+    private var markers: some View {
+        GeometryReader { g in
+            let width = g.size.width - labelWidth
+            ForEach(model.review.markers) { m in
+                MarkerDot(marker: m, hovered: hoverMarker == m.id) { model.show(m) }
+                    .position(x: labelWidth + min(max(9, x(m.positionMs, width)), width - 9), y: 9)
+                    .onHover { hoverMarker = $0 ? m.id : (hoverMarker == m.id ? nil : hoverMarker) }
+                    .popover(isPresented: Binding(get: { hoverMarker == m.id }, set: { if !$0 { hoverMarker = nil } }), arrowEdge: .top) {
+                        MarkerPreview(marker: m, names: model.entry.speakers)
+                    }
+            }
+        }
+        .frame(height: 18)
+        .zIndex(1)
+    }
+
+    private var track: some View {
+        HStack(spacing: 0) {
+            if hasLanes {
+                Text(hoverMs.map(SessionsStyle.clock) ?? "").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Palette.textTertiary)
+                    .frame(width: labelWidth, alignment: .leading)
+            }
+            PlayTrack(model: model, hoverMs: hoverMs)
+        }
+        .frame(height: 14)
+    }
+
+    private func label(_ s: Speaker) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(SessionsStyle.color(s)).frame(width: 7, height: 7)
+            Text(model.speaker(s)).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.tail)
+            Text(share(s)).foregroundStyle(Palette.textTertiary).monospacedDigit().fixedSize()
+        }
+        .font(.system(size: 12, weight: .medium))
+        .padding(.trailing, 10)
+        .frame(width: labelWidth, alignment: .leading)
+        .help("\(model.speaker(s)): \(share(s)) of the talk time")
+        .accessibilityElement(children: .combine)
+    }
+
+    private var seekSurface: some View {
+        GeometryReader { g in
+            let width = g.size.width - labelWidth
+            let top: CGFloat = model.review.markers.isEmpty ? 0 : 25
+            Color.clear.contentShape(Rectangle())
+                .frame(width: width, height: max(14, g.size.height - top)).offset(x: labelWidth, y: top)
+                .gesture(DragGesture(minimumDistance: 0).onChanged { model.seek(toMs: ms($0.location.x, width)) })
+                .onContinuousHover { phase in
+                    if case .active(let p) = phase { hoverMs = ms(p.x, width) } else { hoverMs = nil }
+                }
+        }
     }
 
     private func share(_ speaker: Speaker) -> String {
         let share = model.review.talkShare
-        guard !share.isEmpty else { return "" }
-        return "\(Int(((share[speaker] ?? 0) * 100).rounded()))%"
+        return share.isEmpty ? "" : "\(Int(((share[speaker] ?? 0) * 100).rounded()))%"
     }
 
-    private func x(_ ms: Int64, _ width: CGFloat) -> CGFloat {
-        CGFloat(Double(ms) / Double(max(model.review.durationMs, 1))) * width
-    }
-
+    private func x(_ ms: Int64, _ width: CGFloat) -> CGFloat { CGFloat(Double(ms) / Double(max(model.review.durationMs, 1))) * width }
     private func ms(_ x: CGFloat, _ width: CGFloat) -> Int64 {
         Int64((Double(min(max(0, x), width)) / Double(max(width, 1))) * Double(model.review.durationMs))
+    }
+}
+
+/// The talk spans of one speaker. It draws once: nothing in it changes during playback.
+private struct LaneCanvas: View, Equatable {
+    let spans: [SessionReview.TalkSpan]
+    let durationMs: Int64
+    let color: Color
+
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 3), with: .color(Palette.lane))
+            for span in spans {
+                let x0 = CGFloat(Double(span.startMs) / Double(max(durationMs, 1))) * size.width
+                let x1 = CGFloat(Double(span.endMs) / Double(max(durationMs, 1))) * size.width
+                ctx.fill(Path(roundedRect: CGRect(x: x0, y: 0, width: max(2, x1 - x0), height: size.height), cornerRadius: 2), with: .color(color))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The bar with the playhead.
+private struct PlayTrack: View {
+    let model: ReviewModel
+    let hoverMs: Int64?
+
+    var body: some View {
+        GeometryReader { g in
+            let total = Double(max(model.review.durationMs, 1))
+            let at = CGFloat(Double(model.currentMs) / total) * g.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.lane).frame(height: 5)
+                if let hoverMs { Capsule().fill(Palette.lane).frame(width: CGFloat(Double(hoverMs) / total) * g.size.width, height: 5) }
+                Capsule().fill(Palette.coral).frame(width: max(5, at), height: 5)
+                Circle().fill(Palette.coral).frame(width: 12, height: 12).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
+                    .offset(x: min(max(0, at - 6), g.size.width - 12))
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(SessionsStyle.clock(model.currentMs)) of \(SessionsStyle.clock(model.review.durationMs))")
+        .accessibilityAdjustableAction { model.skip(byMs: $0 == .increment ? 5_000 : -5_000) }
     }
 }
 
 struct MarkerDot: View {
     let marker: SessionReview.Marker
     let hovered: Bool
+    let action: () -> Void
 
     var body: some View {
-        Text("\(marker.number)")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(BrandTokens.onCoral)
-            .frame(width: 16, height: 16)
-            .background(Circle().fill(hovered ? Palette.coralText : BrandTokens.coral))
-            .scaleEffect(hovered ? 1.15 : 1)
-            .animation(.easeOut(duration: 0.08), value: hovered)
-            .help("Moment \(marker.number) at \(SessionsStyle.clock(marker.positionMs))")
+        Button(action: action) {
+            Text("\(marker.number)").font(.system(size: 10, weight: .bold)).foregroundStyle(BrandTokens.onCoral)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(hovered ? BrandTokens.coralHover : BrandTokens.coral))
+                .scaleEffect(hovered ? 1.12 : 1).animation(.easeOut(duration: 0.08), value: hovered)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Moment \(marker.number) at \(SessionsStyle.clock(marker.positionMs))")
     }
 }
 
 struct MarkerPreview: View {
     let marker: SessionReview.Marker
+    var names = SpeakerNames()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Thumbnail(url: marker.screenshot).frame(width: 280, height: 175)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text("Moment \(marker.number) · \(SessionsStyle.clock(marker.positionMs))")
-                .font(.system(size: 12, weight: .semibold))
+        VStack(alignment: .leading, spacing: 8) {
+            Thumbnail(url: marker.screenshot).frame(width: 300, height: 188).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text("Moment \(marker.number) · \(SessionsStyle.clock(marker.positionMs))").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Palette.text)
             if let line = marker.saidAround.last {
-                Text("\(SessionReview.label(line.speaker)): \(line.text)").font(.system(size: 11)).lineLimit(2)
-                    .foregroundStyle(.secondary)
+                Text("\(names[line.speaker]): \(line.text)").font(.system(size: 12)).lineLimit(3).foregroundStyle(Palette.textSecondary)
             }
         }
-        .padding(10)
-        .frame(width: 300)
+        .padding(12).frame(width: 324)
     }
 }
 
-// MARK: Moments
+// MARK: Side panel
 
-/// Every moment as a small card, in rows that fill the width.
-struct MomentGrid: View {
-    let model: ReviewModel
+struct ReviewPanel: View {
+    @Bindable var model: ReviewModel
+    let state: SessionsState
+    var transcriptSearchFocused: FocusState<Bool>.Binding
 
     var body: some View {
-        if model.review.markers.isEmpty {
-            EmptyMessage(symbol: "scribble", title: "No ink in this session",
-                         detail: "Draw during a recording. Each burst of ink becomes a moment.")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 156, maximum: 240), spacing: 10)], spacing: 10) {
-                    ForEach(model.review.markers) { m in
-                        MomentCard(marker: m, active: abs(model.currentMs - m.positionMs) < 1_500,
-                                   onSeek: { model.seek(toMs: m.positionMs) },
-                                   onCopy: { model.copyMoment(m) })
-                    }
+        VStack(spacing: 0) {
+            SegmentedSwitch(options: ReviewTab.allCases.map { ($0, $0.rawValue, nil, count($0)) }, selection: $model.tab)
+                .padding(.vertical, 12)
+            Rectangle().fill(Palette.hairline).frame(height: 1)
+            Group {
+                switch model.tab {
+                case .summary: SummaryPanel(model: model, state: state)
+                case .transcript: TranscriptPanel(model: model, searchFocused: transcriptSearchFocused)
+                case .moments: MomentGrid(model: model)
                 }
-                .padding(.vertical, 10)
             }
-            .scrollIndicators(.automatic)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .background(Palette.sidebar, ignoresSafeAreaEdges: [])
+    }
+
+    private func count(_ t: ReviewTab) -> Int? {
+        t == .moments && !model.review.markers.isEmpty ? model.review.markers.count : nil
     }
 }
 
-struct MomentCard: View {
-    let marker: SessionReview.Marker
-    let active: Bool
-    let onSeek: () -> Void
-    let onCopy: () -> Void
-    @State private var hover = false
-    @State private var copied = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Thumbnail(url: marker.screenshot)
-                .aspectRatio(16 / 10, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay(alignment: .topLeading) {
-                    Text("\(marker.number)")
-                        .font(.system(size: 10, weight: .bold)).foregroundStyle(BrandTokens.onCoral)
-                        .frame(width: 18, height: 18).background(Circle().fill(Palette.coral))
-                        .padding(5)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if hover {
-                        Button {
-                            onCopy()
-                            copied = true
-                            Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
-                        } label: {
-                            Image(systemName: copied ? "checkmark" : "doc.on.clipboard")
-                                .font(.system(size: 10, weight: .semibold))
-                                .frame(width: 22, height: 22)
-                                .background(Circle().fill(.black.opacity(0.6)))
-                                .foregroundStyle(.white)
-                        }
-                        .buttonStyle(PressStyle())
-                        .padding(5)
-                        .help("Copy this moment for an agent")
-                    }
-                }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(SessionsStyle.clock(marker.positionMs)).font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(active ? Palette.coralText : Palette.text)
-                Text(marker.saidAround.last?.text ?? SessionMarkdown.describeInk(marker.moment.strokes))
-                    .font(.system(size: 11)).foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
-            }
-        }
-        .padding(6)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hover || active ? Palette.raised : Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .strokeBorder(active ? Palette.coral.opacity(0.8) : Palette.hairline, lineWidth: active ? 1.5 : 1))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 }
-        .onTapGesture(perform: onSeek)
-        .help(marker.saidAround.last.map { "\(SessionReview.label($0.speaker)): \($0.text)" } ?? "Moment \(marker.number)")
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("Moment \(marker.number) at \(SessionsStyle.clock(marker.positionMs))")
-    }
-}
-
-// MARK: Summary
-
-/// What Claude Code wrote about the session, the chapters, and where the files are.
+/// What the session was about, what to do next, who was there, and where the files are.
 struct SummaryPanel: View {
     let model: ReviewModel
-    let insights: InsightsWorker
+    let state: SessionsState
+
+    private var e: LibraryEntry { model.entry }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let ins = model.entry.insights {
-                    InsightsBlock(insights: ins, onRedo: insights.model == .off ? nil : { insights.redo(model.entry) })
-                    if !ins.chapters.isEmpty { ChapterList(model: model, chapters: ins.chapters) }
-                } else {
-                    Label(insights.model == .off ? "Turn on Smart search at the bottom of the sidebar for a summary, topics and chapters."
-                                                 : "The summary comes after the transcript.",
-                          systemImage: "sparkles")
-                        .font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
-                }
-                facts
+            VStack(alignment: .leading, spacing: 20) {
+                summary
+                if let items = e.insights?.actionItems, !items.isEmpty { FollowUps(items: items) }
+                if let chapters = e.insights?.chapters, !chapters.isEmpty { ChapterList(model: model, chapters: chapters) }
+                if !e.people.isEmpty { PeopleCard(entry: e) }
+                if let screens = e.screens, !screens.isEmpty { OnScreen(screens: screens) }
+                details
             }
-            .padding(.vertical, 12)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var facts: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            fact("Sync", SessionsStyle.syncLabel(model.entry.sync), symbol: SessionsStyle.syncSymbol(model.entry.sync.state))
-            fact("Talk time", talk, symbol: "waveform")
-            fact("Folder", model.review.folder.lastPathComponent, symbol: "folder")
+    @ViewBuilder private var summary: some View {
+        let ins = e.insights
+        VStack(alignment: .leading, spacing: 12) {
+            if let text = ins?.summary {
+                Text(text).font(.system(size: 14)).lineSpacing(3).foregroundStyle(Palette.text)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            } else {
+                missing
+            }
+            let topics = ins?.topics.prefix(4) ?? [], tags = ins?.tags.prefix(5) ?? []
+            if !topics.isEmpty || !tags.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(Array(topics), id: \.self) { t in
+                        Button { state.closeSession(); state.show(scope: .topic(t)) } label: { Chip(text: t, strong: true) }
+                            .buttonStyle(PressStyle()).help("Show sessions about \(t)")
+                    }
+                    ForEach(Array(tags), id: \.self) { Chip(text: "#" + $0, strong: false) }
+                }
+            }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.surface))
     }
 
-    private var talk: String {
-        let share = model.review.talkShare
-        guard !share.isEmpty else { return "No transcript yet" }
-        return [Speaker.me, .others].map { "\(SessionReview.label($0)) \(Int(((share[$0] ?? 0) * 100).rounded()))%" }
-            .joined(separator: " · ")
+    @ViewBuilder private var missing: some View {
+        let writing = state.insights.current == e.id
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "sparkles").foregroundStyle(Palette.coralText).frame(width: 18)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(writing ? "Writing the summary…"
+                     : state.insights.model == .off ? "Annotate can write a name and a summary for each session."
+                     : e.hasTranscript ? state.insights.reason(e)
+                     : e.hasRecording ? "The summary comes after the transcript." : "No words, so there is no summary.")
+                    .font(.system(size: 13)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                if state.insights.model == .off, !writing {
+                    Button("Turn on") { state.insights.setModel(.device) }.buttonStyle(QuietButton())
+                }
+            }
+        }
     }
 
-    private func fact(_ name: String, _ value: String, symbol: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol).frame(width: 16).foregroundStyle(Palette.textTertiary)
-            Text(name).foregroundStyle(Palette.textTertiary).frame(width: 70, alignment: .leading)
-            Text(value).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle("Details")
+            Card(padding: 12) {
+                VStack(alignment: .leading, spacing: 9) {
+                    fact("calendar", e.startedAt.date.formatted(date: .complete, time: .shortened))
+                    if let ms = e.durationMs { fact("clock", SessionsStyle.length(ms)) }
+                    fact(SessionsStyle.syncSymbol(e.sync.state), SessionsStyle.syncLabel(e.sync))
+                    HStack(spacing: 4) {
+                        fact("folder", e.folder.lastPathComponent)
+                        Spacer(minLength: 0)
+                        IconButton(symbol: "doc.on.doc", help: "Copy file path (⌥⌘C)") { SessionActions.copyPath(e); state.say("Copied the file path") }
+                        IconButton(symbol: "macwindow", help: "Show in Finder") { SessionActions.showInFinder(e) }
+                    }
+                }
+            }
+            if let ins = e.insights {
+                HStack(spacing: 6) {
+                    Text(ins.model == InsightsModel.device.rawValue ? "Written on this Mac" : "Written by Claude Code (\(ins.model))")
+                    Button("Write again") { state.insights.redo(e) }.buttonStyle(.plain).foregroundStyle(Palette.coralText)
+                }
+                .font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
+            }
         }
-        .font(.system(size: 12))
+    }
+
+    private func fact(_ symbol: String, _ value: String) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(Palette.textTertiary).frame(width: 16)
+            Text(value).font(.system(size: 12.5)).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled).help(value)
+        }
+    }
+}
+
+struct FollowUps: View {
+    let items: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle("Follow-ups")
+            Card(padding: 12) {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(items, id: \.self) { item in
+                        HStack(alignment: .firstTextBaseline, spacing: 9) {
+                            Circle().strokeBorder(Palette.coralText, lineWidth: 1.5).frame(width: 10, height: 10).frame(width: 16)
+                                .accessibilityHidden(true)
+                            Text(item).font(.system(size: 13)).foregroundStyle(Palette.text).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Who was invited, what they answered, and the event.
+struct PeopleCard: View {
+    let entry: LibraryEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(entry.people.count == 1 ? "With" : "People")
+            Card(padding: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    PeopleRows(people: entry.people)
+                    if let start = entry.scheduledStart {
+                        Rectangle().fill(Palette.hairline).frame(height: 1)
+                        HStack(spacing: 9) {
+                            Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(Palette.textTertiary).frame(width: 22)
+                            Text("Invite: " + start.date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+                                 + (entry.scheduledEnd.map { " – " + $0.date.formatted(date: .omitted, time: .shortened) } ?? ""))
+                                .font(.system(size: 12.5)).foregroundStyle(Palette.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct PeopleRows: View {
+    let people: [LibraryPerson]
+    var limit = 12
+
+    var body: some View {
+        ForEach(Array(people.prefix(limit).enumerated()), id: \.offset) { _, p in
+            HStack(spacing: 9) {
+                PersonAvatar(person: p, size: 22)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(p.shortLabel).font(.system(size: 13)).foregroundStyle(Palette.text).lineLimit(1)
+                    if let email = p.email, email != p.shortLabel {
+                        Text(email).font(.system(size: 11)).foregroundStyle(Palette.textTertiary).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 4)
+                if let a = Self.answer(p) { Text(a).font(.system(size: 11.5)).foregroundStyle(Palette.textSecondary) }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        if people.count > limit { Text("and \(people.count - limit) more").font(.system(size: 12)).foregroundStyle(Palette.textSecondary) }
+    }
+
+    static func answer(_ p: LibraryPerson) -> String? {
+        if p.organizer { return "Organizer" }
+        switch p.response {
+        case "accepted": return "Accepted"
+        case "declined": return "Declined"
+        case "tentative": return "Maybe"
+        case "needsAction": return "No answer"
+        default: return nil
+        }
+    }
+}
+
+/// The windows and pages that were on screen.
+struct OnScreen: View {
+    let screens: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle("On screen")
+            FlowLayout(spacing: 6) { ForEach(screens.prefix(8), id: \.self) { Chip(text: String($0.prefix(44)), strong: false).help($0) } }
+        }
     }
 }
 
@@ -609,259 +856,207 @@ struct ChapterList: View {
     let chapters: [SessionInsights.Chapter]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text("Chapters").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textTertiary)
-                .padding(.bottom, 4)
+        VStack(alignment: .leading, spacing: 2) {
+            SectionTitle("Chapters").padding(.bottom, 4)
             ForEach(Array(chapters.enumerated()), id: \.offset) { i, c in
                 let active = model.currentMs >= c.offsetMs && (i + 1 == chapters.count || model.currentMs < chapters[i + 1].offsetMs)
                 Button { model.seek(toMs: c.offsetMs) } label: {
-                    HStack(spacing: 10) {
-                        Text(SessionsStyle.clock(c.offsetMs)).font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(active ? Palette.coralText : Palette.textTertiary)
-                            .frame(width: 44, alignment: .trailing)
-                        Text(c.title).font(.system(size: 12, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? Palette.text : Palette.textSecondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(SessionsStyle.clock(c.offsetMs)).font(.system(size: 12).monospacedDigit())
+                            .foregroundStyle(active ? Palette.coralText : Palette.textTertiary).frame(width: 42, alignment: .trailing)
+                        Text(c.title).font(.system(size: 13, weight: active ? .semibold : .regular)).foregroundStyle(Palette.text)
+                            .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 6).frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(active ? Palette.selection : .clear))
+                    .padding(.horizontal, 6).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(active ? Palette.selection : .clear))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
             }
         }
     }
 }
 
+// MARK: Moments
+
+/// Every moment as a card, in rows that fill the width.
+struct MomentGrid: View {
+    let model: ReviewModel
+
+    var body: some View {
+        if model.review.markers.isEmpty {
+            EmptyMessage(symbol: "scribble.variable", title: "No moments", detail: "Draw on the screen while you record. Each drawing is saved here with what was said.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 156, maximum: 260), spacing: 12)], spacing: 12) {
+                    ForEach(model.review.markers) { m in
+                        MomentCard(marker: m, names: model.entry.speakers, active: abs(model.currentMs - m.positionMs) < 1_500,
+                                   onSeek: { model.show(m) }, onCopy: { model.copyMoment(m) })
+                    }
+                }
+                .padding(16)
+            }
+        }
+    }
+}
+
+struct MomentCard: View {
+    let marker: SessionReview.Marker
+    var names = SpeakerNames()
+    let active: Bool
+    let onSeek: () -> Void
+    let onCopy: () -> Void
+    @State private var hover = false
+    @State private var copied = false
+
+    var body: some View {
+        Button(action: onSeek) {
+            VStack(alignment: .leading, spacing: 7) {
+                Thumbnail(url: marker.screenshot).aspectRatio(16 / 10, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(alignment: .topLeading) {
+                        Text("\(marker.number)").font(.system(size: 11, weight: .bold)).foregroundStyle(BrandTokens.onCoral)
+                            .frame(width: 20, height: 20).background(Circle().fill(Palette.coral)).padding(6)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(SessionsStyle.clock(marker.positionMs)).font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(active ? Palette.coralText : Palette.text)
+                    Text(marker.saidAround.last?.text ?? SessionMarkdown.describeInk(marker.moment.strokes))
+                        .font(.system(size: 12)).foregroundStyle(Palette.textSecondary).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                }
+                .padding(.horizontal, 4).padding(.bottom, 3)
+            }
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hover ? Palette.raised : Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(active ? Palette.coral : Palette.hairline, lineWidth: active ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .overlay(alignment: .topTrailing) {
+            if hover || copied {
+                Button {
+                    onCopy()
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 24, height: 24).background(Circle().fill(.black.opacity(0.65)))
+                }
+                .buttonStyle(PressStyle()).padding(12)
+                .help("Copy this moment for an agent").accessibilityLabel("Copy moment \(marker.number)")
+            }
+        }
+        .onHover { hover = $0 }
+        .help(marker.saidAround.last.map { "\(names[$0.speaker]): \($0.text)" } ?? "Moment \(marker.number)")
+        .accessibilityLabel("Moment \(marker.number) at \(SessionsStyle.clock(marker.positionMs)). \(marker.saidAround.last?.text ?? "")")
+        .contextMenu { Button("Copy for an AI Agent", action: onCopy) }
+    }
+}
+
 // MARK: Transcript
 
-/// The transcript with its search. A column in a wide window, a tab in a narrow one.
 struct TranscriptPanel: View {
     @Bindable var model: ReviewModel
     var searchFocused: FocusState<Bool>.Binding
-    /// True for the column: padding and its own background.
-    var inset = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                SearchField(text: $model.transcriptQuery, prompt: "Search the transcript", focused: searchFocused) {
-                    model.nextMatch()
+        if model.review.transcript.isEmpty {
+            EmptyMessage(symbol: "text.quote", title: "No transcript",
+                         detail: model.entry.hasRecording ? "Annotate writes the words down on this Mac after the recording stops. Silence gives no words."
+                                                          : "This session has no recording.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    SearchField(text: $model.transcriptQuery, prompt: "Find in this transcript", focused: searchFocused) { model.nextMatch() }
+                    if !model.transcriptQuery.isEmpty {
+                        Text("\(model.matches.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Palette.textSecondary)
+                            .padding(.leading, 4).accessibilityLabel("\(model.matches.count) matches")
+                        IconButton(symbol: "chevron.up", help: "Previous match") { model.nextMatch(backward: true) }.disabled(model.matches.isEmpty)
+                        IconButton(symbol: "chevron.down", help: "Next match (Return)") { model.nextMatch() }.disabled(model.matches.isEmpty)
+                    }
                 }
-                if !model.transcriptQuery.isEmpty {
-                    Text(model.matches.isEmpty ? "0" : "\(model.matches.count)")
-                        .font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.textTertiary)
-                    IconButton(symbol: "chevron.up", help: "Previous match") { model.nextMatch(backward: true) }
-                        .disabled(model.matches.isEmpty)
-                    IconButton(symbol: "chevron.down", help: "Next match (Return)") { model.nextMatch() }
-                        .disabled(model.matches.isEmpty)
-                }
-            }
-            .padding(.horizontal, inset ? 12 : 0)
-            .padding(.vertical, inset ? 10 : 8)
-            if model.review.transcript.isEmpty {
-                EmptyMessage(symbol: "text.quote", title: "No transcript yet",
-                             detail: "Annotate transcribes on this Mac after the recording stops.")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
+                .padding(.horizontal, 16).padding(.vertical, 12)
                 lines
             }
         }
-        .background(inset ? Palette.list : .clear, ignoresSafeAreaEdges: [])
     }
 
     private var lines: some View {
         let matchSet = Set(model.matches)
-        let words = model.transcriptQuery.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        let transcript = model.review.transcript
+        let words = model.transcriptQuery.split(whereSeparator: \.isWhitespace).map(String.init)
+        let transcript = model.review.transcript, names = model.entry.speakers
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(transcript.enumerated()), id: \.offset) { i, seg in
-                        TranscriptLine(segment: seg, showSpeaker: i == 0 || transcript[i - 1].speaker != seg.speaker,
-                                       active: i == model.activeLine, match: matchSet.contains(i), words: words)
+                        TranscriptLine(segment: seg, speaker: i == 0 || transcript[i - 1].speaker != seg.speaker ? names[seg.speaker] : nil,
+                                       active: i == model.activeLine, words: matchSet.contains(i) ? words : []) { model.seek(toMs: seg.offsetMs) }
                             .id(i)
-                            .onTapGesture { model.seek(toMs: seg.offsetMs) }
                     }
                 }
-                .padding(.horizontal, inset ? 6 : 0)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 10).padding(.bottom, 20)
             }
-            .onScrollPhaseChange { _, phase in
-                if phase == .interacting { model.follow = false }
-            }
+            .onScrollPhaseChange { _, phase in if phase == .interacting { model.follow = false } }
             .onChange(of: model.activeLine) { _, line in
                 guard model.follow, let line else { return }
                 withAnimation(BrandTokens.easeOut) { proxy.scrollTo(line, anchor: .center) }
             }
-            .onChange(of: model.matches) { _, matches in
-                if let first = matches.first { proxy.scrollTo(first, anchor: .center) }
-            }
+            .onChange(of: model.matches) { _, matches in if let first = matches.first { proxy.scrollTo(first, anchor: .center) } }
             .onAppear { if let line = model.activeLine { proxy.scrollTo(line, anchor: .center) } }
             .overlay(alignment: .bottom) {
                 if !model.follow && model.isPlaying {
                     Button {
                         model.follow = true
                         if let line = model.activeLine { proxy.scrollTo(line, anchor: .center) }
-                    } label: {
-                        Label("Follow playback", systemImage: "arrow.down.to.line")
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 12).frame(height: 28)
-                            .background(Capsule().fill(Palette.raised))
-                            .overlay(Capsule().strokeBorder(Palette.stroke))
-                            .foregroundStyle(Palette.text)
-                    }
-                    .buttonStyle(PressStyle())
-                    .padding(12)
+                    } label: { Label("Follow playback", systemImage: "arrow.down.to.line") }
+                    .buttonStyle(QuietButton()).padding(12)
                 }
             }
         }
     }
 }
 
-/// One line: the time, the speaker when it changes, the words.
+/// One line: the speaker when it changes, the time, the words. A click plays from there.
 struct TranscriptLine: View {
     let segment: TranscriptSegment
-    var showSpeaker = true
+    /// The name to show. Nil when the same person goes on.
+    let speaker: String?
     let active: Bool
-    let match: Bool
     let words: [String]
+    let onSeek: () -> Void
     @State private var hover = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(SessionsStyle.clock(segment.offsetMs))
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(active ? Palette.coralText : Palette.textTertiary)
-                .frame(width: 38, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 1) {
-                if showSpeaker {
-                    Text(SessionReview.label(segment.speaker))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(SessionsStyle.color(segment.speaker))
-                }
-                Text(highlighted)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(active ? Palette.text : Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+        VStack(alignment: .leading, spacing: 3) {
+            if let speaker {
+                Text(speaker).font(.system(size: 12, weight: .semibold)).foregroundStyle(SessionsStyle.color(segment.speaker)).padding(.leading, 48)
             }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(SessionsStyle.clock(segment.offsetMs)).font(.system(size: 11.5).monospacedDigit())
+                    .foregroundStyle(active ? Palette.coralText : Palette.textTertiary).frame(width: 40, alignment: .trailing)
+                Text(Highlighter.mark(segment.text, words: words)).font(.system(size: 13.5)).lineSpacing(2)
+                    .foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4).padding(.trailing, 6)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(active ? Palette.selection : hover ? Palette.hover : .clear))
         }
-        .padding(.top, showSpeaker ? 7 : 2)
-        .padding(.bottom, 2)
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(active ? Palette.selection : hover ? Palette.hover : .clear))
+        .padding(.top, speaker == nil ? 0 : 10)
         .contentShape(Rectangle())
         .onHover { hover = $0 }
-    }
-
-    private var highlighted: AttributedString {
-        var s = AttributedString(segment.text)
-        guard match else { return s }
-        let text = segment.text
-        for w in words where !w.isEmpty {
-            var from = text.startIndex
-            while let r = text.range(of: w, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
-                if let lo = AttributedString.Index(r.lowerBound, within: s), let hi = AttributedString.Index(r.upperBound, within: s) {
-                    s[lo..<hi].backgroundColor = Palette.highlight
-                    s[lo..<hi].foregroundColor = Palette.text
-                }
-                from = r.upperBound
-            }
+        .onTapGesture(perform: onSeek)
+        .contextMenu {
+            Button("Copy Line") { copyToClipboard(segment.text) }
+            Button("Play From Here", action: onSeek)
         }
-        return s
-    }
-}
-
-/// The summary, topics, tags and action items that Claude Code made.
-struct InsightsBlock: View {
-    let insights: SessionInsights
-    let onRedo: (() -> Void)?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let summary = insights.summary {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "sparkles").font(.system(size: 11)).foregroundStyle(Palette.coralText)
-                    Text(summary).font(.system(size: 13)).foregroundStyle(Palette.text)
-                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    if let onRedo {
-                        Button(action: onRedo) { Image(systemName: "arrow.clockwise") }
-                            .buttonStyle(.plain).foregroundStyle(Palette.textTertiary)
-                            .help("Make the insights again with \(insights.model)")
-                    }
-                }
-            }
-            if !insights.topics.isEmpty || !insights.tags.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(insights.topics.prefix(4), id: \.self) { Chip(text: $0, strong: true) }
-                    ForEach(insights.tags.prefix(5), id: \.self) { Chip(text: "#" + $0, strong: false) }
-                }
-            }
-            if !insights.actionItems.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Follow-ups").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textTertiary)
-                    ForEach(insights.actionItems, id: \.self) { item in
-                        Label(item, systemImage: "circle").font(.system(size: 12)).foregroundStyle(Palette.text)
-                            .textSelection(.enabled)
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct Chip: View {
-    let text: String
-    let strong: Bool
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: strong ? .semibold : .regular))
-            .foregroundStyle(strong ? Palette.text : Palette.textSecondary)
-            .lineLimit(1)
-            .padding(.horizontal, 8).frame(height: 22)
-            .background(Capsule().fill(strong ? Palette.raised : Palette.surface))
-            .overlay(Capsule().strokeBorder(Palette.hairline))
-    }
-}
-
-/// The recording is in Drive only: download it, or play it from Drive.
-struct InDrivePlaceholder: View {
-    let model: ReviewModel
-    let storage: StorageModel
-    let path: String
-    let size: Int64
-
-    var body: some View {
-        let id = model.entry.id
-        VStack(spacing: 10) {
-            Image(systemName: "icloud").font(.system(size: 28)).foregroundStyle(Color.white.opacity(0.8))
-            Text("The recording is in Drive").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-            Text("Moved off this Mac to save \(StorageModel.bytes(size)). Moments, words and screenshots stay here.")
-                .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.65)).multilineTextAlignment(.center)
-                .frame(maxWidth: 340)
-            if let p = storage.busy[id], p >= 0 {
-                HStack(spacing: 8) {
-                    ProgressView(value: p).frame(width: 180)
-                    Button("Stop") { storage.cancelDownload(id) }.buttonStyle(QuietSmallButton())
-                }
-            } else {
-                HStack(spacing: 8) {
-                    Button { storage.download(id: id, folder: model.review.folder, title: model.entry.displayTitle) } label: {
-                        Label("Download \(StorageModel.bytes(size))", systemImage: "icloud.and.arrow.down")
-                    }
-                    .buttonStyle(CoralSmallButton())
-                    if let link = storage.streamLink(folder: model.review.folder, path: path) {
-                        Button { NSWorkspace.shared.open(link) } label: { Label("Play from Drive", systemImage: "play.circle") }
-                            .buttonStyle(QuietSmallButton())
-                    }
-                }
-            }
-        }
-        .padding(20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(speaker.map { $0 + ", " } ?? "")\(segment.text)")
+        .accessibilityValue(SessionsStyle.clock(segment.offsetMs))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, onSeek)
     }
 }

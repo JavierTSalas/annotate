@@ -54,6 +54,10 @@ final class BrowserAutomation {
     private(set) var primaryIDs: Set<String> = []
 
     @ObservationIgnored private let log = Logger(subsystem: "com.annotate.app", category: "permissions")
+    /// The check can wait for a browser for many seconds. It has its own thread, so that
+    /// it never takes one from the shared pool, and a second check waits for the first.
+    private nonisolated static let queue = DispatchQueue(label: "com.annotate.browser-automation", qos: .userInitiated)
+    @ObservationIgnored private var checking = false
 
     init() { refresh() }
 
@@ -86,12 +90,19 @@ final class BrowserAutomation {
         if primary.isEmpty, let first = found.first { primary.insert(first.bundleID) }
         if primary != primaryIDs { primaryIDs = primary }
 
+        guard !checking else { return }
+        checking = true
         let ids = found.map(\.bundleID)
-        Task.detached(priority: .userInitiated) {
+        Self.queue.async { [weak self] in
             var result: [String: Status] = [:]
             for id in ids { result[id] = BrowserAutomation.check(bundleID: id, ask: false) }
             let checked = result
-            await MainActor.run { BrowserAutomation.shared.apply(checked) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.checking = false
+                    self?.apply(checked)
+                }
+            }
         }
     }
 
@@ -114,9 +125,10 @@ final class BrowserAutomation {
             asking = browser.bundleID
             if !Self.isRunning(browser.bundleID) { await launchHidden(browser) }
             let id = browser.bundleID
-            let result = await Task.detached(priority: .userInitiated) {
-                BrowserAutomation.check(bundleID: id, ask: true)
-            }.value
+            let result = await withCheckedContinuation { done in
+                // Its own thread: the person can take a minute to answer macOS.
+                Thread.detachNewThread { done.resume(returning: BrowserAutomation.check(bundleID: id, ask: true)) }
+            }
             statuses[id] = result
             if result == .denied { needsSettings = true }
             log.info("Automation for \(id, privacy: .public): \(result.label, privacy: .public)")
@@ -131,7 +143,16 @@ final class BrowserAutomation {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
     }
 
+    @ObservationIgnored private var icons: [String: NSImage] = [:]
+
     func icon(_ browser: Browser) -> NSImage {
+        if let icon = icons[browser.bundleID] { return icon }
+        let icon = loadIcon(browser)
+        icons[browser.bundleID] = icon
+        return icon
+    }
+
+    private func loadIcon(_ browser: Browser) -> NSImage {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleID) else {
             return NSImage(systemSymbolName: "globe", accessibilityDescription: nil) ?? NSImage()
         }

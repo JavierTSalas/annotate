@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 model.statusItem?.refresh()
             }
         }
+        RecordingStatus.shared.toggle = menu.toggleRecording
         menu.install()
     }
 

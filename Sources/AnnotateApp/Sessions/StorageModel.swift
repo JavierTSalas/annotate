@@ -11,6 +11,8 @@ protocol StorageBackend: Sendable {
     func autoOffload() async -> [OffloadResult]
     func fetch(session: URL, paths: [String]?, progress: @escaping @Sendable (Double) -> Void) async throws -> [String]
     func streamLink(session: URL, path: String) -> URL?
+    /// Reads parts of a recording that is in Drive only. Nil when it is not in Drive.
+    func stream(session: URL, path: String) -> RangeCache?
     func setPolicy(_ policy: StoragePolicy) async
     /// Queues the sessions that are not synced, and runs the queue. Nil when sync is off.
     func syncAll(folders: [URL]) async throws -> Int?
@@ -18,9 +20,11 @@ protocol StorageBackend: Sendable {
 
 struct DriveStorageBackend: StorageBackend {
     let manager: StorageManager
+    private let auth: GoogleAuth
 
     init(settings: AnnotateSettings, root: URL) {
         let sync = DriveSync(settings: settings)
+        auth = sync.auth
         manager = StorageManager(sync: sync, policy: settings.storagePolicy, root: root)
     }
 
@@ -33,6 +37,14 @@ struct DriveStorageBackend: StorageBackend {
         try await manager.fetch(session: session, paths: paths, progress: progress)
     }
     func streamLink(session: URL, path: String) -> URL? { manager.streamLink(session: session, path: path) }
+    func stream(session: URL, path: String) -> RangeCache? {
+        guard let entry = OffloadManifest.load(folder: session).files[path], let id = entry.remoteId else { return nil }
+        let client = DriveClient(auth: auth)
+        RangeCache.trim(folder: DriveStream.folder, limit: 2 << 30)
+        return RangeCache(name: id, size: entry.fingerprint.size, folder: DriveStream.folder) { range in
+            try await client.read(fileId: id, range: range)
+        }
+    }
     func setPolicy(_ policy: StoragePolicy) async { await manager.setPolicy(policy) }
 
     func syncAll(folders: [URL]) async throws -> Int? {
@@ -161,7 +173,7 @@ final class StorageModel {
         let folders = unsynced.map { URL(fileURLWithPath: $0.folder) }
         run("sync") { backend in
             guard let ran = try await backend.syncAll(folders: folders) else {
-                return "Sync is off. Turn it on in Settings > Sync."
+                return "Sync is off. Turn it on in Settings > Sessions & Drive."
             }
             return ran == 0 ? "Everything is synced." : "Synced \(ran) session\(ran == 1 ? "" : "s")."
         }
@@ -169,6 +181,19 @@ final class StorageModel {
 
     func streamLink(folder: URL, path: String) -> URL? {
         backend.streamLink(session: folder, path: path)
+    }
+
+    /// Where a recording that left the sessions folder plays from.
+    enum Source { case file(URL), drive(DriveStream) }
+
+    /// The recording of a session when it moved to Drive, ready to play.
+    func stream(_ folder: URL, _ review: SessionReview) -> Source? {
+        guard review.recordingURL == nil, let file = review.recording?.file else { return nil }
+        if let stream = backend.stream(session: folder, path: file) { return .drive(DriveStream(cache: stream, file: file)) }
+        // With Google Drive for desktop, the copy is a file on this Mac.
+        guard let copy = OffloadManifest.load(folder: folder).files[file]?.remotePath,
+              FileManager.default.fileExists(atPath: copy) else { return nil }
+        return .file(URL(fileURLWithPath: copy))
     }
 
     private func run(_ key: String, _ work: @escaping @Sendable (any StorageBackend) async throws -> String) {
