@@ -5,6 +5,9 @@ import Foundation
 import CoreGraphics
 import ImageIO
 #endif
+#if canImport(AVFoundation)
+import AVFoundation
+#endif
 
 // Agent tools: export a session for a model, query moments and transcript by
 // time, and serve sessions over MCP. All of them are read-only.
@@ -13,6 +16,7 @@ import ImageIO
 struct AgentCLIError: Error, CustomStringConvertible {
     let description: String
     init(_ error: Error) { description = String(describing: error) }
+    init(_ text: String) { description = text }
 }
 
 /// Options shared by the agent commands.
@@ -48,6 +52,37 @@ func agentImageScaler() -> ImageScaling {
     return NoImageScaling()
     #endif
 }
+
+/// Video frames for `read_frame` and `annotate frame`. AVFoundation on macOS.
+func agentFrameExtractor() -> FrameExtracting? {
+    #if canImport(AVFoundation) && canImport(ImageIO)
+    return AVFrameExtractor()
+    #else
+    return nil
+    #endif
+}
+
+#if canImport(AVFoundation) && canImport(ImageIO)
+struct AVFrameExtractor: FrameExtracting {
+    struct Failed: Error, CustomStringConvertible { let description: String }
+
+    func frame(video: URL, offsetMs: Int64, maxLongEdge: Int) throws -> Data {
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: video))
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: maxLongEdge, height: maxLongEdge)
+        gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 10)
+        gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
+        let image = try gen.copyCGImage(at: CMTime(value: offsetMs, timescale: 1000), actualTime: nil)
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else {
+            throw Failed(description: "Cannot encode PNG")
+        }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { throw Failed(description: "Cannot encode PNG") }
+        return out as Data
+    }
+}
+#endif
 
 #if canImport(ImageIO)
 struct CoreGraphicsScaler: ImageScaling {
@@ -181,13 +216,217 @@ struct MCPCommand: ParsableCommand {
         commandName: "mcp",
         abstract: "Serve sessions to an agent over the Model Context Protocol on stdio. Read-only.",
         discussion: """
-        Tools: list_sessions, read_session, list_moments, read_moment, read_transcript. \
+        Read tools: list_sessions, read_session, list_moments, read_moment, read_transcript, \
+        read_timeline, read_frame (macOS), read_work, list_action_items. \
+        Work tools: add_action_item, update_action_item, log_work, set_summary. They write only \
+        work.json and WORK.md in a session folder. --read-only leaves them out. \
         Add it to an MCP client as the command `annotate mcp`.
         """)
     @Option(help: "Long edge of screenshots in pixels.") var maxEdge = 1568
+    @Flag(help: "Offer only the read tools.") var readOnly = false
     @OptionGroup var root: AgentRootOption
 
     func run() throws {
-        MCPServer(root: root.url, scaler: agentImageScaler(), maxImageEdge: maxEdge).run()
+        MCPServer(root: root.url, scaler: agentImageScaler(), maxImageEdge: maxEdge,
+                  readOnly: readOnly, frames: agentFrameExtractor()).run()
+    }
+}
+
+struct TimelineCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "timeline",
+        abstract: "Print a session minute by minute: moments, spoken lines and action items.")
+    @Argument(help: sessionHelp) var session: String
+    @Option(help: ArgumentHelp("Start. \(timeHelp)")) var from: String?
+    @Option(help: ArgumentHelp("End. \(timeHelp)")) var to: String?
+    @Option(help: "Minutes per row.") var minutes = 1
+    @Flag(help: "Keep minutes where nothing happened.") var includeEmpty = false
+    @Flag(help: "Print JSON.") var json = false
+    @OptionGroup var root: AgentRootOption
+
+    func run() throws {
+        let s = try root.open(session)
+        let b = AgentTimeline.build(s, work: WorkStore.load(s), bucketMs: Int64(max(1, minutes)) * 60_000,
+                                    from: try root.resolve(from, s), to: try root.resolve(to, s), includeEmpty: includeEmpty)
+        if json { return try printJSON(b) }
+        print(AgentTimeline.markdown(b), terminator: "")
+    }
+}
+
+struct FrameCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "frame",
+        abstract: "Save the recorded screen at a time as PNG. Needs macOS.")
+    @Argument(help: sessionHelp) var session: String
+    @Option(help: ArgumentHelp("The time. \(timeHelp)")) var at: String
+    @Option(help: "The PNG file to write.") var out: String
+    @Option(help: "Long edge in pixels.") var maxEdge = 1568
+    @OptionGroup var root: AgentRootOption
+
+    func run() throws {
+        let s = try root.open(session)
+        guard let t = try root.resolve(at, s) else { return }
+        guard let frames = agentFrameExtractor() else { throw AgentCLIError("Video frames need the macOS build of annotate.") }
+        guard let pos = s.videoPosition(of: t) else { throw AgentCLIError("No recording covers \(t.rfc3339).") }
+        let png = try frames.frame(video: s.folder.appendingPathComponent(pos.file), offsetMs: pos.offsetMs, maxLongEdge: maxEdge)
+        let url = URL(fileURLWithPath: (out as NSString).expandingTildeInPath)
+        try png.write(to: url)
+        print("\(url.path): \(t.rfc3339), video \(SessionMarkdown.clock(pos.offsetMs, milliseconds: true))")
+    }
+}
+
+/// `annotate work`: the same work tools as the MCP server.
+struct WorkCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "work",
+        abstract: "Read and record agent work on a session: summary, action items, work log.",
+        discussion: "Writes only work.json and WORK.md in the session folder.",
+        subcommands: [Show.self, Items.self, Add.self, Set.self, Log.self, Summary.self])
+
+    static func status(_ raw: String?) throws -> SessionWork.Status? {
+        guard let raw else { return nil }
+        guard let st = SessionWork.Status(rawValue: raw) else {
+            throw AgentCLIError("Status must be one of open, in_progress, done, wont_do.")
+        }
+        return st
+    }
+
+    struct ScreenOptions: ParsableArguments {
+        @Option(help: "The app on screen.") var app: String?
+        @Option(help: "The window or tab title.") var window: String?
+        @Option(help: "The URL on screen.") var url: String?
+        @Option(help: "A short name for the screen. Items group by it.") var screenName: String?
+        var screen: SessionWork.Screen? {
+            let s = SessionWork.Screen(app: app, window: window, url: url, name: screenName)
+            return s.isEmpty ? nil : s
+        }
+    }
+
+    struct Show: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Print WORK.md, or work.json with --json.")
+        @Argument(help: sessionHelp) var session: String
+        @Flag(help: "Print JSON.") var json = false
+        @OptionGroup var root: AgentRootOption
+        func run() throws {
+            let s = try root.open(session)
+            let w = WorkStore.load(s)
+            if json { return try printJSON(w) }
+            print(WorkMarkdown.render(w, session: s))
+        }
+    }
+
+    struct Items: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "List action items, filtered and grouped.")
+        @Argument(help: sessionHelp) var session: String
+        @Option(help: "open, in_progress, done or wont_do.") var status: String?
+        @Option(help: "Only items with this theme.") var theme: String?
+        @Option(help: "screen, theme, status or minute.") var groupBy = "screen"
+        @Flag(help: "Print JSON.") var json = false
+        @OptionGroup var root: AgentRootOption
+        func run() throws {
+            let s = try root.open(session)
+            let w = WorkStore.load(s)
+            let st = try WorkCommand.status(status)
+            let items = w.items.filter { i in (st.map { i.status == $0 } ?? true) && (theme.map { i.themes.contains($0.lowercased()) } ?? true) }
+            guard let g = SessionWork.Grouping(rawValue: groupBy) else { throw AgentCLIError("Group by screen, theme, status or minute.") }
+            let groups = w.grouped(by: g, items: items)
+            if json { return try printJSON(groups.map { ["key": .string($0.key), "items": try JSONValue.encode($0.items)] as JSONValue }) }
+            if items.isEmpty { print("No action items.") }
+            for group in groups {
+                print("\(group.key):")
+                group.items.forEach { print("  " + WorkMarkdown.itemLine($0)) }
+            }
+        }
+    }
+
+    struct Add: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Add an action item. Prints its id.")
+        @Argument(help: sessionHelp) var session: String
+        @Option(help: "What to do.") var title: String
+        @Option(help: "What was seen and said.") var detail: String?
+        @Option(help: ArgumentHelp("When it came up. \(timeHelp)")) var at: String?
+        @Option(help: "The moment: id, number or time.") var moment: String?
+        @Option(help: "A theme. Repeat for more.") var theme: [String] = []
+        @Option(help: "open, in_progress, done or wont_do.") var status: String?
+        @Option(help: "For example high, medium, low.") var priority: String?
+        @Option(help: "Who does it.") var owner: String?
+        @Option(help: "Author of the entry.") var by: String?
+        @OptionGroup var screen: ScreenOptions
+        @OptionGroup var root: AgentRootOption
+        func run() throws {
+            let s = try root.open(session)
+            var n = WorkStore.NewItem(title: title)
+            n.detail = detail
+            n.at = try root.resolve(at, s)
+            n.moment = moment
+            n.screen = screen.screen
+            n.themes = theme
+            n.status = try WorkCommand.status(status) ?? .open
+            n.priority = priority
+            n.owner = owner
+            n.by = by
+            do { print(WorkMarkdown.itemLine(try WorkStore.add(n, to: s))) } catch { throw AgentCLIError(error) }
+        }
+    }
+
+    struct Set: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Change an action item: status, fields, a note.")
+        @Argument(help: sessionHelp) var session: String
+        @Argument(help: "The item id, for example A3.") var id: String
+        @Option(help: "open, in_progress, done or wont_do.") var status: String?
+        @Option(help: "New title.") var title: String?
+        @Option(help: "New detail.") var detail: String?
+        @Option(help: "Add a theme. Repeat for more.") var theme: [String] = []
+        @Option(help: "Priority.") var priority: String?
+        @Option(help: "Owner.") var owner: String?
+        @Option(help: "What changed or why.") var note: String?
+        @Option(help: "Author of the change.") var by: String?
+        @OptionGroup var screen: ScreenOptions
+        @OptionGroup var root: AgentRootOption
+        func run() throws {
+            let s = try root.open(session)
+            var c = WorkStore.ItemChange()
+            c.status = try WorkCommand.status(status)
+            c.title = title
+            c.detail = detail
+            c.addThemes = theme
+            c.priority = priority
+            c.owner = owner
+            c.note = note
+            c.by = by
+            c.screen = screen.screen
+            do { print(WorkMarkdown.itemLine(try WorkStore.change(id, c, in: s))) } catch { throw AgentCLIError(error) }
+        }
+    }
+
+    struct Log: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Add a work log entry: worked_on, fix or note.")
+        @Argument(help: sessionHelp) var session: String
+        @Argument(help: "worked_on, fix or note.") var kind: String
+        @Argument(help: "The text.") var text: String
+        @Option(help: "An action item id. Repeat for more.") var item: [String] = []
+        @Option(help: "A PR, commit or ticket URL.") var link: String?
+        @Option(help: "Author of the entry.") var by: String?
+        @OptionGroup var root: AgentRootOption
+        func run() throws {
+            let s = try root.open(session)
+            guard let k = SessionWork.LogEntry.Kind(rawValue: kind) else { throw AgentCLIError("Kind must be worked_on, fix or note.") }
+            do {
+                let e = try WorkStore.log(k, text, items: item, link: link, by: by, in: s)
+                print("Logged \(e.kind.rawValue) at \(e.at.rfc3339)")
+            } catch { throw AgentCLIError(error) }
+        }
+    }
+
+    struct Summary: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Set the session summary.")
+        @Argument(help: sessionHelp) var session: String
+        @Argument(help: "The summary, Markdown.") var text: String
+        @Option(help: "Author.") var by: String?
+        @OptionGroup var root: AgentRootOption
+        func run() throws {
+            let s = try root.open(session)
+            do { print("Summary saved at \(try WorkStore.setSummary(text, by: by, in: s).updatedAt.rfc3339)") } catch { throw AgentCLIError(error) }
+        }
     }
 }

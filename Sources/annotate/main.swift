@@ -42,7 +42,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     list += settingsSubcommands
 
     // J. Agent tools: `Sources/annotate/AgentCommands.swift`
-    list += [MomentsCommand.self, TranscriptCommand.self, MCPCommand.self]
+    list += [MomentsCommand.self, TranscriptCommand.self, TimelineCommand.self, FrameCommand.self, WorkCommand.self, MCPCommand.self]
 
     // K. Meeting review: `Sources/annotate/ReviewCommands.swift`
     list += [Review.self]
