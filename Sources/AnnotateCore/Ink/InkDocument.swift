@@ -30,6 +30,13 @@ public struct InkDocument: Sendable, Equatable {
 
     public init() {}
 
+    /// A new empty document whose stroke ids continue after `previous`.
+    /// A view can cache its paths by stroke id, so an id must never return
+    /// with other points.
+    public init(continuingIDsOf previous: InkDocument) {
+        nextID = previous.nextID
+    }
+
     public var isEmpty: Bool { strokes.isEmpty }
     public var canUndo: Bool { !undoStack.isEmpty }
     public var canRedo: Bool { !redoStack.isEmpty }

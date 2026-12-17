@@ -163,10 +163,13 @@ public struct Moment: Codable, Sendable, Equatable, Identifiable {
     public var strokes: [Stroke]
     /// Words spoken around the moment. Filled after transcription.
     public var saidAround: [TranscriptSegment]?
+    /// The app, window and page in front at the last pen-up.
+    public var screen: ScreenContext?
 
     public init(id: String, startedAt: UTCStamp, endedAt: UTCStamp, recording: String? = nil,
                 videoOffsetMs: Int64? = nil, screenshot: String? = nil, mode: CanvasMode,
-                strokes: [Stroke], saidAround: [TranscriptSegment]? = nil) {
+                strokes: [Stroke], saidAround: [TranscriptSegment]? = nil, screen: ScreenContext? = nil) {
+        self.screen = screen
         self.id = id
         self.startedAt = startedAt
         self.endedAt = endedAt
@@ -222,6 +225,8 @@ public struct SessionManifest: Codable, Sendable, Equatable {
     public var moments: [Moment]
     /// Path of `transcript.json` inside the session folder, when it exists.
     public var transcript: String?
+    /// What was in front of the person over time. Nil in older sessions.
+    public var screens: [ScreenChange]?
     /// The meeting that the session recorded: provider, title, code,
     /// invitees. Absent when no meeting was detected.
     public var meeting: MeetingInfo?

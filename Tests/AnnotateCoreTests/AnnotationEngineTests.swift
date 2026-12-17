@@ -157,6 +157,23 @@ final class AnnotationEngineTests: XCTestCase {
         XCTAssertFalse(e.document.canUndo)
     }
 
+    /// The canvas caches the path of a stroke by its id. An id that returns
+    /// after a mode change shows the old stroke in place of the new one.
+    func testStrokeIdsDoNotReturnAfterAModeChange() {
+        var e = armed()
+        draw(&e, at: 1_000)
+        draw(&e, at: 2_000)
+        let before = Set(e.document.strokes.map(\.id))
+        _ = e.setMode(.whiteboard, at: 3_000)
+        draw(&e, at: 4_000)
+        _ = e.setMode(.screen, at: 5_000)
+        draw(&e, at: 6_000)
+        let after = e.document.strokes.map(\.id)
+        XCTAssertEqual(after.count, 1)
+        XCTAssertTrue(before.isDisjoint(with: after))
+        XCTAssertGreaterThan(after[0], before.max() ?? 0)
+    }
+
     // MARK: Expiry
 
     func testInkExpiresSixtySecondsAfterTheLastPenUp() {
