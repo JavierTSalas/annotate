@@ -178,6 +178,8 @@ final class AgentOnboardingAppTests: XCTestCase {
         try ScriptedAgent(root: root, support: support).run(on: review.entry.folder)
         await review.work.check()
         let host = host(SessionsRootView(state: state))
+        // The first draw of the window is not the change: let it end before the clock starts.
+        try await settle(host)
 
         let start = Date()
         review.work.setStatus(.done, "A2")
