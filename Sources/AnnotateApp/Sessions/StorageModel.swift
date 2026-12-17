@@ -302,8 +302,9 @@ final class StorageModel {
             } catch {
                 self?.notice = "\(error)"
             }
-            self?.busy[key] = nil
+            // The action is done when the page shows its result: the spinner ends with the new state.
             await self?.load()
+            self?.busy[key] = nil
             self?.onChange?()
         }
     }
