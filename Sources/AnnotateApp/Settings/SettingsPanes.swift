@@ -71,6 +71,17 @@ private struct GeneralPane: View {
             }
 
             Section {
+                Picker("Appearance", selection: store.binding(\.appearance)) {
+                    Text("Automatic").tag(AnnotateSettings.Appearance.system)
+                    Text("Light").tag(AnnotateSettings.Appearance.light)
+                    Text("Dark").tag(AnnotateSettings.Appearance.dark)
+                }
+                .pickerStyle(.segmented)
+            } header: { Text("Window") } footer: {
+                Text("Automatic follows the macOS appearance. The pen, bar and wheel stay dark.")
+            }
+
+            Section {
                 LabeledContent("Onboarding") {
                     Button("Show again") { Onboarding.show(from: .draw) }
                 }

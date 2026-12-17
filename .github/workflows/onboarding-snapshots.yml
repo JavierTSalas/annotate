@@ -8,6 +8,7 @@ on:
     # another thread's branch must not take a macOS runner for this.
     branches:
       - claude/project-thread-qc7tvt
+      - claude/project-thread-b5y76w
       - "claude/onboarding-**"
       - claude/project-thread-6q9s1f
     paths:

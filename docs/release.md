@@ -132,7 +132,7 @@ No workflow change is needed.
 | Push to the base branch or `master` | Same, then replace the `nightly` prerelease |
 | Manual run | Same as push |
 
-`verify.sh` fails the run on: a bad plist, a missing usage string, `LSUIElement` not set,
+`verify.sh` fails the run on: a bad plist, a missing usage string, `LSUIElement` not false (the Dock icon),
 a signature that does not verify, no hardened runtime, a CLI that does not run, or an app that crashes at launch.
 
 ## Reset permissions for a test

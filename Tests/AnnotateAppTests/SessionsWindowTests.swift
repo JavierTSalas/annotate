@@ -11,12 +11,14 @@ import AnnotateDrive
 @MainActor
 final class SessionsWindowTests: XCTestCase {
     private var root: URL!
+    private var defaults: UserDefaults!
 
     override func setUp() async throws {
         root = tempFolder()
         // Keep the real settings file untouched. Smart search stays off.
         setenv("ANNOTATE_SETTINGS_FILE", root.appendingPathComponent("settings.json").path, 1)
         try SessionsDemo.write(into: root)
+        defaults = UserDefaults(suiteName: "annotate.tests.\(UUID().uuidString)")
     }
 
     override func tearDown() async throws {
@@ -24,7 +26,7 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     private func openState() async -> SessionsState {
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
         let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
         await library.refresh()
         await state.open(library.selectedEntry)
@@ -37,7 +39,7 @@ final class SessionsWindowTests: XCTestCase {
         let warm = Date()
         _ = Self.host(SessionsRootView(state: await openState()))
         print("Sessions window cold build: \(Int(Date().timeIntervalSince(warm) * 1000)) ms")
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
         let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
         let host = Self.host(SessionsRootView(state: state))
         let start = Date()
@@ -54,7 +56,69 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(review.entry.displayTitle, "Q4 forecast review")
         XCTAssertEqual(review.entry.people.count, 3)
         XCTAssertEqual(review.review.markers.count, 4)
-        try keep(Self.png(host), "sessions-window.png")
+        try keep(Self.png(host), "sessions-window-dark.png")
+        try keep(Self.png(Self.host(SessionsRootView(state: state), appearance: .aqua)), "sessions-window-light.png")
+    }
+
+    func testNarrowWindowPutsTheTranscriptInATab() async throws {
+        let state = await openState()
+        let size = CGSize(width: 1040, height: 720)
+        try keep(Self.png(Self.host(SessionsRootView(state: state), size: size, appearance: .aqua)), "sessions-narrow-light.png")
+        state.showSidebar = false
+        try keep(Self.png(Self.host(SessionsRootView(state: state), size: size)), "sessions-no-sidebar-dark.png")
+    }
+
+    func testScopesSortAndPins() async throws {
+        let state = await openState()
+        let library = state.library
+        XCTAssertEqual(library.visible.count, 3)
+        XCTAssertEqual(library.count(.moments), 3)
+        XCTAssertEqual(library.count(.pinned), 0)
+
+        // People in the sidebar come from the meetings. A person scope keeps their sessions only.
+        let people = LibraryOrganizer.people(library.allEntries)
+        XCTAssertTrue(people.contains { $0.name == "Dana Ruiz" })
+        library.organizer.scope = .person("Ari Cole")
+        XCTAssertEqual(library.visible.map(\.entry.displayTitle), ["Design crit"])
+        // The selection follows the scope.
+        XCTAssertEqual(library.selectedEntry?.displayTitle, "Design crit")
+
+        library.organizer.scope = .all
+        library.organizer.sort = .longest
+        XCTAssertEqual(library.visible.map(\.entry.durationMs), library.visible.map(\.entry.durationMs).sorted { ($0 ?? 0) > ($1 ?? 0) })
+        library.organizer.sort = .title
+        XCTAssertEqual(library.visible.first?.entry.displayTitle, "Design crit")
+
+        // A pin survives a new model on the same defaults.
+        let id = try XCTUnwrap(library.visible.last?.entry.id)
+        library.togglePin(id)
+        XCTAssertEqual(library.count(.pinned), 1)
+        let again = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
+        XCTAssertTrue(again.isPinned(id))
+        library.organizer.scope = .pinned
+        XCTAssertEqual(library.visible.map(\.entry.id), [id])
+        state.showSidebar = true
+        try keep(Self.png(Self.host(SessionsRootView(state: state), appearance: .aqua)), "sessions-pinned-light.png")
+    }
+
+    func testArrowsMoveThroughTheList() async throws {
+        let window = SessionsWindow(root: root, syncQueueURL: nil)
+        await window.library.refresh()
+        let first = try XCTUnwrap(window.library.selection)
+        XCTAssertTrue(window.handle(Self.key(125, "\u{F701}")))   // down
+        XCTAssertNotEqual(window.library.selection, first)
+        XCTAssertTrue(window.handle(Self.key(126, "\u{F700}")))   // up
+        XCTAssertEqual(window.library.selection, first)
+        XCTAssertTrue(window.handle(Self.key(126, "\u{F700}")))   // up at the top stays
+        XCTAssertEqual(window.library.selection, first)
+        window.close()
+    }
+
+    func testAppIconRenders() throws {
+        let image = try XCTUnwrap(AppIconArt.image(size: 256))
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+        try keep(try XCTUnwrap(rep.representation(using: .png, properties: [:])), "app-icon.png")
     }
 
     func testPickingAnotherSessionIsFast() async throws {
@@ -84,7 +148,8 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(review.currentMs, hit.offsetMs)
         XCTAssertEqual(review.activeLine.map { review.review.transcript[$0].text }, "Hosting costs doubled since October.")
         let host = Self.host(SessionsRootView(state: state))
-        try keep(Self.png(host), "sessions-search.png")
+        try keep(Self.png(host), "sessions-search-dark.png")
+        try keep(Self.png(Self.host(SessionsRootView(state: state), appearance: .aqua)), "sessions-search-light.png")
     }
 
     func testFollowAndTranscriptSearch() async throws {
@@ -128,16 +193,16 @@ final class SessionsWindowTests: XCTestCase {
 
     func testEmptyLibraryRenders() async throws {
         let empty = tempFolder()
-        let library = LibraryModel(library: SessionLibrary(root: empty, syncQueueURL: nil))
+        let library = LibraryModel(library: SessionLibrary(root: empty, syncQueueURL: nil), defaults: defaults)
         let state = SessionsState(library: library, calendarAccess: nil, storageBackend: FakeStorage())
         await library.refresh()
         XCTAssertTrue(library.hits.isEmpty)
         XCTAssertNil(state.review)
-        try keep(Self.png(Self.host(SessionsRootView(state: state))), "sessions-empty.png")
+        try keep(Self.png(Self.host(SessionsRootView(state: state))), "sessions-empty-dark.png")
     }
 
     func testCalendarJoinsEventsWithSessions() async throws {
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
         let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess(), storageBackend: FakeStorage())
         await library.refresh()
         let q4 = try XCTUnwrap(library.library.entries.first { $0.title == "Q4 forecast review" })
@@ -162,7 +227,8 @@ final class SessionsWindowTests: XCTestCase {
 
         state.mode = .calendar
         let host = Self.host(SessionsRootView(state: state))
-        try keep(Self.png(host), "sessions-calendar.png")
+        try keep(Self.png(host), "sessions-calendar-dark.png")
+        try keep(Self.png(Self.host(SessionsRootView(state: state), appearance: .aqua)), "sessions-calendar-light.png")
 
         state.openFromCalendar(q4.id)
         XCTAssertEqual(state.mode, .sessions)
@@ -170,7 +236,7 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     func testCalendarWithoutConnectionShowsSessions() async throws {
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
         let state = SessionsState(library: library, calendarAccess: FakeCalendarAccess(connected: false), storageBackend: FakeStorage())
         await library.refresh()
         await state.calendar.load()
@@ -179,7 +245,7 @@ final class SessionsWindowTests: XCTestCase {
     }
 
     func testStoragePage() async throws {
-        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil))
+        let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults)
         let fake = FakeStorage()
         let state = SessionsState(library: library, calendarAccess: nil, storageBackend: fake)
         await library.refresh()
@@ -189,7 +255,8 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(state.storage.unsynced.map(\.sessionId), ["c"])
         state.mode = .storage
         let host = Self.host(SessionsRootView(state: state))
-        try keep(Self.png(host), "sessions-storage.png")
+        try keep(Self.png(host), "sessions-storage-dark.png")
+        try keep(Self.png(Self.host(SessionsRootView(state: state), appearance: .aqua)), "sessions-storage-light.png")
 
         state.storage.freeUpAll()
         for _ in 0..<100 where state.storage.notice == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -212,16 +279,17 @@ final class SessionsWindowTests: XCTestCase {
         let r = try XCTUnwrap(reopened.review)
         XCTAssertNil(r.player)
         XCTAssertEqual(r.offloadedRecording?.size, 1_200_000_000)
-        try keep(Self.png(Self.host(SessionsRootView(state: reopened))), "sessions-in-drive.png")
+        try keep(Self.png(Self.host(SessionsRootView(state: reopened), appearance: .aqua)), "sessions-in-drive-light.png")
     }
 
     // MARK: Helpers
 
-    static func host<V: View>(_ view: V, size: CGSize = CGSize(width: 1280, height: 820)) -> NSHostingView<V> {
+    static func host<V: View>(_ view: V, size: CGSize = CGSize(width: 1320, height: 820),
+                              appearance: NSAppearance.Name = .darkAqua) -> NSHostingView<V> {
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: appearance)
         window.contentView = host
         host.frame = NSRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()

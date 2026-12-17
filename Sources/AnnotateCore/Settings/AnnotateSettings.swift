@@ -15,6 +15,11 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         case driveFolder = "drive_folder"
     }
 
+    /// Light or dark windows. `system` follows macOS.
+    public enum Appearance: String, Codable, Sendable, CaseIterable {
+        case system, light, dark
+    }
+
     /// Seconds from the last stroke to the fade. 0 means never.
     public var expirySeconds: Int = 60
     /// Pause that closes a burst of strokes, in milliseconds.
@@ -57,6 +62,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var onboardingStep: OnboardingStep?
     /// The model that makes session insights through Claude Code. `off` sends nothing.
     public var sessionInsightsModel: InsightsModel = .off
+    /// The appearance of the Sessions and Settings windows.
+    public var appearance: Appearance = .system
 
     public init() {}
 
@@ -93,6 +100,7 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         // An unknown step name from a newer version restarts onboarding at the first step.
         onboardingStep = (try? c.decodeIfPresent(OnboardingStep.self, forKey: .onboardingStep)) ?? nil
         sessionInsightsModel = (try? c.decodeIfPresent(InsightsModel.self, forKey: .sessionInsightsModel)) ?? d.sessionInsightsModel
+        appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
     }
 
     // MARK: Derived values

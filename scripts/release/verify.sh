@@ -20,7 +20,7 @@ pass "Info.plist parses"
 key() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" 2>/dev/null; }
 [[ "$(key CFBundleIdentifier)" == "$BUNDLE_ID" ]] || fail "CFBundleIdentifier is $(key CFBundleIdentifier)"
 [[ "$(key CFBundleExecutable)" == "$APP_NAME" ]] || fail "CFBundleExecutable"
-[[ "$(key LSUIElement)" == "true" ]] || fail "LSUIElement must be true (no Dock icon)"
+[[ "$(key LSUIElement)" == "false" ]] || fail "LSUIElement must be false (Annotate keeps a Dock icon)"
 [[ "$(key LSMinimumSystemVersion)" == "26.0" ]] || fail "LSMinimumSystemVersion"
 for k in NSMicrophoneUsageDescription NSScreenCaptureUsageDescription \
          NSSpeechRecognitionUsageDescription NSAudioCaptureUsageDescription \

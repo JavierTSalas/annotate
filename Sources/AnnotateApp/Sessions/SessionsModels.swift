@@ -26,12 +26,55 @@ final class LibraryModel {
     @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
     @ObservationIgnored private var timer: Timer?
 
-    init(library: SessionLibrary) {
+    /// The sidebar scope and the sort of the list.
+    var organizer = LibraryOrganizer() {
+        didSet { if organizer != oldValue { keepSelectionVisible() } }
+    }
+    private(set) var pinned: Set<String>
+    @ObservationIgnored private let pins: PinStore
+
+    init(library: SessionLibrary, defaults: UserDefaults = .standard) {
         self.library = library
+        pins = PinStore(defaults: defaults)
+        pinned = pins.load()
     }
 
     var selectedEntry: LibraryEntry? {
         hits.first { $0.entry.id == selection }?.entry ?? library.entries.first { $0.id == selection }
+    }
+
+    /// The rows of the list: the search hits in the sidebar scope, sorted.
+    var visible: [LibraryHit] { organizer.apply(hits, pinned: pinned) }
+
+    /// Every session, for the counts and the people and topics of the sidebar.
+    var allEntries: [LibraryEntry] { library.entries }
+
+    func count(_ scope: LibraryOrganizer.Scope) -> Int {
+        allEntries.reduce(0) { $0 + (LibraryOrganizer.matches(scope, $1, pinned: pinned) ? 1 : 0) }
+    }
+
+    func isPinned(_ id: String) -> Bool { pinned.contains(id) }
+
+    func togglePin(_ id: String) {
+        if pinned.contains(id) { pinned.remove(id) } else { pinned.insert(id) }
+        pins.save(pinned)
+        keepSelectionVisible()
+    }
+
+    /// Up and down arrows: the next or previous row of the list.
+    func move(by delta: Int) {
+        let rows = visible
+        guard !rows.isEmpty else { return }
+        let i = rows.firstIndex { $0.entry.id == selection }.map { $0 + delta } ?? 0
+        let hit = rows[min(max(0, i), rows.count - 1)]
+        if hit.entry.id != selection { select(hit) }
+    }
+
+    /// After a scope change, keep the selection when it is still listed, else take the first row.
+    private func keepSelectionVisible() {
+        let rows = visible
+        if let selection, rows.contains(where: { $0.entry.id == selection }) { return }
+        if let first = rows.first { selection = first.entry.id }
     }
 
     /// Reads the folder again, then runs the current search.
@@ -62,8 +105,9 @@ final class LibraryModel {
     private func apply(_ result: [LibraryHit]) {
         hits = result
         loaded = true
-        if selection == nil || !result.contains(where: { $0.entry.id == selection }) {
-            if query.isEmpty || selection == nil { selection = result.first?.entry.id }
+        let rows = visible
+        if selection == nil || !rows.contains(where: { $0.entry.id == selection }) {
+            if query.isEmpty || selection == nil { selection = rows.first?.entry.id }
         }
     }
 

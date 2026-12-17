@@ -2,14 +2,15 @@ import AnnotateCore
 import AppKit
 import SwiftUI
 
-/// Colors and small formatters of the Sessions window. The brand colors come
-/// from `BrandTokens`. The two speaker colors are quiet, so that coral stays
-/// for what is live: the playhead and the moment markers.
+/// Colors and small formatters of the Sessions window. The colors come
+/// from `Palette`, which follows the light or dark appearance. The two speaker
+/// colors are quiet, so that coral stays for what is live: the playhead and
+/// the moment markers.
 enum SessionsStyle {
-    static let me = Color(.sRGB, red: 0x8A / 255, green: 0xB4 / 255, blue: 0xFF / 255)
-    static let others = Color(.sRGB, red: 0x7F / 255, green: 0xD1 / 255, blue: 0xAE / 255)
-    static let lane = Color.white.opacity(0.05)
-    static let selection = Color.white.opacity(0.08)
+    static let me = Palette.me
+    static let others = Palette.others
+    static let lane = Palette.lane
+    static let selection = Palette.hover
 
     static func color(_ speaker: Speaker) -> Color { speaker == .me ? me : others }
 
@@ -73,17 +74,17 @@ struct PersonAvatar: View {
     var body: some View {
         Text(person.initials)
             .font(.system(size: size * 0.4, weight: .semibold))
-            .foregroundStyle(BrandTokens.text)
+            .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(Circle().fill(Self.tint(person.label)))
-            .overlay(Circle().strokeBorder(BrandTokens.ground, lineWidth: 1.5))
+            .overlay(Circle().strokeBorder(Palette.ground, lineWidth: 1.5))
             .help(person.label + (person.organizer ? " (organizer)" : ""))
     }
 
     /// A stable muted color for a name.
     static func tint(_ name: String) -> Color {
         let hash = name.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
-        return Color(hue: Double(hash % 360) / 360, saturation: 0.35, brightness: 0.42)
+        return Color(hue: Double(hash % 360) / 360, saturation: 0.42, brightness: 0.6)
     }
 }
 
@@ -101,7 +102,7 @@ struct PeopleStack: View {
             if people.count > limit {
                 Text("+\(people.count - limit)")
                     .font(.system(size: size * 0.4, weight: .semibold))
-                    .foregroundStyle(BrandTokens.textSecondary)
+                    .foregroundStyle(Palette.textSecondary)
                     .padding(.leading, size * 0.45)
             }
         }
@@ -141,11 +142,11 @@ struct Thumbnail: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(BrandTokens.raised)
+            Rectangle().fill(Palette.raised)
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
             } else {
-                Image(systemName: "photo").foregroundStyle(BrandTokens.textTertiary)
+                Image(systemName: "photo").foregroundStyle(Palette.textTertiary)
             }
         }
         .clipped()

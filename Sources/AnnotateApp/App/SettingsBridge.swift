@@ -25,6 +25,7 @@ extension HotkeyCenter.Combo {
 extension AppModel {
     /// Wires onboarding, the settings window and live settings changes.
     func connectSettings() {
+        AppAppearance.apply(SettingsStore.shared.settings.appearance)
         AppHooks.openSettings = { SettingsWindow.show() }
         AppHooks.showOnboardingIfNeeded = { Onboarding.showIfNeeded() }
         AppHooks.openSessions = { SessionsWindow.show(root: $0) }
@@ -50,6 +51,7 @@ extension AppModel {
                 NSLog("Annotate: another app holds \(new.hotkey).")
             }
         }
+        if old.appearance != new.appearance { AppAppearance.apply(new.appearance) }
         statusItem?.refresh()
     }
 }

@@ -6,6 +6,8 @@ import SwiftUI
 /// session. Others show who was invited and the join link.
 struct CalendarWeekView: View {
     let model: CalendarModel
+    /// Room for the window buttons and the sidebar button, when the sidebar is hidden.
+    var leading: AnyView = AnyView(EmptyView())
     let onOpenSession: (String) -> Void
 
     private let hourHeight: CGFloat = 52
@@ -14,7 +16,6 @@ struct CalendarWeekView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(BrandTokens.hairline).frame(height: 1)
             dayHeader
             ScrollViewReader { proxy in
                 ScrollView {
@@ -24,7 +25,7 @@ struct CalendarWeekView: View {
                 .onAppear { proxy.scrollTo(firstHour, anchor: .top) }
             }
         }
-        .background(BrandTokens.ground)
+        .background(Palette.ground)
         .task { await model.load() }
     }
 
@@ -34,21 +35,20 @@ struct CalendarWeekView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Text(model.weekLabel).font(BrandTokens.title).foregroundStyle(BrandTokens.text)
+        HeaderRow {
+            leading
+            Text(model.weekLabel).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
             Spacer()
             statusView
             HStack(spacing: 2) {
                 navButton("chevron.left", "Previous week") { model.move(weeks: -1) }
                 Button("Today") { model.today() }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(BrandTokens.text)
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.text)
                     .padding(.horizontal, 10).frame(height: 26)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(BrandTokens.surface))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
                 navButton("chevron.right", "Next week") { model.move(weeks: 1) }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     @ViewBuilder private var statusView: some View {
@@ -67,10 +67,10 @@ struct CalendarWeekView: View {
             .help("Show every meeting of your calendar, not only the recorded ones")
         case .noClient:
             Text("Set up Google sign-in in Settings > Sync to see all meetings.")
-                .font(.system(size: 12)).foregroundStyle(BrandTokens.textSecondary)
+                .font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle")
-                .font(.system(size: 12)).foregroundStyle(BrandTokens.coralHover).lineLimit(1)
+                .font(.system(size: 12)).foregroundStyle(Palette.coralText).lineLimit(1)
                 .help(message)
         case .idle, .ready:
             EmptyView()
@@ -81,8 +81,8 @@ struct CalendarWeekView: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
                 .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 6).fill(BrandTokens.surface))
-                .foregroundStyle(BrandTokens.text)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface))
+                .foregroundStyle(Palette.text)
         }
         .buttonStyle(PressStyle())
         .help(help)
@@ -96,10 +96,10 @@ struct CalendarWeekView: View {
                 VStack(spacing: 2) {
                     Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased())
                         .font(BrandTokens.label).tracking(1.2)
-                        .foregroundStyle(today ? BrandTokens.coral : BrandTokens.textTertiary)
+                        .foregroundStyle(today ? BrandTokens.coral : Palette.textTertiary)
                     Text(day.formatted(.dateTime.day()))
                         .font(.system(size: 18, weight: today ? .bold : .regular))
-                        .foregroundStyle(today ? BrandTokens.text : BrandTokens.textSecondary)
+                        .foregroundStyle(today ? Palette.text : Palette.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -115,17 +115,17 @@ struct CalendarWeekView: View {
                 ForEach(0..<24, id: \.self) { h in
                     HStack(spacing: 0) {
                         Text(h == 0 ? "" : hourLabel(h))
-                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(BrandTokens.textTertiary)
+                            .font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.textTertiary)
                             .frame(width: gutter - 8, alignment: .trailing)
                             .offset(y: -6)
-                        Rectangle().fill(BrandTokens.hairline).frame(height: 1).padding(.leading, 8)
+                        Rectangle().fill(Palette.hairline).frame(height: 1).padding(.leading, 8)
                     }
                     .frame(height: hourHeight, alignment: .top)
                     .offset(y: CGFloat(h) * hourHeight)
                     .id(h)
                 }
                 ForEach(1..<7, id: \.self) { i in
-                    Rectangle().fill(BrandTokens.hairline).frame(width: 1, height: hourHeight * 24)
+                    Rectangle().fill(Palette.hairline).frame(width: 1, height: hourHeight * 24)
                         .offset(x: gutter + CGFloat(i) * colWidth)
                 }
                 nowLine(colWidth: colWidth)
@@ -215,15 +215,15 @@ struct EventBlock: View {
                             .strikethrough(item.declined)
                     }
                     Text(item.start.date.formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: 10)).foregroundStyle(BrandTokens.textSecondary)
+                        .font(.system(size: 10)).foregroundStyle(Palette.textSecondary)
                 }
-                .foregroundStyle(item.declined ? BrandTokens.textTertiary : BrandTokens.text)
+                .foregroundStyle(item.declined ? Palette.textTertiary : Palette.text)
                 .padding(.horizontal, 5).padding(.vertical, 3)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(item.isRecorded ? BrandTokens.raised : BrandTokens.surface).opacity(hover ? 1 : 0.92))
+                .fill(item.isRecorded ? Palette.raised : Palette.surface).opacity(hover ? 1 : 0.92))
             .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(PressStyle())

@@ -1,0 +1,105 @@
+import AnnotateCore
+import Foundation
+
+/// What the session list shows: a scope from the sidebar and a sort order,
+/// applied on top of the search hits. Pure, so the tests can drive it.
+struct LibraryOrganizer: Equatable {
+    enum Scope: Hashable {
+        case all, pinned, today, week, moments, notSynced
+        case person(String)
+        case topic(String)
+
+        var title: String {
+            switch self {
+            case .all: return "All sessions"
+            case .pinned: return "Pinned"
+            case .today: return "Today"
+            case .week: return "Last 7 days"
+            case .moments: return "With moments"
+            case .notSynced: return "Not in Drive"
+            case .person(let name): return name
+            case .topic(let name): return name
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .all: return "tray.full"
+            case .pinned: return "pin"
+            case .today: return "sun.max"
+            case .week: return "calendar"
+            case .moments: return "scribble.variable"
+            case .notSynced: return "internaldrive"
+            case .person: return "person"
+            case .topic: return "number"
+            }
+        }
+
+        static let smart: [Scope] = [.all, .pinned, .today, .week, .moments, .notSynced]
+    }
+
+    enum Sort: String, CaseIterable, Hashable {
+        case newest = "Newest first"
+        case oldest = "Oldest first"
+        case longest = "Longest first"
+        case moments = "Most moments"
+        case title = "Title"
+    }
+
+    var scope: Scope = .all
+    var sort: Sort = .newest
+
+    /// The hits in scope, in order.
+    func apply(_ hits: [LibraryHit], pinned: Set<String>, now: Date = Date(), calendar: Calendar = .current) -> [LibraryHit] {
+        let kept = hits.filter { Self.matches(scope, $0.entry, pinned: pinned, now: now, calendar: calendar) }
+        switch sort {
+        case .newest: return kept.sorted { $0.entry.startedAt > $1.entry.startedAt }
+        case .oldest: return kept.sorted { $0.entry.startedAt < $1.entry.startedAt }
+        case .longest: return kept.sorted { ($0.entry.durationMs ?? 0) > ($1.entry.durationMs ?? 0) }
+        case .moments: return kept.sorted { $0.entry.moments > $1.entry.moments }
+        case .title:
+            return kept.sorted { $0.entry.displayTitle.localizedStandardCompare($1.entry.displayTitle) == .orderedAscending }
+        }
+    }
+
+    static func matches(_ scope: Scope, _ e: LibraryEntry, pinned: Set<String>, now: Date = Date(),
+                        calendar: Calendar = .current) -> Bool {
+        switch scope {
+        case .all: return true
+        case .pinned: return pinned.contains(e.id)
+        case .today: return calendar.isDate(e.startedAt.date, inSameDayAs: now)
+        case .week: return now.timeIntervalSince(e.startedAt.date) < 7 * 86_400
+        case .moments: return e.moments > 0
+        case .notSynced: return e.sync.state != .synced
+        case .person(let name): return e.people.contains { $0.label == name }
+        case .topic(let name): return (e.insights?.topics ?? []).contains(name) || (e.insights?.tags ?? []).contains(name)
+        }
+    }
+
+    /// People by the number of sessions with them, then by name.
+    static func people(_ entries: [LibraryEntry], limit: Int = 8) -> [(name: String, count: Int)] {
+        ranked(entries.flatMap { Set($0.people.map(\.label)) }, limit: limit)
+    }
+
+    /// Topics and tags by the number of sessions, then by name.
+    static func topics(_ entries: [LibraryEntry], limit: Int = 8) -> [(name: String, count: Int)] {
+        ranked(entries.flatMap { Set(($0.insights?.topics ?? []) + ($0.insights?.tags ?? [])) }, limit: limit)
+    }
+
+    private static func ranked(_ names: [String], limit: Int) -> [(name: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for n in names where !n.isEmpty { counts[n, default: 0] += 1 }
+        return counts.map { (name: $0.key, count: $0.value) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }
+            .prefix(limit).map { $0 }
+    }
+}
+
+/// Pinned sessions, kept in the app's defaults by session id.
+struct PinStore {
+    let defaults: UserDefaults
+    static let key = "SessionsPinned"
+
+    func load() -> Set<String> { Set(defaults.stringArray(forKey: Self.key) ?? []) }
+    func save(_ ids: Set<String>) { defaults.set(ids.sorted(), forKey: Self.key) }
+}

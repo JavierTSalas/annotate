@@ -13,9 +13,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.connectSettings()
         model.start()
         startControlSocket(model)
+        installMainMenu(model)
+        AppIconArt.applyIfUnbundled()
         for handler in AppHooks.launchHandlers { handler(model) }
         AppHooks.showOnboardingIfNeeded?()
     }
+
+    /// The menu bar of the app and the Dock menu.
+    private func installMainMenu(_ model: AppModel) {
+        let menu = MainMenu.shared
+        menu.sessionsRoot = { [weak model] in model?.session.root }
+        menu.isRecording = { [weak model] in model?.session.isRecording ?? false }
+        menu.toggleRecording = { [weak model] in
+            guard let model else { return }
+            Task {
+                if model.session.isRecording { await model.session.stopRecording(reason: "menu") } else { await model.session.startRecording() }
+                model.statusItem?.refresh()
+            }
+        }
+        menu.install()
+    }
+
+    /// A click on the Dock icon with no window open shows the sessions.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { MainMenu.shared.openSessions() }
+        return true
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? { MainMenu.shared.dockMenu() }
+
+    /// Annotate keeps running in the menu bar and the Dock when its last window closes.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     private func startControlSocket(_ model: AppModel) {
         let handler = ControlHandler(model: model)

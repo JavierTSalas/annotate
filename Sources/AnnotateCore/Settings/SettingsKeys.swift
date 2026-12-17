@@ -28,6 +28,7 @@ extension AnnotateSettings {
         case onboardingCompleted = "onboarding_completed"
         case onboardingStep = "onboarding_step"
         case sessionInsightsModel = "session_insights_model"
+        case appearance
 
         /// One line for `annotate settings show` and `--help`.
         public var help: String {
@@ -56,6 +57,7 @@ extension AnnotateSettings {
             case .onboardingCompleted: return "false shows onboarding at the next start."
             case .onboardingStep: return "The onboarding step to resume after a restart. 'none' clears it."
             case .sessionInsightsModel: return "Session titles, topics and tags through Claude Code on this Mac: off, haiku or sonnet."
+            case .appearance: return "Window appearance: system, light or dark."
             }
         }
     }
@@ -97,6 +99,7 @@ extension AnnotateSettings {
         case .onboardingCompleted: return String(onboardingCompleted)
         case .onboardingStep: return onboardingStep?.rawValue ?? "none"
         case .sessionInsightsModel: return sessionInsightsModel.rawValue
+        case .appearance: return appearance.rawValue
         }
     }
 
@@ -180,6 +183,9 @@ extension AnnotateSettings {
                 throw fail("use one of \(InsightsModel.allCases.map(\.rawValue).joined(separator: ", "))")
             }
             sessionInsightsModel = model
+        case .appearance:
+            guard let mode = Appearance(rawValue: raw.lowercased()) else { throw fail("use system, light or dark") }
+            appearance = mode
         }
     }
 
