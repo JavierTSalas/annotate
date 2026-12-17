@@ -23,7 +23,8 @@ key() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" 2>/dev/null; }
 [[ "$(key LSUIElement)" == "true" ]] || fail "LSUIElement must be true (no Dock icon)"
 [[ "$(key LSMinimumSystemVersion)" == "26.0" ]] || fail "LSMinimumSystemVersion"
 for k in NSMicrophoneUsageDescription NSScreenCaptureUsageDescription \
-         NSSpeechRecognitionUsageDescription NSAudioCaptureUsageDescription; do
+         NSSpeechRecognitionUsageDescription NSAudioCaptureUsageDescription \
+         NSAppleEventsUsageDescription; do
     [[ -n "$(key "$k")" ]] || fail "missing $k"
 done
 grep -q '@[A-Z_]*@' "$PLIST" && fail "unreplaced @TOKEN@ in Info.plist"
@@ -41,6 +42,8 @@ ENTS="$(codesign -d --entitlements - --xml "$TARGET" 2>/dev/null || true)"
 INFO="$(codesign -d --verbose=2 "$TARGET" 2>&1)"
 grep -q audio-input <<<"$ENTS" \
     || fail "entitlements missing audio-input"
+grep -q automation.apple-events <<<"$ENTS" \
+    || fail "entitlements missing automation.apple-events"
 grep -q 'flags=.*runtime' <<<"$INFO" \
     || fail "hardened runtime is off"
 AUTHORITY="$(sed -n 's/^Authority=//p' <<<"$INFO" | sed -n 1p)"
