@@ -35,21 +35,39 @@ final class RestartScriptTests: XCTestCase {
     }
 
     func testTheScriptWaitsForTheOldCopy() throws {
-        let old = try orphan(seconds: 0.7)
+        let old = Process()
+        old.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        old.arguments = ["0.7"]
+        try old.run()
         let marker = folder.appendingPathComponent("started")
-        let script = try self.script(pid: old, copyRuns: false, marker: marker)
+        let script = try self.script(pid: old.processIdentifier, copyRuns: false, marker: marker)
 
         let begin = Date()
-        XCTAssertEqual(try run(script.text), 0)
+        let helper = try start(script.text)
+        // The test collects the old process, as macOS does for an app that ends.
+        // Until then the process table keeps it, and `kill -0` still finds it.
+        old.waitUntilExit()
+        XCTAssertEqual(finish(helper), 0)
         let seconds = Date().timeIntervalSince(begin)
         XCTAssertGreaterThan(seconds, 0.6, "The script did not wait for the old copy")
         XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    func testAnEndedProcessThatNobodyCollectedCountsAsEnded() throws {
+        // This test process is alive, so `kill -0` finds it. `ps` reports state Z.
+        let marker = folder.appendingPathComponent("started")
+        var script = try self.script(pid: ProcessInfo.processInfo.processIdentifier, copyRuns: false, marker: marker)
+        script.tools.ps = try tool("ps-ended", prints: "Z")
+
+        XCTAssertEqual(try run(script.text), 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path), "The script waited for a process that had ended")
     }
 
     func testTheScriptAsksForTheProcessOfThisUser() {
         let script = RestartScript(pid: 41, uid: 501, processName: "Annotate",
                                    start: RestartScript.open(bundle: "/Applications/Annotate.app"))
         XCTAssertTrue(script.text.contains("/bin/kill -0 41"))
+        XCTAssertTrue(script.text.contains("/bin/ps -o state= -p 41"))
         XCTAssertTrue(script.text.contains("/usr/bin/pgrep -x -U 501 'Annotate'"))
         XCTAssertTrue(script.text.hasSuffix("/usr/bin/open -n '/Applications/Annotate.app'"))
     }
@@ -63,13 +81,20 @@ final class RestartScriptTests: XCTestCase {
 
     /// A script with a stand-in for `pgrep` and a start command that writes a file.
     private func script(pid: Int32, copyRuns: Bool, marker: URL) throws -> RestartScript {
-        let pgrep = folder.appendingPathComponent("pgrep")
-        try "#!/bin/sh\nexit \(copyRuns ? 0 : 1)\n".write(to: pgrep, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: pgrep.path)
         var script = RestartScript(pid: pid, uid: 0, processName: "Annotate",
                                    start: "echo started > \(RestartScript.quoted(marker.path))")
-        script.tools.pgrep = RestartScript.quoted(pgrep.path)
+        script.tools.pgrep = try tool("pgrep", exit: copyRuns ? 0 : 1)
+        // A process that `kill -0` finds is in state S (it sleeps), if a test does not say another state.
+        script.tools.ps = try tool("ps", prints: "S")
         return script
+    }
+
+    /// A stand-in for a tool: a shell file that prints a text and ends with a code.
+    private func tool(_ name: String, prints text: String = "", exit code: Int = 0) throws -> String {
+        let file = folder.appendingPathComponent(name)
+        try "#!/bin/sh\necho '\(text)'\nexit \(code)\n".write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return RestartScript.quoted(file.path)
     }
 
     /// The id of a process that has ended.
@@ -82,32 +107,20 @@ final class RestartScriptTests: XCTestCase {
         return p.processIdentifier
     }
 
-    /// Starts `sleep` as a process that is not a child of the test. A child
-    /// that ended stays in the process table until the test collects it, and
-    /// `kill -0` then still finds it.
-    private func orphan(seconds: Double) throws -> Int32 {
-        // The id goes to a file. A pipe would stay open until `sleep` ends.
-        let file = folder.appendingPathComponent("pid-\(UUID().uuidString)")
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "/bin/sleep \(seconds) >/dev/null 2>&1 </dev/null & echo $! > \(RestartScript.quoted(file.path))"]
-        try p.run()
-        // Do not wait for the shell: on Linux that wait ends only when `sleep` ends.
-        let limit = Date().addingTimeInterval(5)
-        while Date() < limit {
-            let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-            if text.hasSuffix("\n"), let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)) { return pid }
-            Thread.sleep(forTimeInterval: 0.01)
-        }
-        throw XCTSkip("The shell did not report the process id")
+    private func run(_ text: String) throws -> Int32 {
+        finish(try start(text))
     }
 
-    /// Runs the script. Ends it after 10 s, so a script that waits with no end fails the test.
-    private func run(_ text: String) throws -> Int32 {
+    private func start(_ text: String) throws -> Process {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", text]
         try p.run()
+        return p
+    }
+
+    /// Waits for the script. Ends it after 10 s, so a script that waits with no end fails the test.
+    private func finish(_ p: Process) -> Int32 {
         let limit = Date().addingTimeInterval(10)
         while p.isRunning, Date() < limit { Thread.sleep(forTimeInterval: 0.02) }
         if p.isRunning {

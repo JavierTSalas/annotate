@@ -10,6 +10,7 @@ public struct RestartScript: Equatable, Sendable {
     /// The tools of the script. Tests replace them.
     public struct Tools: Equatable, Sendable {
         public var kill = "/bin/kill"
+        public var ps = "/bin/ps"
         public var sleep = "/bin/sleep"
         public var pgrep = "/usr/bin/pgrep"
 
@@ -36,8 +37,12 @@ public struct RestartScript: Equatable, Sendable {
     /// The script for `/bin/sh -c`.
     public var text: String {
         [
-            // 1. Wait for the old copy to end.
-            "while \(tools.kill) -0 \(pid) 2>/dev/null; do \(tools.sleep) 0.1; done",
+            // 1. Wait for the old copy to end. A process that ended, but that its parent
+            //    did not collect, stays in the process table in state Z. That is the end too.
+            "while \(tools.kill) -0 \(pid) 2>/dev/null; do",
+            "  case \"$(\(tools.ps) -o state= -p \(pid) 2>/dev/null)\" in Z*) break;; esac",
+            "  \(tools.sleep) 0.1",
+            "done",
             // 2. Let macOS forget the old copy.
             "\(tools.sleep) 0.3",
             // 3. A copy runs already: start no second one.
