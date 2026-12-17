@@ -114,7 +114,6 @@ final class PostSession {
                                                       locale: settings.transcriptLocale, dictionary: dictionary)
                 let report = try await transcriber.transcribeSession(folder: folder)
                 outcome.transcriptSegments = report.segments
-                outcome.newWords = DictionaryNews.newWords(before: wordsBefore, after: dictionary.load())
                 log("transcript of \(name) by \(speech.engine.rawValue): \(report.segments) lines, \(report.fixes ?? 0) words put right.")
             } catch {
                 outcome.transcriptError = "\(error)"
@@ -122,6 +121,8 @@ final class PostSession {
             }
         }
         learnWords(folder: folder, dictionary: dictionary)
+        // The people, titles and screenshot text of the session count as new words too.
+        if outcome.transcriptSegments != nil { outcome.newWords = DictionaryNews.newWords(before: wordsBefore, after: dictionary.load()) }
         if let sync {
             do {
                 outcome.syncLink = try await sync.sync(sessionFolder: folder) { _ in }
