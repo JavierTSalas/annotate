@@ -56,7 +56,13 @@ spctl --assess --type execute "$TARGET" 2>/dev/null \
 pass "CLI runs"
 
 # Launch smoke test: the app must stay up for 3 s, or exit 0.
-"$TARGET/Contents/MacOS/$APP_NAME" >/tmp/annotate-launch.log 2>&1 &
+# It gets settings, sessions and a support folder of its own, never those of the person.
+SMOKE="$(mktemp -d)"
+trap 'rm -rf "$SMOKE"' EXIT
+mkdir -p "$SMOKE/sessions"
+printf '{"onboarding_completed": true, "sessions_root": "%s"}\n' "$SMOKE/sessions" > "$SMOKE/settings.json"
+ANNOTATE_SETTINGS_FILE="$SMOKE/settings.json" ANNOTATE_SUPPORT_DIR="$SMOKE" \
+    "$TARGET/Contents/MacOS/$APP_NAME" >/tmp/annotate-launch.log 2>&1 &
 PID=$!
 sleep 3
 if kill -0 "$PID" 2>/dev/null; then
