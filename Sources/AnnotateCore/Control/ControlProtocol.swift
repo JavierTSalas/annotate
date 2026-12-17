@@ -20,6 +20,10 @@ public enum ControlCommand: String, Codable, Sendable, CaseIterable {
     case hotkey
     /// `value`: start, stop or status. Starts or stops a recording session.
     case record
+    /// `value`: status, now or unlock. The app owns the Google sign-in in
+    /// the Keychain, so the CLI asks it to sync while it runs. `path`: a
+    /// session folder to queue first, for `now`.
+    case sync
 }
 
 /// One request line.
@@ -38,9 +42,12 @@ public struct ControlRequest: Codable, Sendable, Equatable {
     public var intervalMs: Int?
     /// `bench`: samples for each measure.
     public var samples: Int?
+    /// `sync now`: a session folder to queue first.
+    public var path: String?
 
     public init(id: Int = 1, cmd: ControlCommand, value: String? = nil, strokes: [[InkPoint]]? = nil,
-                display: Int? = nil, intervalMs: Int? = nil, samples: Int? = nil) {
+                display: Int? = nil, intervalMs: Int? = nil, samples: Int? = nil, path: String? = nil) {
+        self.path = path
         self.id = id
         self.cmd = cmd
         self.value = value
@@ -59,11 +66,14 @@ public struct ControlResponse: Codable, Sendable, Equatable {
     /// The state after the command. Every successful command returns it.
     public var status: ControlStatus?
     public var bench: BenchReport?
+    /// `sync`: the sign-in and the queue, as the app sees them.
+    public var sync: ControlSyncReport?
     /// Time the app spent on the command, in milliseconds.
     public var handledMs: Double?
 
     public init(id: Int, ok: Bool, error: String? = nil, status: ControlStatus? = nil,
-                bench: BenchReport? = nil, handledMs: Double? = nil) {
+                bench: BenchReport? = nil, sync: ControlSyncReport? = nil, handledMs: Double? = nil) {
+        self.sync = sync
         self.id = id
         self.ok = ok
         self.error = error
@@ -74,6 +84,30 @@ public struct ControlResponse: Codable, Sendable, Equatable {
 
     public static func failure(_ id: Int, _ message: String) -> ControlResponse {
         ControlResponse(id: id, ok: false, error: message)
+    }
+}
+
+/// The answer to `sync`.
+public struct ControlSyncReport: Codable, Sendable, Equatable {
+    public enum KeychainAccess: String, Codable, Sendable {
+        /// The app reads its sign-in without a dialog.
+        case ok
+        /// Reading the sign-in needs the person's OK. `sync unlock` asks.
+        case needsAccess = "needs_access"
+        /// No sign-in stored.
+        case none
+    }
+
+    public var signedIn: Bool
+    public var account: String?
+    public var keychain: KeychainAccess
+    public var jobs: [SyncJob]
+
+    public init(signedIn: Bool, account: String? = nil, keychain: KeychainAccess, jobs: [SyncJob]) {
+        self.signedIn = signedIn
+        self.account = account
+        self.keychain = keychain
+        self.jobs = jobs
     }
 }
 

@@ -72,7 +72,9 @@ public actor SyncEngine {
     public func queue() throws -> SyncQueue { try store.load() }
 
     /// Call once at launch: jobs that ran when the app quit run again.
+    /// Does nothing while this engine drains: its running job is real.
     public func recoverAfterLaunch() throws {
+        guard !draining else { return }
         let now = clock()
         try store.update { $0.recoverAfterLaunch(now: now) }
     }
@@ -80,6 +82,12 @@ public actor SyncEngine {
     public func networkAvailable() throws {
         let now = clock()
         try store.update { $0.networkAvailable(now: now) }
+    }
+
+    /// The person allowed Keychain access: jobs that waited for it run again.
+    public func keychainUnlocked() throws {
+        let now = clock()
+        try store.update { $0.keychainUnlocked(now: now) }
     }
 
     public func signedIn() throws {
@@ -90,6 +98,11 @@ public actor SyncEngine {
     public func retry(_ id: String? = nil) throws {
         let now = clock()
         try store.update { $0.retry(id, now: now) }
+    }
+
+    /// Waits until a drain that runs now ends.
+    public func waitForDrain() async {
+        while draining { try? await Task.sleep(nanoseconds: 200_000_000) }
     }
 
     /// Runs every job that is due, one at a time. Returns the jobs it ran, in their end state.
