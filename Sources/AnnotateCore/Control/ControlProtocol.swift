@@ -103,15 +103,18 @@ public struct ControlStatus: Codable, Sendable, Equatable {
         public var overlays: [Int]
         public var bar: Int?
         public var wheel: Int?
+        /// The playground prompt card.
+        public var coach: Int?
 
-        public init(overlays: [Int] = [], bar: Int? = nil, wheel: Int? = nil) {
+        public init(overlays: [Int] = [], bar: Int? = nil, wheel: Int? = nil, coach: Int? = nil) {
             self.overlays = overlays
             self.bar = bar
             self.wheel = wheel
+            self.coach = coach
         }
 
         /// The windows to keep out of a recording and out of moment frames.
-        public var excludedFromCapture: [Int] { [bar, wheel].compactMap { $0 } }
+        public var excludedFromCapture: [Int] { [bar, wheel, coach].compactMap { $0 } }
     }
 
     public var version: String

@@ -10,7 +10,17 @@ name: Release
 on:
   push:
     branches: [master, main, claude/project-thread-6q9s1f]
+  # A pull request builds the app bundle only when it changes packaging
+  # files. Each push to the base branch still builds it. This keeps the
+  # macOS runners free for the build and test job of other pull requests.
   pull_request:
+    paths:
+      - "scripts/**"
+      - "Package.swift"
+      - "Sources/AnnotateApp/Resources/**"
+      - "Sources/AnnotateApp/Info.plist"
+      - "docs/release.md"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 concurrency:
@@ -60,11 +70,15 @@ jobs:
           echo "ANNOTATE_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
           echo "ANNOTATE_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
 
+      # /bin/bash is bash 3.2 on macOS: the shell people run the scripts with.
       - name: Build app
-        run: scripts/release/build-app.sh
+        run: /bin/bash scripts/release/build-app.sh
 
       - name: Verify app
-        run: scripts/release/verify.sh
+        run: /bin/bash scripts/release/verify.sh
+
+      - name: Local debug build path
+        run: /bin/bash scripts/release/build-app.sh --debug --native --out "$RUNNER_TEMP/debug"
 
       - name: Notarize
         if: env.HAS_DEVELOPER_ID == 'true' && env.HAS_NOTARY == 'true'
@@ -95,7 +109,9 @@ jobs:
             echo
             echo "- Zip: \`$(basename "$ZIP")\` ($(du -h "$ZIP" | cut -f1))"
             echo "- SHA-256: \`$(cut -d ' ' -f 1 "$ZIP.sha256")\`"
-            echo "- Signature: $(codesign -dv dist/Annotate.app 2>&1 | sed -n 's/^Authority=//p' | head -n 1 | grep . || echo 'ad hoc')"
+            INFO="$(codesign -dv dist/Annotate.app 2>&1)"
+            AUTHORITY="$(sed -n 's/^Authority=//p' <<<"$INFO" | sed -n 1p)"
+            echo "- Signature: ${AUTHORITY:-ad hoc}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload workflow artifact
@@ -114,7 +130,8 @@ jobs:
           ZIP: ${{ steps.package.outputs.zip }}
         run: |
           SIGNED="ad hoc signature"
-          codesign -dv dist/Annotate.app 2>&1 | grep -q '^Authority=Developer ID' && SIGNED="Developer ID"
+          INFO="$(codesign -dv dist/Annotate.app 2>&1)"
+          grep -q '^Authority=Developer ID' <<<"$INFO" && SIGNED="Developer ID"
           xcrun stapler validate dist/Annotate.app >/dev/null 2>&1 && SIGNED="$SIGNED, notarized"
           NOTES="$RUNNER_TEMP/notes.md"
           cat > "$NOTES" <<NOTES_EOF

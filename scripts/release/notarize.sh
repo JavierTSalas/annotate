@@ -13,10 +13,13 @@ source "$(dirname "$0")/common.sh"
 require_macos
 
 TARGET="${1:-$APP}"
-if codesign -d --verbose=2 "$TARGET" 2>&1 | grep -q '^Signature=adhoc'; then
+# Read codesign output into a variable first: `cmd | grep -q` fails under
+# pipefail when grep exits early and cmd gets SIGPIPE.
+INFO="$(codesign -d --verbose=2 "$TARGET" 2>&1)"
+if grep -q '^Signature=adhoc' <<<"$INFO"; then
     die "the app has an ad hoc signature; sign with Developer ID first"
 fi
-codesign -d --verbose=2 "$TARGET" 2>&1 | grep -q '^Authority=Developer ID Application' \
+grep -q '^Authority=Developer ID Application' <<<"$INFO" \
     || die "the app is not signed with a Developer ID Application certificate"
 
 AUTH=()

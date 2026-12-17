@@ -36,11 +36,15 @@ done
 [[ -f "$TARGET/Contents/Resources/AppIcon.icns" ]] && pass "icon present" || echo "warn no AppIcon.icns"
 
 codesign --verify --strict --deep "$TARGET" || fail "signature does not verify"
-codesign -d --entitlements - --xml "$TARGET" 2>/dev/null | grep -q audio-input \
+# Capture first: `cmd | grep -q` fails under pipefail on SIGPIPE.
+ENTS="$(codesign -d --entitlements - --xml "$TARGET" 2>/dev/null || true)"
+INFO="$(codesign -d --verbose=2 "$TARGET" 2>&1)"
+grep -q audio-input <<<"$ENTS" \
     || fail "entitlements missing audio-input"
-codesign -d --verbose=2 "$TARGET" 2>&1 | grep -q 'flags=.*runtime' \
+grep -q 'flags=.*runtime' <<<"$INFO" \
     || fail "hardened runtime is off"
-pass "signature: $(codesign -d --verbose=2 "$TARGET" 2>&1 | sed -n 's/^Authority=//p' | head -n 1 || true)"
+AUTHORITY="$(sed -n 's/^Authority=//p' <<<"$INFO" | sed -n 1p)"
+pass "signature: ${AUTHORITY:-ad hoc}"
 spctl --assess --type execute "$TARGET" 2>/dev/null \
     && pass "Gatekeeper accepts" \
     || echo "info Gatekeeper rejects (expected without notarization)"

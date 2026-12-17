@@ -31,6 +31,31 @@ jobs:
           swift run annotate sessions verify "/tmp/sessions/2026-12-17T04-48-59Z weekly-sync"
           swift run annotate sessions verify Examples/*/
 
+  review:
+    name: Review page in a browser
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the CLI
+        run: swift build --product annotate
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: |
+          BIN="$(swift build --show-bin-path)/annotate"
+          mkdir -p /tmp/review-test
+          cp -R Examples/. /tmp/review-test/
+          "$BIN" sessions render "/tmp/review-test/2026-12-17T04-48-59Z weekly-sync"
+          "$BIN" review --root /tmp/review-test --port 4799 --no-open &
+          sleep 2
+          node Viewer/tests/review.test.mjs "/tmp/review-test/2026-12-17T04-48-59Z weekly-sync" http://127.0.0.1:4799
+
   macos:
     name: All targets on macOS
     runs-on: macos-26
@@ -43,7 +68,10 @@ jobs:
       - name: Test
         env:
           SWIFT_BACKTRACE: enable=yes,sanitize=yes,threads=all
-        run: swift test 2>&1 | cat
+        # The pipe hides the exit code of `swift test` without pipefail.
+        run: |
+          set -o pipefail
+          swift test 2>&1 | cat
       - name: CLI smoke test
         run: |
           swift run annotate simulate --out /tmp/sessions --start 2026-12-17T04:48:59.120Z --title "Weekly sync"
