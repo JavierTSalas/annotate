@@ -71,11 +71,11 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(e.people[0].organizer)
     }
 
-    func testBrokenMeetingKeyDoesNotHideTheSession() throws {
+    func testUnknownMeetingFieldsDoNotHideTheSession() throws {
         let folder = try copyExample()
         let url = folder.appendingPathComponent("session.json")
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        json["meeting"] = ["participants": "not a list"]
+        json["meeting"] = ["provider": "zoom_next", "attendance": ["x": 1], "title": ""]
         try JSONSerialization.data(withJSONObject: json).write(to: url)
         let e = try XCTUnwrap(SessionLibrary(root: root, syncQueueURL: nil).refresh().first)
         XCTAssertEqual(e.displayTitle, "Weekly sync")
