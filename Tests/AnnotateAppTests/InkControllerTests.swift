@@ -112,11 +112,45 @@ final class ScreenContextAppTests: XCTestCase {
         await session.end()
     }
 
+    func testNoScreenEventsWhileTheSessionEnds() async throws {
+        // Capture can take seconds to stop. The screen watcher reads
+        // `liveStore`, which is nil from the start of `end()`.
+        let (_, session, _) = makeController()
+        let capture = SlowCapture()
+        session.capture = capture
+        await session.startRecording()
+        XCTAssertNotNil(session.liveStore)
+        capture.onStop = { [weak session] in
+            MainActor.assumeIsolated {
+                XCTAssertTrue(session?.isEnding ?? false)
+                XCTAssertNil(session?.liveStore, "no events while capture stops")
+            }
+        }
+        await session.stopRecording()
+        XCTAssertTrue(capture.stopped)
+        XCTAssertFalse(session.isEnding)
+        XCTAssertNil(session.liveStore)
+    }
+
     func testProbeKnowsTheBrowsersAndReadsTheWindowList() {
         XCTAssertTrue(ScreenProbe.isBrowser("com.google.Chrome"))
         XCTAssertTrue(ScreenProbe.isBrowser("com.apple.Safari"))
         XCTAssertFalse(ScreenProbe.isBrowser("com.apple.finder"))
         // No window of a process that does not exist.
         XCTAssertNil(ScreenProbe.windowTitle(pid: 999_999))
+    }
+}
+
+@MainActor
+private final class SlowCapture: SessionCapture {
+    var onStop: (() -> Void)?
+    private(set) var stopped = false
+
+    func start(store: SessionStore) async throws {}
+
+    func stop() async -> Int64? {
+        onStop?()
+        stopped = true
+        return nil
     }
 }

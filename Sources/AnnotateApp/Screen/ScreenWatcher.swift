@@ -41,7 +41,7 @@ final class ScreenWatcher {
     }
 
     private func tick() {
-        guard isEnabled(), let store = session.store, !polling else { return }
+        guard isEnabled(), let store = session.liveStore, !polling else { return }
         if store.folder != trackedFolder {
             trackedFolder = store.folder
             tracker.reset()
@@ -53,8 +53,8 @@ final class ScreenWatcher {
             self.polling = false
             guard let screen else { return }
             self.last = screen
-            // The session may have ended while the probe ran.
-            guard let store = self.session.store, store.folder == self.trackedFolder else { return }
+            // The session may have ended, or started to end, while the probe ran.
+            guard let store = self.session.liveStore, store.folder == self.trackedFolder else { return }
             let now = MonotonicClock.nowMs()
             if let change = self.tracker.observe(screen, at: now) {
                 try? store.screenChanged(change, atMonotonicMs: now)

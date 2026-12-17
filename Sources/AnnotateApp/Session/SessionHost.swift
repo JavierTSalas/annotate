@@ -20,6 +20,11 @@ final class SessionHost {
     var onSessionEnded: ((URL) -> Void)?
 
     private(set) var store: SessionStore?
+    /// True while `end()` runs. Capture can take seconds to stop, and no
+    /// event may land after the session's end time.
+    private(set) var isEnding = false
+    /// The open session, or nil once it has started to end.
+    var liveStore: SessionStore? { isEnding ? nil : store }
     private(set) var recordingSince: Date?
     private(set) var lastError: String?
     private(set) var momentsSaved = 0
@@ -131,6 +136,8 @@ final class SessionHost {
 
     /// Finishes the open session, if any.
     func end() async {
+        isEnding = true
+        defer { isEnding = false }
         await drain()
         var endMs = MonotonicClock.nowMs()
         if recordingSince != nil, let capture, let videoEnd = await capture.stop() { endMs = videoEnd }
