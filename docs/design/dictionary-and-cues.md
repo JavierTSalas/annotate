@@ -50,6 +50,25 @@ public protocol AIProvider: Sendable {
 - Privacy line in the UI for each provider: what leaves the Mac (transcript text, window titles; never audio
   or video) and where it goes. A CLI provider uses the person's own login. "Off" stays possible.
 
+### No text leaves the Mac without a yes
+
+Each provider says if it leaves the Mac (`AIProvider.leavesDevice`) and where the text goes
+(`destination`: "Anthropic, through Claude Code", "OpenAI, through Codex", the host of an HTTP endpoint).
+A local agent leaves the Mac: it runs here, but it sends the text to its service. Only an HTTP endpoint
+on localhost stays.
+
+1. The first pick of such a provider opens a sheet: "This sends text off your Mac". It says what goes
+   (transcript, window titles, text on screen), what never goes (audio, video, screenshots), and where.
+   Choices: "New sessions only" (default) or "All N sessions". Cancel is the default button.
+2. The yes is stored as `AIConsent` (provider, destination, scope, time). Another provider or another
+   endpoint needs a new yes. `covers(sessionStartedAt:)` keeps older sessions in for "New sessions only".
+3. The loop reads the gate before each call (`StructuredOutput.run(…, consent:)`), so a switch to
+   "On this Mac" or to off stops the retry and the repair calls. Without the yes the call throws
+   `AIFailure.noConsent` and no request is made.
+4. A switch also cancels the task. `LocalAgentRunner` stops the agent process on cancellation.
+5. A session can be kept on this Mac for good ("Keep this session on this Mac"). No job sends it.
+6. Tests never send a real session to a provider.
+
 ### A local agent runs only in a controlled context
 
 The person's words: "if they have a local agent isolate it in our new controlled context".
@@ -65,14 +84,20 @@ loads none of it. `AnnotateCore/AI/LocalAgentContext.swift` is the one path for 
 4. **Nothing of the person's agent setup loads or changes.** Claude Code: `--safe-mode` (no CLAUDE.md, skills,
    plugins, hooks, servers, commands, agents, memory), `--setting-sources user`, `--disable-slash-commands`,
    `--no-chrome`, `--no-session-persistence`, `--system-prompt` (Annotate's own prompt replaces the default).
-   Codex: `--ephemeral`, `--ignore-user-config`, `--ignore-rules`. Annotate writes no agent config file.
+   Codex: `--ephemeral`, `--ignore-user-config`, `--ignore-rules`, and for the run `-c features.apps=false`,
+   `features.browser_use=false`, `features.computer_use=false`, `project_doc_max_bytes=0` (no AGENTS.md; to
+   verify on a Mac before the Codex provider ships). Annotate writes no agent config file.
    `--bare` is not used: it does not use the claude.ai sign-in.
 5. **A short list of environment values**: home, language, proxy, and the sign-in names of that agent
    (`ANTHROPIC_`, `CLAUDE_CODE_`, `AWS_`, `GOOGLE_`; or `OPENAI_`, `CODEX_`). Tokens of other tools stay out.
 6. **Annotate reads what the agent reports** (`AgentStreamCheck`). Claude Code runs with
-   `--output-format stream-json`: its first event lists the tools, servers and plugins that loaded. A tool,
-   a server, a plugin, a hook, another folder, or a tool call that Annotate did not give stops the process
-   at once, and the answer is not used. An event kind that the check does not know counts as a violation.
+   `--output-format stream-json --include-hook-events`: its first event lists the tools, servers and skills
+   that loaded. A tool, a server, a skill, a hook, another folder, or a tool call that Annotate did not give
+   stops the process at once, and the answer is not used. An item kind of Codex that the check does not know
+   counts as a violation. Measured on Claude Code 2.1.337: tools, servers, skills and commands are empty, no
+   hook runs, and the person's plugins are listed as turned off (so a listed plugin is no violation).
+   Not in Annotate's control, and said in Settings: the agent's own telemetry to its maker, and the policy
+   of an organization that manages the Mac.
 7. **No isolation, no run.** An agent that does not know one of the flags is not started in a plain way.
    The person sees "Update Claude Code to use it with Annotate".
 

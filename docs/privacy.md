@@ -39,6 +39,7 @@ To delete a session, delete its folder.
 | --- | --- | --- |
 | Session folders | You turn on Google sign-in sync | Your Google Drive, `Annotate/` folder |
 | Session folders | You turn on Drive folder sync | The Google Drive for desktop folder. Google's app uploads it. |
+| Text of a session: transcript, window titles, text on screen. Never audio or video. | You pick an AI provider that is not on this Mac (Claude Code, Codex, OpenRouter) for automatic names or the dictionary, and say yes on its sheet | The service of that provider |
 | Nothing else | | |
 
 The review page (`review.html`, planned) makes no network request. `annotate review` serves pages on `127.0.0.1` only. Other computers cannot reach it.
@@ -46,6 +47,8 @@ The review page (`review.html`, planned) makes no network request. `annotate rev
 - The transcript runs on your Mac with Apple SpeechAnalyzer. Audio is not sent to Apple or to anyone else. macOS may download the speech model once.
 - Google sign-in asks for `drive.file` only. Annotate can reach only the files it created. It cannot read the rest of your Drive.
 - Annotate has no telemetry and no crash reporter.
+- An AI provider gets text only after your yes. The sheet says what goes, where it goes and what stays. The default is "New sessions only". A switch back to "On this Mac" stops a run that started. Code enforces this: `StructuredOutput.run` refuses a provider that leaves the Mac without an `AIConsent` for that provider and destination.
+- A local agent (Claude Code, Codex) that Annotate starts runs in a controlled context: a folder of its own, no tools, none of your agent setup. It still sends the text to its service, with your sign-in.
 - Once a session is in Drive, Drive's sharing rules apply. Share the folder with care.
 
 ## Agents

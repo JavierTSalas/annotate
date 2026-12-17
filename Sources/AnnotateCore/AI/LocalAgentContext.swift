@@ -180,6 +180,11 @@ public enum LocalAgentIsolation {
     static let codexBase = ["exec", "--sandbox", "read-only", "--ephemeral", "--ignore-user-config", "--ignore-rules",
                             "--skip-git-repo-check", "--json"]
 
+    /// Codex config for this run only: no apps, no browser, no computer use, and no AGENTS.md
+    /// of a folder. `-c` changes no file.
+    static let codexConfig = ["features.apps=false", "features.browser_use=false", "features.computer_use=false",
+                              "project_doc_max_bytes=0"]
+
     /// The flags that keep a run apart. An agent that refuses one of them is too old to run.
     public static func isolationFlags(_ agent: LocalAgent) -> [String] {
         (agent == .claudeCode ? claudeBase : codexBase).filter { $0.hasPrefix("--") }
@@ -193,7 +198,8 @@ public enum LocalAgentIsolation {
         switch agent {
         case .claudeCode:
             // The event stream starts with a report of what loaded. `AgentStreamCheck` reads it.
-            args = ["-p", "--output-format", "stream-json", "--verbose"] + claudeBase
+            // `--include-hook-events` puts each hook of the run in the stream, so that the check sees it.
+            args = ["-p", "--output-format", "stream-json", "--verbose", "--include-hook-events"] + claudeBase
             if let model = job.model { args += ["--model", model] }
             if let schema = job.schema { args += ["--json-schema", schema] }
             args += ["--system-prompt", job.system]
@@ -208,7 +214,7 @@ public enum LocalAgentIsolation {
             }
             input = try context.write("prompt.txt", job.prompt)
         case .codex:
-            args = codexBase
+            args = codexBase + codexConfig.flatMap { ["-c", $0] }
             if let model = job.model { args += ["--model", model] }
             if let schema = job.schema { args += ["--output-schema", try context.write("schema.json", schema).path] }
             let last = context.file("answer.txt")
@@ -235,13 +241,17 @@ public enum LocalAgentIsolation {
 ///
 /// It refuses by default: a tool call or an item of a kind that it does not
 /// know is a violation. Then the run stops, and its answer is not used.
+///
+/// What it cannot see: the agent's own telemetry to its maker, and the policy
+/// of an organization that manages the Mac. Settings says so.
 public struct AgentStreamCheck: Sendable {
     public enum Violation: Error, Equatable, CustomStringConvertible {
         /// A tool that Annotate did not give.
         case tool(String)
         /// A server that Annotate did not give.
         case server(String)
-        case plugin(String)
+        /// A skill of the person loaded.
+        case skill(String)
         /// A hook of the person or of their organization ran.
         case hook(String)
         /// The agent runs in a folder that is not the folder of the run.
@@ -253,7 +263,7 @@ public struct AgentStreamCheck: Sendable {
             switch self {
             case .tool(let name): return "The agent had or used a tool that Annotate did not give: \(name). The run was stopped."
             case .server(let name): return "The agent loaded a server that Annotate did not give: \(name). The run was stopped."
-            case .plugin(let name): return "The agent loaded a plugin: \(name). The run was stopped."
+            case .skill(let name): return "The agent loaded a skill: \(name). The run was stopped."
             case .hook(let name): return "A hook ran in the agent: \(name). The run was stopped. Annotate does not run an agent with hooks."
             case .folder(let path): return "The agent ran in another folder: \(path). The run was stopped."
             case .noStartReport: return "The agent did not report what it loaded. Its answer was not used."
@@ -323,7 +333,10 @@ public struct AgentStreamCheck: Sendable {
             }
             if let tool = Self.strings(e["tools"]).first(where: { !allowsTool($0) }) { throw Violation.tool(tool) }
             if let other = Self.strings(e["mcp_servers"]).first(where: { $0 != server?.name }) { throw Violation.server(other) }
-            if let plugin = Self.strings(e["plugins"]).first { throw Violation.plugin(plugin) }
+            if let skill = Self.strings(e["skills"]).first { throw Violation.skill(skill) }
+            // `plugins` is no rule: safe mode lists the plugins of the person and turns them off
+            // (measured with Claude Code 2.1.337). What a plugin could bring is in the rules above:
+            // tools, servers, skills and hooks.
             started = true
         case "assistant":
             guard case .array(let content)? = e["message"]?["content"] else { return }
@@ -417,15 +430,31 @@ public struct LocalAgentRunner: Sendable {
     /// Runs the command in its folder. The folder is not removed here: the caller owns the context.
     public func run(_ command: IsolatedCommand, check: AgentStreamCheck) async throws -> Answer {
         let limit = timeout
-        // The wait for output blocks, so it has a thread of its own and not one of the task pool.
-        return try await withCheckedThrowingContinuation { done in
-            let thread = Thread { done.resume(with: Result { try Self.runBlocking(command, check: check, limit: limit) }) }
-            thread.name = "annotate.agent-run"
-            thread.start()
+        let stop = StopSign()
+        // A cancelled task stops the agent: the person switched the provider or turned it off.
+        return try await withTaskCancellationHandler {
+            // The wait for output blocks, so it has a thread of its own and not one of the task pool.
+            try await withCheckedThrowingContinuation { done in
+                let thread = Thread { done.resume(with: Result { try Self.runBlocking(command, check: check, limit: limit, stop: stop) }) }
+                thread.name = "annotate.agent-run"
+                thread.start()
+            }
+        } onCancel: {
+            stop.raise()
         }
     }
 
-    private static func runBlocking(_ command: IsolatedCommand, check: AgentStreamCheck, limit: TimeInterval) throws -> Answer {
+    /// Tells the run on its thread to stop.
+    private final class StopSign: @unchecked Sendable {
+        private let lock = NSLock()
+        private var raised = false
+        var isRaised: Bool { lock.lock(); defer { lock.unlock() }; return raised }
+        func raise() { lock.lock(); raised = true; lock.unlock() }
+    }
+
+    private static func runBlocking(_ command: IsolatedCommand, check: AgentStreamCheck, limit: TimeInterval,
+                                    stop sign: StopSign) throws -> Answer {
+        if sign.isRaised { throw CancellationError() }
         let errURL = command.directory.appendingPathComponent("stderr.txt")
         _ = FileManager.default.createFile(atPath: errURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
         let p = Process()
@@ -451,6 +480,10 @@ public struct LocalAgentRunner: Sendable {
             return failure
         }
         reading: while true {
+            if sign.isRaised {
+                if p.isRunning { p.terminate() }
+                throw CancellationError()
+            }
             if Date() > deadline { throw stop(.timeout) }
             var waiter = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             let ready = poll(&waiter, 1, 100)
