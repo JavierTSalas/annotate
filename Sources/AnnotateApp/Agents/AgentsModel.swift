@@ -89,14 +89,23 @@ final class AgentsModel {
 
     func state(_ client: AgentClient) -> AgentConnectionState { rows.first { $0.client == client }?.state ?? .notInstalled }
 
+    /// What a read of the configs gives. A test replaces it to make a read slow.
+    typealias Reader = @Sendable (AgentConnector) -> (rows: [Row], runnable: [LocalAgent])
+    @ObservationIgnored var read: Reader = { connector in
+        (AgentClient.allCases.map { Row(client: $0, state: connector.state($0)) },
+         AgentClient.allCases.filter { connector.executable($0) != nil }.compactMap(\.localAgent))
+    }
+    /// The number of the last read. An older one that comes back late is thrown away.
+    @ObservationIgnored private var lastRead = 0
+
     /// Reads the configs again. It only reads.
     func refresh() {
-        let connector = self.connector
+        let connector = self.connector, read = self.read
+        lastRead += 1
+        let number = lastRead
         Task {
-            let (fresh, run) = await Task.detached(priority: .userInitiated) {
-                (AgentClient.allCases.map { Row(client: $0, state: connector.state($0)) },
-                 AgentClient.allCases.filter { connector.executable($0) != nil }.compactMap(\.localAgent))
-            }.value
+            let (fresh, run) = await Task.detached(priority: .userInitiated) { read(connector) }.value
+            guard number == lastRead else { return }
             if fresh != rows { rows = fresh }
             if run != runnable { runnable = run }
             loaded = true
@@ -141,6 +150,8 @@ final class AgentsModel {
             tools[change.client] = result.1
             if let failure = result.2 { failures[change.client] = failure }
             onChange(anyConnected)
+            // A read that began before the change would put the old state back. This one takes its place.
+            refresh()
         }
     }
 

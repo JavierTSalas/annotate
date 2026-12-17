@@ -273,6 +273,40 @@ final class AgentOnboardingAppTests: XCTestCase {
 
     // MARK: Settings › Agents
 
+    /// Settings › Agents reads the configs when it opens. A slow read that began before "Connect"
+    /// must not put "Not connected" back when it ends after it.
+    func testAnOldReadNeverHidesAChange() async throws {
+        let state = await makeState(), model = state.agentsModel
+        let home = base.appendingPathComponent("home")
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("Applications/Cursor.app"), withIntermediateDirectories: true)
+        model.refresh()
+        try await waitFor("Cursor is found") { model.state(.cursor) == .notConnected }
+
+        // This read sees the config before the change, and answers when the test lets it go.
+        let normal = model.read, hasRead = DispatchSemaphore(value: 0), answer = DispatchSemaphore(value: 0)
+        model.read = { connector in
+            let old = normal(connector)
+            hasRead.signal()
+            answer.wait()
+            return old
+        }
+        model.refresh()
+        var itHasRead = false
+        try await waitFor("the slow read has read") {
+            itHasRead = itHasRead || hasRead.wait(timeout: .now()) == .success
+            return itHasRead
+        }
+        model.read = normal
+
+        model.askConnect(.cursor)
+        model.confirm()
+        try await waitFor("Cursor is connected") { model.state(.cursor).isConnected }
+        answer.signal()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(model.state(.cursor).isConnected, "the old read came back and hid the change")
+        XCTAssertFalse(state.demo.invites)
+    }
+
     func testSettingsAgentsConnectsOnlyOnTheSecondClickAndOnlyInTheTestHome() async throws {
         let state = await makeState()
         let home = base.appendingPathComponent("home")
