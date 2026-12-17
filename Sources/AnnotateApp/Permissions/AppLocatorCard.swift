@@ -32,13 +32,13 @@ struct AppLocatorCard: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))
     }
 
+    /// The text has its own line, so the button keeps its full label.
     private var installRow: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(AppLocatorCopy.notInApplications)
                 .font(.system(size: 12))
                 .foregroundStyle(BrandTokens.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
             Button(installing ? "Installing…" : "Install in Applications", action: install)
                 .buttonStyle(GuideButtonStyle(prominent: true))
                 .help("Copies Annotate into Applications and starts it from there.")
@@ -128,6 +128,8 @@ struct GuideButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(prominent ? BrandTokens.onCoral : BrandTokens.text)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(fill(pressed: configuration.isPressed)))
