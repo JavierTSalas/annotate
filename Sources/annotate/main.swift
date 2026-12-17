@@ -36,7 +36,7 @@ func rootSubcommands() -> [ParsableCommand.Type] {
     list += []
 
     // F. Transcript: `Sources/annotate/TranscribeCommands.swift`
-    list += []
+    list += transcribeSubcommands
 
     // G. Onboarding and settings: `Sources/annotate/SettingsCommands.swift`
     list += settingsSubcommands
