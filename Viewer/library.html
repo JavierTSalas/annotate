@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; object-src 'none'; frame-src 'none'">
+<title>Sessions · Annotate</title>
+<!-- Annotate session library, served by `annotate review` on 127.0.0.1. Source: Viewer/library.html. -->
+<style>
+:root {
+  --coral: #FF5B45; --coral-hover: #FF7A66; --ground: #0A0A0C; --surface: #141417; --raised: #1F1F23;
+  --hairline: rgba(255,255,255,.08); --text: #F5F5F7; --text2: #A1A1A8; --text3: #8A8A93; --on-coral: #0A0A0C;
+  --me: #E4E4EA; --others: #6E9BFF;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, "Segoe UI", sans-serif;
+  --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+.mono { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.label { font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); }
+header { display: flex; align-items: center; gap: 14px; padding: 18px 28px; border-bottom: 1px solid var(--hairline); background: var(--surface); }
+header svg { width: 28px; height: 28px; }
+header h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.015em; }
+header .root { color: var(--text3); font-size: 13px; margin-left: auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 24px 28px 60px; }
+.search { display: block; position: relative; margin-bottom: 12px; }
+.search input { width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; padding: 12px 14px 12px 42px; }
+.search input:focus { outline: 2px solid var(--coral); outline-offset: 1px; }
+.search svg { position: absolute; left: 15px; top: 50%; margin-top: -8px; width: 16px; height: 16px; fill: var(--text3); }
+.summary { color: var(--text3); font-size: 13px; margin: 0 2px 10px; }
+.list { display: flex; flex-direction: column; gap: 10px; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 6px 18px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px 18px; transition: border-color 120ms; }
+.row:hover { border-color: rgba(255,255,255,.22); }
+.row h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.meta { color: var(--text2); font-size: 13px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--text2); }
+.badge.coral { background: rgba(255,91,69,.14); color: var(--coral-hover); }
+.talk { width: 200px; align-self: center; white-space: nowrap; }
+.bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--raised); margin-top: 4px; }
+.hits { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+.hit { display: grid; grid-template-columns: 56px 64px 1fr; gap: 8px; padding: 5px 8px; border-radius: 8px; font-size: 14px; }
+.hit:hover { background: rgba(255,255,255,.05); }
+.hit .t { color: var(--coral-hover); }
+.who { font-size: 12px; font-weight: 600; padding-top: 2px; }
+.who.me { color: var(--me); } .who.others { color: var(--others); }
+mark { background: rgba(255,210,138,.3); color: inherit; border-radius: 3px; }
+.empty { text-align: center; color: var(--text2); padding: 48px 0; }
+.empty code { font-family: var(--mono); background: var(--raised); padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#FF5B45" stop-opacity=".25"/><stop offset=".45" stop-color="#FF5B45"/></linearGradient></defs><path d="M10 52 L32 12 L54 52" fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h1>Sessions</h1>
+  <span class="root mono" id="root"></span>
+</header>
+<div class="wrap">
+  <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.42 1.4-5.39-5.38A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg><input id="q" type="search" placeholder="Search titles and every transcript" aria-label="Search titles and every transcript" autofocus autocomplete="off"></label>
+  <div class="summary" id="summary"></div>
+  <div class="list" id="list"></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var L = /*ANNOTATE_LIBRARY_DATA*/null;
+  var list = document.getElementById("list"), summary = document.getElementById("summary"), q = document.getElementById("q");
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function clock(ms) { var s = Math.floor(Math.max(0, ms) / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ":" + pad(m) : m) + ":" + pad(s % 60); }
+  function name(sp) { return sp === "me" ? "Me" : "Others"; }
+  function href(s, hash) { return "s/" + encodeURIComponent(s.id) + "/" + (hash ? "#" + hash : ""); }
+  function highlight(node, text, words) {
+    if (!words.length) { node.textContent = text; return; }
+    var re = new RegExp("(" + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")", "gi");
+    text.split(re).forEach(function (part, i) { node.appendChild(i % 2 ? el("mark", null, part) : document.createTextNode(part)); });
+  }
+  if (!L) { list.appendChild(el("div", "empty", "No library data.")); return; }
+  document.getElementById("root").textContent = L.root;
+  document.getElementById("root").title = L.root;
+
+  function render() {
+    var words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    list.innerHTML = "";
+    var shown = 0, lineHits = 0;
+    L.sessions.forEach(function (s) {
+      var titleHit = words.every(function (w) { return s.title.toLowerCase().indexOf(w) >= 0 || s.id.toLowerCase().indexOf(w) >= 0; });
+      var hits = words.length ? s.segments.filter(function (g) { var t = g.text.toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); }) : [];
+      if (words.length && !titleHit && !hits.length) return;
+      shown++; lineHits += hits.length;
+      var row = el("a", "row"); row.href = href(s);
+      var head = el("div");
+      var h = el("h2"); highlight(h, s.title, words); head.appendChild(h);
+      var meta = el("div", "meta");
+      var d = new Date(s.started_at);
+      meta.appendChild(el("span", null, isNaN(d) ? s.started_at : d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })));
+      if (s.duration_ms) meta.appendChild(el("span", "mono", clock(s.duration_ms)));
+      meta.appendChild(el("span", "badge" + (s.moments ? " coral" : ""), s.moments + (s.moments === 1 ? " moment" : " moments")));
+      if (!s.has_recording) meta.appendChild(el("span", "badge", "No recording"));
+      if (!s.has_transcript) meta.appendChild(el("span", "badge", "No transcript"));
+      head.appendChild(meta); row.appendChild(head);
+      var talk = el("div", "talk");
+      if (s.me_share != null) {
+        var me = Math.round(s.me_share * 100);
+        talk.appendChild(el("div", "label", "Me " + me + "% · Others " + (100 - me) + "%"));
+        var bar = el("div", "bar"), a = el("span"), b = el("span");
+        a.style.cssText = "width:" + me + "%;background:var(--me)"; b.style.cssText = "width:" + (100 - me) + "%;background:var(--others)";
+        bar.appendChild(a); bar.appendChild(b); talk.appendChild(bar);
+      }
+      row.appendChild(talk);
+      if (hits.length) {
+        var box = el("div", "hits");
+        hits.slice(0, 5).forEach(function (g) {
+          var line = el("a", "hit"); line.href = href(s, "t=" + (g.at_ms / 1000).toFixed(1));
+          line.appendChild(el("span", "t mono", clock(g.at_ms)));
+          line.appendChild(el("span", "who " + g.speaker, name(g.speaker)));
+          var t = el("span"); highlight(t, g.text, words); line.appendChild(t);
+          box.appendChild(line);
+        });
+        if (hits.length > 5) box.appendChild(el("div", "label", "+" + (hits.length - 5) + " more lines"));
+        row.appendChild(box);
+      }
+      list.appendChild(row);
+    });
+    if (!L.sessions.length) {
+      var e = el("div", "empty"); e.innerHTML = "No sessions in this folder. Record one in Annotate, or run <code>annotate simulate --out FOLDER</code>.";
+      list.appendChild(e);
+    } else if (!shown) list.appendChild(el("div", "empty", "No session matches \u201C" + q.value.trim() + "\u201D."));
+    summary.textContent = words.length ? shown + " of " + L.sessions.length + " sessions · " + lineHits + " transcript lines" : L.sessions.length + (L.sessions.length === 1 ? " session" : " sessions") + ", newest first";
+  }
+  q.addEventListener("input", render);
+  render();
+})();
+</script>
+</body>
+</html>
