@@ -60,6 +60,32 @@ final class SegmentBuilderTests: XCTestCase {
         XCTAssertEqual(lines[0].startedAt, UTCStamp("2026-12-17T04:49:01.620Z"))
     }
 
+    /// A result without word times starts where the result before it ended.
+    /// The level envelope moves the line to where speech really starts.
+    func testEnvelopeMovesLineToTheSpeech() {
+        // 20 ms frames: silence to 1.7 s, speech 1.7 s to 3.0 s, silence after.
+        var envelope = [Float](repeating: 0.001, count: 250)
+        for i in 85..<150 { envelope[i] = 0.2 }
+        let phrase = RecognizedPhrase(text: "Second sentence.", start: 0.4, end: 4.0)
+        let lines = SegmentBuilder().segments(from: [phrase], speaker: .others, recordingStartedAt: recordingStart,
+                                              envelope: envelope, envelopeFrameMs: 20)
+        XCTAssertEqual(Double(lines[0].offsetMs), 1_680, accuracy: 20)
+        XCTAssertEqual(Double(lines[0].endedAt.milliseconds(since: recordingStart)), 3_020, accuracy: 20)
+    }
+
+    func testEnvelopeNeverMakesALineLongerOrMovesASilentLine() {
+        let loud = [Float](repeating: 0.3, count: 100)
+        let phrase = RecognizedPhrase(text: "All sound.", start: 0.5, end: 1.0)
+        let lines = SegmentBuilder().segments(from: [phrase], speaker: .me, recordingStartedAt: recordingStart,
+                                              envelope: loud)
+        XCTAssertEqual(lines[0].offsetMs, 500)
+        XCTAssertEqual(lines[0].endedAt.milliseconds(since: recordingStart), 1_000)
+        let quiet = [Float](repeating: 0, count: 100)
+        let still = SegmentBuilder().segments(from: [phrase], speaker: .me, recordingStartedAt: recordingStart,
+                                              envelope: quiet)
+        XCTAssertEqual(still[0].offsetMs, 500)
+    }
+
     func testDropsEmptyAndPunctuationOnlyLines() {
         let phrases = [RecognizedPhrase(text: " ", start: 0, end: 1), RecognizedPhrase(text: "...", start: 1, end: 2)]
         XCTAssertTrue(SegmentBuilder().segments(from: phrases, speaker: .me, recordingStartedAt: recordingStart).isEmpty)
@@ -120,9 +146,11 @@ final class TrackPlanTests: XCTestCase {
 /// test set for each track.
 struct FakeExtractor: AudioExtracting {
     var tracks: [Int: ExtractedAudio]
+    /// Audio for whole files, by file name. Checked before `tracks`.
+    var files: [String: ExtractedAudio] = [:]
 
     func extract(from media: URL, audioTrackIndex: Int, to output: URL) async throws -> ExtractedAudio {
-        guard var audio = tracks[audioTrackIndex] else {
+        guard var audio = files[media.lastPathComponent] ?? tracks[audioTrackIndex] else {
             throw TranscriptionError.trackNotFound(file: media.lastPathComponent, index: audioTrackIndex)
         }
         _ = FileManager.default.createFile(atPath: output.path, contents: Data())
@@ -250,6 +278,44 @@ final class OnDeviceTranscriberTests: XCTestCase {
         XCTAssertEqual(recognizer.calls.all, ["track2.caf"])
         XCTAssertEqual(report.tracks.map(\.index), [4, 2, 3])
         XCTAssertEqual(try SessionStore.loadTranscript(folder: folder).map(\.text), ["System line."])
+    }
+
+    func testRawSidecarIsReadInsteadOfTheRecording() async throws {
+        let folder = try makeSession(tracks: AudioTrack.standard)
+        let recording = try XCTUnwrap(SessionStore.load(folder: folder).recordings.first)
+        let raw = RawAudio.url(folder: folder, recording: recording, source: .microphone)
+        try FileManager.default.createDirectory(at: raw.deletingLastPathComponent(), withIntermediateDirectories: true)
+        _ = FileManager.default.createFile(atPath: raw.path, contents: Data("pcm".utf8))
+        XCTAssertEqual(raw.lastPathComponent, "recording_2026-12-17T04-49-00.120Z.microphone.caf")
+
+        let recognizer = FakeRecognizer(byFile: [
+            "track2.caf": [RecognizedPhrase(text: "From the compressed system track.", start: 0, end: 1)],
+            "raw-microphone.caf": [RecognizedPhrase(text: "From the original microphone audio.", start: 2, end: 3)],
+        ])
+        let transcriber = OnDeviceTranscriber(recognizer: recognizer, extractor: FakeExtractor(
+            tracks: [2: audio(), 3: audio()], files: [raw.lastPathComponent: audio()]))
+        let report = try await transcriber.transcribeSession(folder: folder)
+        XCTAssertEqual(recognizer.calls.all, ["track2.caf", "raw-microphone.caf"])
+        XCTAssertEqual(report.tracks.map(\.input),
+                       [recording.file, "raw/recording_2026-12-17T04-49-00.120Z.microphone.caf"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: raw.deletingLastPathComponent().path),
+                       "The raw folder is deleted after the transcript is saved")
+        XCTAssertEqual(try SessionStore.loadTranscript(folder: folder).map(\.text),
+                       ["From the compressed system track.", "From the original microphone audio."])
+    }
+
+    func testRawAudioOlderThanSevenDaysIsPruned() throws {
+        let fm = FileManager.default
+        for name in ["old", "new"] {
+            try fm.createDirectory(at: root.appendingPathComponent("\(name)/raw"), withIntermediateDirectories: true)
+            _ = fm.createFile(atPath: root.appendingPathComponent("\(name)/raw/a.system.caf").path, contents: Data())
+        }
+        let eightDaysAgo = Date().addingTimeInterval(-8 * 24 * 3600)
+        try fm.setAttributes([.creationDate: eightDaysAgo, .modificationDate: eightDaysAgo],
+                             ofItemAtPath: root.appendingPathComponent("old/raw").path)
+        XCTAssertEqual(RawAudio.pruneExpired(sessionsRoot: root), ["old"])
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("old/raw").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("new/raw/a.system.caf").path))
     }
 
     func testSessionWithoutRecordingFails() async throws {

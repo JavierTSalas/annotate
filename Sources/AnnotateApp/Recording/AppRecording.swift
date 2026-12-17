@@ -154,12 +154,14 @@ final class AppFrameProvider: FrameProviding, @unchecked Sendable {
     func currentFramePNG() async throws -> Data {
         let asked = MonotonicClock.nowMs()
         if let recorder = currentRecorder() {
-            // The pen-up is on screen one frame after it happens. Wait up to
-            // 100 ms for a frame from after the request; ScreenCaptureKit
-            // sends one when the screen changes.
+            // The pen-up is on screen one frame after it happens. Take a
+            // frame captured within one frame of the request, or wait up to
+            // 300 ms for one. ScreenCaptureKit sends no frame while the screen
+            // is still, so after the wait the newest frame is the screen as
+            // it is: nothing changed since it was taken.
             var latest = recorder.currentFrameWithTime()
             var waited = 0
-            while let frame = latest, frame.hostMs < asked, waited < 10 {
+            while let frame = latest, frame.hostMs < asked - 34, waited < 30 {
                 try? await Task.sleep(for: .milliseconds(10))
                 waited += 1
                 latest = recorder.currentFrameWithTime() ?? frame
