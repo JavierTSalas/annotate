@@ -21,6 +21,9 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
         /// Seconds from the start during which system audio sends nothing,
         /// as macOS does while nothing plays.
         public var systemAudioBreaks: [ClosedRange<Double>] = []
+        /// Seconds from the start during which system audio waits. The samples are not lost:
+        /// they come after it in one large buffer, as from a Mac that was busy.
+        public var systemAudioStalls: [ClosedRange<Double>] = []
         /// Seconds from the start of 5 ms clicks on every audio source at the
         /// same host time. When set, the sources send silence between clicks
         /// instead of tones. Used to check that tracks line up.
@@ -166,9 +169,11 @@ public final class SyntheticCaptureSource: CaptureSource, @unchecked Sendable {
 
     private func emitAudio(_ kind: MediaKind, rate: Double, channels: AVAudioChannelCount, frequency: Double) {
         guard let handler, let clock = audioClock[kind] else { return }
+        let elapsed = CMTimeGetSeconds(HostTime.now() - clock.start)
+        if kind == .systemAudio, options.systemAudioStalls.contains(where: { $0.contains(elapsed) }) { return }
         // Write every sample due by now, so the tone is gap-free whatever the
         // timer jitter is.
-        let due = Int64(CMTimeGetSeconds(HostTime.now() - clock.start) * rate)
+        let due = Int64(elapsed * rate)
         let count = due - clock.written
         guard count > 0,
               let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate,
