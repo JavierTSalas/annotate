@@ -83,6 +83,41 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(asked, [root, root])
     }
 
+    /// A start of Annotate showed no window: it came with a second click on the Dock icon.
+    func testAStartShowsTheWindowUnlessThePersonAskedForNone() {
+        XCTAssertTrue(StartWindow().shows(environment: [:]), "a normal start shows the sessions")
+        XCTAssertFalse(StartWindow(hidden: true).shows(environment: [:]), "started hidden")
+        XCTAssertFalse(StartWindow(loginItem: true).shows(environment: [:]), "started by macOS at login")
+        XCTAssertFalse(StartWindow(isDefaultLaunch: false).shows(environment: [:]), "started to do something else")
+        XCTAssertFalse(StartWindow(onboardingOpen: true).shows(environment: [:]), "onboarding is the window then")
+        XCTAssertFalse(StartWindow().shows(environment: ["ANNOTATE_NO_START_WINDOW": "1"]), "the launch test of a build shows nothing")
+        XCTAssertTrue(StartWindow().shows(environment: ["ANNOTATE_NO_START_WINDOW": "0"]))
+    }
+
+    /// What a start costs: the window with its first frame, then with the list. The first window
+    /// of a process pays for SwiftUI and the fonts once; run this test alone for that number.
+    func testTheWindowOfAStartDrawsWithinBudget() async throws {
+        func open(_ name: String) async -> (frame: Double, list: Double) {
+            let start = Date()
+            let window = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+            let host = window.window?.contentView
+            host?.layoutSubtreeIfNeeded()
+            host?.display()
+            let frame = Date().timeIntervalSince(start) * 1000
+            await window.library.refresh()
+            host?.layoutSubtreeIfNeeded()
+            host?.display()
+            let list = Date().timeIntervalSince(start) * 1000
+            print(String(format: "Interaction window at start, %@: first frame %.1f ms, with the list %.1f ms", name, frame, list))
+            window.close()
+            return (frame, list)
+        }
+        _ = await open("first in this process")
+        let warm = await open("warm")
+        XCTAssertLessThan(warm.frame, Self.interactionBudgetMs, "the first frame of the window")
+        XCTAssertLessThan(warm.list, Self.interactionBudgetMs, "the window with its list")
+    }
+
     func testTheWindowOpensWithinBudget() async throws {
         // The app builds the window once, after launch (SessionsWindow.prewarm), and
         // reuses it. An open then reads the folder and draws the list.
