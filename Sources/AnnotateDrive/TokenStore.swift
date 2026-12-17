@@ -148,7 +148,9 @@ public actor GoogleAuth {
     /// redirect, and saves the tokens.
     ///
     /// - Parameter open: opens the URL in the browser. The app and the CLI pass `NSWorkspace.open`.
-    public func signIn(open: @Sendable (URL) -> Void, timeoutSeconds: Double = 300) async throws -> OAuthTokens {
+    /// - Parameter includeRead: also ask for `drive.readonly`, to pull shared sessions.
+    public func signIn(open: @Sendable (URL) -> Void, includeRead: Bool = false,
+                       timeoutSeconds: Double = 300) async throws -> OAuthTokens {
         guard let client else {
             throw DriveError(message: "No Google client id. Run: annotate sync config --client-id ID --client-secret SECRET",
                              kind: .auth)
@@ -157,7 +159,8 @@ public actor GoogleAuth {
         defer { receiver.shutdown() }
         let pkce = PKCE.random()
         let state = PKCE.random().verifier
-        open(GoogleOAuth.authorizationURL(client: client, redirectURI: receiver.redirectURI, pkce: pkce, state: state))
+        open(GoogleOAuth.authorizationURL(client: client, redirectURI: receiver.redirectURI, pkce: pkce, state: state,
+                                          scopes: includeRead ? GoogleOAuth.requestedScopes : GoogleOAuth.scope))
         let query = try await receiver.waitForRedirect(timeoutSeconds: timeoutSeconds)
         if let error = query["error"] {
             throw DriveError(reason: error, message: "Google did not grant access", kind: .auth)

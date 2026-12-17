@@ -30,6 +30,15 @@ private func parseDestination(_ text: String) throws -> SyncDestination {
     }
 }
 
+/// Opens the Google consent page in the default browser.
+@Sendable private func openInBrowser(_ url: URL) {
+    say("Opening the browser to sign in. If it does not open, visit:\n\(url.absoluteString)")
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = [url.absoluteString]
+    try? open.run()
+}
+
 /// The objects that every sync command needs.
 struct SyncContext {
     let settings: AnnotateSettings
@@ -127,13 +136,7 @@ struct Sync: AsyncParsableCommand {
 
         func run() async throws {
             let context = try SyncContext()
-            let tokens = try await context.auth.signIn(open: { url in
-                say("Opening the browser to sign in. If it does not open, visit:\n\(url.absoluteString)")
-                let open = Process()
-                open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                open.arguments = [url.absoluteString]
-                try? open.run()
-            }, timeoutSeconds: timeout)
+            let tokens = try await context.auth.signIn(open: openInBrowser, timeoutSeconds: timeout)
             try await context.engine.signedIn()
             print("Signed in\(tokens.email.map { " as \($0)" } ?? ""). Sessions sync to My Drive/Annotate.")
         }
@@ -308,8 +311,13 @@ struct Sync: AsyncParsableCommand {
                 return
             }
 
-            guard signedIn else {
-                throw ValidationError("Not signed in. Run: annotate sync login")
+            // One-time setup for a teammate: the first pull signs in and asks
+            // for read access. The person who records never grants it.
+            let tokens = try? await context.auth.tokens()
+            if tokens == nil || (tokens?.scope != nil && tokens?.canReadShared == false) {
+                say("Annotate needs read access to the sessions shared with you. Sign in once in the browser.")
+                _ = try await context.auth.signIn(open: openInBrowser, includeRead: true)
+                try await context.engine.signedIn()
             }
             let puller = GoogleSessionPuller(client: DriveClient(auth: context.auth), destination: destination,
                                              includeRecordings: !noRecordings)

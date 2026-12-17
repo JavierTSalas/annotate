@@ -28,7 +28,12 @@ final class OAuthTests: XCTestCase {
         XCTAssertEqual(url.host, "accounts.google.com")
         let q = Fixture.query(URLRequest(url: url))
         XCTAssertEqual(q["client_id"], "cid.apps.googleusercontent.com")
-        XCTAssertEqual(q["scope"], "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly")
+        XCTAssertEqual(q["scope"], "https://www.googleapis.com/auth/drive.file", "The recorder grants drive.file only")
+        XCTAssertEqual(q["include_granted_scopes"], "true")
+        let pull = GoogleOAuth.authorizationURL(client: OAuthClient(id: "cid"), redirectURI: "http://127.0.0.1:1",
+                                                pkce: pkce, state: "st", scopes: GoogleOAuth.requestedScopes)
+        XCTAssertEqual(Fixture.query(URLRequest(url: pull))["scope"],
+                       "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly")
         XCTAssertEqual(q["code_challenge"], pkce.challenge)
         XCTAssertEqual(q["code_challenge_method"], "S256")
         XCTAssertEqual(q["access_type"], "offline")

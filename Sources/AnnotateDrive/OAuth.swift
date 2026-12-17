@@ -74,20 +74,24 @@ public enum GoogleOAuth {
     /// Google classes it as restricted: an unverified External client shows a
     /// warning once on the consent page. See docs/drive-sync.md.
     public static let readScope = "https://www.googleapis.com/auth/drive.readonly"
-    /// The scopes of one sign-in, separated by a space.
+    /// The scopes of the teammate's pull sign-in, separated by a space.
+    /// The person who records signs in with `scope` only (incremental
+    /// authorization), so they never grant read access to their whole Drive.
     public static let requestedScopes = "\(scope) \(readScope)"
     public static let authorizationEndpoint = URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!
     public static let tokenEndpoint = URL(string: "https://oauth2.googleapis.com/token")!
     public static let revokeEndpoint = URL(string: "https://oauth2.googleapis.com/revoke")!
 
     public static func authorizationURL(client: OAuthClient, redirectURI: String, pkce: PKCE, state: String,
-                                        loginHint: String? = nil) -> URL {
+                                        scopes: String = scope, loginHint: String? = nil) -> URL {
         var c = URLComponents(url: authorizationEndpoint, resolvingAgainstBaseURL: false)!
         c.queryItems = [
             URLQueryItem(name: "client_id", value: client.id),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
             URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "scope", value: requestedScopes),
+            URLQueryItem(name: "scope", value: scopes),
+            // Keep the scopes granted earlier when a later sign-in adds one.
+            URLQueryItem(name: "include_granted_scopes", value: "true"),
             URLQueryItem(name: "code_challenge", value: pkce.challenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "state", value: state),
