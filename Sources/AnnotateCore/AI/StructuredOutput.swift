@@ -139,9 +139,14 @@ public struct StructuredOutput: Sendable {
         return try await run(type, provider: provider, request: request, consent: consent, validate: validate)
     }
 
-    /// One call with its retries.
+    /// The most output tokens that a call asks for after an answer stopped at the limit.
+    static let maxOutputTokensCap = 8_000
+
+    /// One call with its retries. An answer that stopped at the limit of output tokens
+    /// is asked again at once with twice the room, up to `maxOutputTokensCap`.
     private func call(_ provider: any AIProvider, _ request: AIRequest, consent: AIConsentGate,
                       started: Date) async throws -> AIResponse {
+        var request = request
         var attempt = 0
         while true {
             attempt += 1
@@ -159,8 +164,15 @@ public struct StructuredOutput: Sendable {
                 log(AICallLog(provider: provider.id, tool: request.tool, model: response.model ?? request.model, milliseconds: ms(),
                               inputTokens: response.inputTokens, outputTokens: response.outputTokens, outcome: .ok))
                 return response
+            } catch AIFailure.truncated where request.maxOutputTokens < Self.maxOutputTokensCap {
+                log(AICallLog(provider: provider.id, tool: request.tool, model: request.model, milliseconds: ms(), outcome: .retry,
+                              detail: "the answer stopped at \(request.maxOutputTokens) tokens"))
+                request.maxOutputTokens = min(Self.maxOutputTokensCap, request.maxOutputTokens * 2)
+                attempt -= 1
             } catch let failure as AIFailure {
-                let wait = retry.delay(afterAttempt: attempt)
+                // A provider that says how long to wait is believed, inside the cap and the budget.
+                var wait = retry.delay(afterAttempt: attempt)
+                if case .busy(_, let asked) = failure { wait = max(wait, min(asked, retry.cap)) }
                 let inBudget = now().timeIntervalSince(started) + wait < retry.budget
                 guard failure.isRetryable, attempt < retry.maxAttempts, inBudget else {
                     log(AICallLog(provider: provider.id, tool: request.tool, model: request.model, milliseconds: ms(), outcome: .failed,

@@ -106,7 +106,7 @@ final class AIProviderTests: XCTestCase {
 
     func testAStrictSchemaClosesEachObjectAndRequiresEachField() {
         XCTAssertEqual(JSONSchemaCheck.strictProblems(Self.schema), [])
-        let insights = JSONValue.parse(InsightsPrompt.schema) ?? .null
+        let insights = SmartSearchJob.schema
         XCTAssertEqual(JSONSchemaCheck.strictProblems(insights), [], "The schema of the session insights must be strict")
         let loose: JSONValue = [
             "type": "object", "required": ["a", "gone"],
@@ -334,7 +334,8 @@ final class AIProviderTests: XCTestCase {
         let body = transport.body(0)
         XCTAssertEqual(body["model"], "test-model", "The model of the request wins over the default")
         XCTAssertEqual(body["tool_choice"], ["type": "function", "function": ["name": "submit_dictionary_terms"]])
-        XCTAssertEqual(body["provider"], ["require_parameters": true])
+        XCTAssertEqual(body["provider"], ["require_parameters": true, "data_collection": "deny", "zdr": true],
+                       "Only upstream providers that keep no data, as in Prospector")
         XCTAssertEqual(body["max_tokens"], 2_000)
         guard case .array(let tools)? = body["tools"], case .array(let messages)? = body["messages"] else { return XCTFail("no tools") }
         XCTAssertEqual(tools[0]["function"]?["strict"], true)

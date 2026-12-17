@@ -81,9 +81,16 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var onboardingCompleted: Bool = false
     /// The onboarding step to resume after the app restarts itself for a permission.
     public var onboardingStep: OnboardingStep?
-    /// Who writes names, summaries and follow-ups. `device` is private: nothing leaves this Mac.
+    /// Smart search: who writes names, summaries, topics and keywords. On by default, with
+    /// `device`: the model of macOS, and nothing leaves this Mac.
     public var sessionInsightsModel: InsightsModel = .device
-    /// The yes of the person to a writer that sends text off this Mac. Nil means no.
+    /// The AI provider for `InsightsModel.provider`. Nil: none picked yet. No provider is a default.
+    public var aiProvider: AIProviderID?
+    /// The model of `aiProvider`. Nil: the default of the provider, where it has one.
+    public var aiModel: String?
+    /// The base URL of an OpenAI-compatible endpoint, for example `http://localhost:11434/v1`.
+    public var aiEndpoint: String?
+    /// The yes of the person to a provider that sends text off this Mac. Nil means no.
     public var aiConsent: AIConsent?
     /// The library hides sessions shorter than this many seconds. 0 shows every one.
     public var hideShorterThanSeconds: Int = 60
@@ -134,6 +141,16 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         onboardingStep = (try? c.decodeIfPresent(OnboardingStep.self, forKey: .onboardingStep)) ?? nil
         hideShorterThanSeconds = try c.decodeIfPresent(Int.self, forKey: .hideShorterThanSeconds) ?? d.hideShorterThanSeconds
         sessionInsightsModel = (try? c.decodeIfPresent(InsightsModel.self, forKey: .sessionInsightsModel)) ?? d.sessionInsightsModel
+        aiProvider = (try? c.decodeIfPresent(AIProviderID.self, forKey: .aiProvider)) ?? nil
+        aiModel = (try? c.decodeIfPresent(String.self, forKey: .aiModel)) ?? nil
+        aiEndpoint = (try? c.decodeIfPresent(String.self, forKey: .aiEndpoint)) ?? nil
+        // An older version wrote `haiku` or `sonnet`: Claude Code with that model. The yes of then
+        // names Claude Code and the same destination, so it still covers it.
+        if let raw = try? c.decodeIfPresent(String.self, forKey: .sessionInsightsModel),
+           InsightsModel.legacyClaudeModels.contains(raw), aiProvider == nil {
+            aiProvider = .claudeCode
+            aiModel = raw
+        }
         aiConsent = (try? c.decodeIfPresent(AIConsent.self, forKey: .aiConsent)) ?? nil
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? d.appearance
     }
