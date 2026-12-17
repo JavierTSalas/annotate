@@ -28,4 +28,4 @@ To give `run.py` a dictionary, add words first: `$A dictionary add Supabase`.
 | Clean | 41.2 % | 35.0 % | 28.8 % |
 | Noisy | 51.2 % | 41.2 % | 28.8 % |
 
-The voices may say rare names wrong, so the figures for names are a lower bound of what a person gets.
+The voices may say rare names wrong. A person may get fewer wrong names than this.
