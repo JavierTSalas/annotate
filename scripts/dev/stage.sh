@@ -115,12 +115,12 @@ rm -rf "$DEV/staged"
 mkdir -p "$DEV/staged"
 mv "$APP" "$DEV/staged/Annotate.app"
 rm -rf "$OUT"
-python3 - "$DEV" "$VERSION" "$BUILD" "$SHORT" "$LABEL" "${CHANGES[@]+"${CHANGES[@]}"}" <<'PY'
+python3 - "$DEV" "$VERSION" "$BUILD" "$SHORT" "$LABEL" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stage.sh" "${CHANGES[@]+"${CHANGES[@]}"}" <<'PY'
 import json, os, sys, datetime
-dev, version, build, commit, branch, *changes = sys.argv[1:]
+dev, version, build, commit, branch, stage, *changes = sys.argv[1:]
 doc = {"version": version, "build": int(build), "commit": commit, "branch": branch,
        "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-       "changes": changes, "app": os.path.join(dev, "staged", "Annotate.app")}
+       "changes": changes, "app": os.path.join(dev, "staged", "Annotate.app"), "stage": stage}
 tmp = os.path.join(dev, "latest.json.tmp")
 with open(tmp, "w") as f: json.dump(doc, f, indent=2, sort_keys=True)
 os.replace(tmp, os.path.join(dev, "latest.json"))

@@ -98,6 +98,8 @@ private struct GeneralPane: View {
                     Text(AnnotateVersion.current).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
                 }
             }
+
+            UpdatesSection(updates: DevUpdates.shared)
         }
     }
 
@@ -725,5 +727,51 @@ struct PermissionRow: View {
             }
         }
         
+    }
+}
+
+// MARK: Updates
+
+/// Dev builds of the main line: the running build, the switch for automatic builds, "Check now".
+private struct UpdatesSection: View {
+    let updates: DevUpdates
+
+    var body: some View {
+        Section {
+            LabeledContent("Running") {
+                Text(updates.installedText).monospacedDigit().foregroundStyle(Palette.textSecondary).textSelection(.enabled)
+            }
+            Toggle(isOn: Binding(get: { updates.automatic }, set: { updates.setAutomatic($0) })) {
+                Text("Build updates automatically")
+                Text("Checks the main line every 2 minutes and builds new versions in the background. Nothing installs without your click.")
+            }
+            .disabled(updates.stageScript == nil)
+            if let offer = updates.offer {
+                LabeledContent {
+                    Button("Restart") { updates.install() }.buttonStyle(CoralButton(size: .small))
+                } label: {
+                    Text("Update ready")
+                    Text(offer.summary)
+                }
+            } else {
+                LabeledContent {
+                    Button(updates.checking ? "Checking…" : "Check now") { updates.checkNow() }
+                        .disabled(updates.checking || updates.stageScript == nil)
+                } label: {
+                    Text("Up to date")
+                    if let line = updates.lastLog { Text(line).lineLimit(2) }
+                }
+            }
+            if let problem = updates.problem {
+                Text(problem).font(.system(size: 12)).foregroundStyle(Palette.coralText)
+            }
+        } header: { Text("Updates") } footer: {
+            if updates.stageScript == nil {
+                Text("Run scripts/dev/stage.sh once from your clone of Annotate. Then this switch works.")
+            } else {
+                Text("Builds come from the main line, signed with your Developer ID. The old copy is kept.")
+            }
+        }
+        .onAppear { updates.refresh() }
     }
 }

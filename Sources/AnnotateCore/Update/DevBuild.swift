@@ -21,9 +21,11 @@ public struct DevBuild: Codable, Equatable, Sendable {
     public var changes: [String]
     /// The staged app bundle.
     public var app: String
+    /// The `stage.sh` that made the build. The app runs it for "Check now" and the automatic switch.
+    public var stage: String?
 
     public init(version: String, build: Int, commit: String, branch: String,
-                builtAt: Date, changes: [String], app: String) {
+                builtAt: Date, changes: [String], app: String, stage: String? = nil) {
         self.version = version
         self.build = build
         self.commit = commit
@@ -31,10 +33,11 @@ public struct DevBuild: Codable, Equatable, Sendable {
         self.builtAt = builtAt
         self.changes = changes
         self.app = app
+        self.stage = stage
     }
 
     enum CodingKeys: String, CodingKey {
-        case version, build, commit, branch, changes, app
+        case version, build, commit, branch, changes, app, stage
         case builtAt = "built_at"
     }
 
@@ -132,5 +135,63 @@ public struct DevSwap: Equatable, Sendable {
             "sleep 3",
             "\(open) \(app)",
         ].joined(separator: "\n")
+    }
+}
+
+/// The LaunchAgent that stages each new main line build: the switch "Build updates automatically".
+/// `scripts/dev/auto.sh` writes the same file.
+public struct DevAgent: Equatable, Sendable {
+    public static let label = "app.annotate.devbuilds"
+    /// Seconds between two checks. A check with nothing new is one `git fetch`.
+    public static let interval = 120
+
+    /// The `stage.sh` the agent runs.
+    public var stage: String
+    /// Where its output goes.
+    public var log: String
+
+    public init(stage: String, log: String) {
+        self.stage = stage
+        self.log = log
+    }
+
+    public static func plistURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+    }
+
+    public static func logURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        DevBuild.folder(home: home).appendingPathComponent("stage.log")
+    }
+
+    /// The property list of the agent.
+    public func plist() throws -> Data {
+        let doc: [String: Any] = [
+            "Label": Self.label,
+            "ProgramArguments": ["/bin/bash", stage],
+            "StartInterval": Self.interval,
+            "RunAtLoad": true,
+            "ProcessType": "Background",
+            "LowPriorityIO": true,
+            "EnvironmentVariables": ["PATH": "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"],
+            "StandardOutPath": log,
+            "StandardErrorPath": log,
+        ]
+        return try PropertyListSerialization.data(fromPropertyList: doc, format: .xml, options: 0)
+    }
+
+    /// The `stage.sh` of an agent file. Nil when the file is missing or names no script.
+    public static func stageScript(inPlist data: Data) -> String? {
+        guard let doc = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let args = doc["ProgramArguments"] as? [String] else { return nil }
+        return args.last { $0.hasSuffix("stage.sh") }
+    }
+
+    /// The last line of the log that says something, without the color of the arrow.
+    public static func lastLine(ofLog text: String) -> String? {
+        let lines = text.split(whereSeparator: \.isNewline).map {
+            $0.replacingOccurrences(of: "\u{1B}[1;38;2;255;91;69m==>\u{1B}[0m ", with: "")
+                .trimmingCharacters(in: .whitespaces)
+        }
+        return lines.last { !$0.isEmpty && !$0.hasPrefix("[") && !$0.hasPrefix("Building for") && !$0.hasPrefix("Compiling") }
     }
 }
