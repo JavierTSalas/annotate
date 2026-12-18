@@ -13,11 +13,18 @@ import XCTest
 @MainActor
 final class ReadmePictureTests: XCTestCase {
     private var out: URL!
+    private var base: URL!
     private var root: URL!
+    private var home: URL!
     private var settings: SettingsStore!
     private var defaults: UserDefaults!
     /// The window of a picture in points. The pictures have twice as many pixels.
     private let size = CGSize(width: 1040, height: 680)
+    /// The path that the agents get in a real install. It is only shown: a test run starts no tool.
+    private static let tool = "/Applications/Annotate.app/Contents/Helpers/annotate"
+    private static let variables = ["ANNOTATE_SETTINGS_FILE", "ANNOTATE_SUPPORT_DIR", "ANNOTATE_SESSIONS_ROOT", "ANNOTATE_AGENT_HOME",
+                                    "ANNOTATE_AGENT_TOOL"]
+    private var saved: [(String, String?)] = []
 
     override func setUp() async throws {
         guard let path = ProcessInfo.processInfo.environment["ANNOTATE_README_IMAGES"], !path.isEmpty else {
@@ -25,16 +32,30 @@ final class ReadmePictureTests: XCTestCase {
         }
         out = URL(fileURLWithPath: path, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-        root = tempFolder()
-        setenv("ANNOTATE_SETTINGS_FILE", root.appendingPathComponent("settings.json").path, 1)
-        settings = SettingsStore(url: root.appendingPathComponent("settings.json"))
+        // Every file of the app goes to a folder of this test: sessions, settings, the support
+        // folder and the agent configs.
+        base = tempFolder()
+        root = base.appendingPathComponent("sessions")
+        home = base.appendingPathComponent("home")
+        let support = base.appendingPathComponent("support")
+        for folder in [root!, home!, support] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        saved = Self.variables.map { ($0, ProcessInfo.processInfo.environment[$0]) }
+        setenv("ANNOTATE_SETTINGS_FILE", base.appendingPathComponent("settings.json").path, 1)
+        setenv("ANNOTATE_SUPPORT_DIR", support.path, 1)
+        setenv("ANNOTATE_SESSIONS_ROOT", root.path, 1)
+        setenv("ANNOTATE_AGENT_HOME", home.path, 1)
+        setenv("ANNOTATE_AGENT_TOOL", Self.tool, 1)
+        settings = SettingsStore(url: base.appendingPathComponent("settings.json"))
         PosterStore.shared = PosterStore(folder: tempFolder())
         defaults = UserDefaults(suiteName: "annotate.tests.\(UUID().uuidString)")
         try await SessionsDemo.write(into: root)
     }
 
     override func tearDown() async throws {
-        if let root { try? FileManager.default.removeItem(at: root) }
+        for (name, value) in saved {
+            if let value { setenv(name, value, 1) } else { unsetenv(name) }
+        }
+        if let base { try? FileManager.default.removeItem(at: base) }
     }
 
     private func makeState() async -> SessionsState {
@@ -74,10 +95,61 @@ final class ReadmePictureTests: XCTestCase {
         try draw(SessionsRootView(state: state), "agent-followup")
     }
 
+    /// Settings › Agents: the agents on this Mac, one connected, and the change that the first
+    /// click on Connect shows before the second click makes it.
+    func testAgentConnect() async throws {
+        // The agents of a made-up home: two command lines that never run, and three apps.
+        let bin = home.appendingPathComponent(".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        for name in ["claude", "codex"] {
+            let file = bin.appendingPathComponent(name)
+            try "#!/bin/sh\nexit 1\n".write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        }
+        for app in ["Claude.app", "Cursor.app", "Visual Studio Code.app"] {
+            try FileManager.default.createDirectory(at: home.appendingPathComponent("Applications/\(app)"), withIntermediateDirectories: true)
+        }
+        let state = await makeState()
+        let agents = state.agentsModel
+        XCTAssertEqual(agents.connector.home.resolvingSymlinksInPath().path, home.resolvingSymlinksInPath().path, "the made-up home, never the real one")
+        // Cursor is connected: its entry is in the config of the made-up home.
+        try agents.connector.apply(agents.connector.connectChange(.cursor))
+        agents.refresh()
+        try await waitFor("the agents are read") { agents.state(.cursor).isConnected && agents.state(.claudeCode) == .notConnected }
+        XCTAssertEqual(AgentClient.allCases.filter { agents.state($0) == .notInstalled }, [])
+
+        state.show(.settings(.agents))
+        agents.askConnect(.claudeCode)
+        XCTAssertEqual(agents.pending?.detail, "claude mcp add --scope user annotate -- \(Self.tool) mcp")
+        try draw(SessionsRootView(state: state), "agent-connect", size: CGSize(width: 1040, height: 780))
+    }
+
+    /// The main window: the library with the demo sessions and the made-up meeting of the agent demo.
+    func testSessions() async throws {
+        let state = await makeState()
+        // No film is made for the demo: its page shows the screenshots, as before the film is ready.
+        state.demo.renderVideo = { _ in }
+        state.demo.trash = { try FileManager.default.removeItem(at: $0) }
+        await DemoCenter.warmScreens()
+        state.startDemo()
+        try await waitFor("the demo opens") { state.review?.entry.isDemo == true }
+        state.closeSession()
+        await state.library.refresh()
+        for hit in state.library.visible.prefix(12) { _ = await PosterStore.shared.image(hit.entry) }
+        state.show(.library)
+        try draw(SessionsRootView(state: state), "sessions")
+    }
+
+    private func waitFor(_ what: String, _ condition: () -> Bool) async throws {
+        for _ in 0..<400 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(condition(), what)
+    }
+
     // MARK: Drawing
 
     /// Draws a view in the window of the app, in both looks.
-    private func draw<V: View>(_ view: V, _ name: String) throws {
+    private func draw<V: View>(_ view: V, _ name: String, size: CGSize? = nil) throws {
+        let size = size ?? self.size
         for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             let host = SessionsWindowTests.host(view, size: size, appearance: appearance)
             // A player draws its film on the graphics card, which a picture of a view does not
