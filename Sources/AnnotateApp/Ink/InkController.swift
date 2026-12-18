@@ -103,9 +103,11 @@ final class InkController {
     func undo() { apply(engine.undo(at: clock())) }
     func redo() { apply(engine.redo(at: clock())) }
 
+    /// Clear all of the bar, the wheel and `annotate clear`. On the screen the pen goes off with
+    /// the ink (`AnnotationEngine.clearAllAndRelease`).
     func clearAll() {
         cancelLiveStroke()
-        apply(engine.clearAll(at: clock()))
+        apply(engine.clearAllAndRelease(at: clock()))
     }
 
     func setMode(_ mode: CanvasMode, display newDisplay: CGDirectDisplayID? = nil) {

@@ -166,11 +166,22 @@ public struct AnnotationEngine: Sendable {
         return [.inkChanged] + requestFrame(at: now)
     }
 
+    /// Clears the ink. The pen stays as it is.
     public mutating func clearAll(at now: Int64) -> [Effect] {
         penDown = false
         var effects = closeBurst()
         if document.clear(.user) { effects.append(.inkChanged) }
         lastActivityMs = now
+        return effects
+    }
+
+    /// Clear all as the person asks for it: the bar, the wheel, `annotate clear`. On the
+    /// screen it also switches the pen off: the person is done with this ink, and the mouse
+    /// reaches the windows again without a second step. A whiteboard and a playground exist
+    /// only while the pen is live, so there the pen stays on.
+    public mutating func clearAllAndRelease(at now: Int64) -> [Effect] {
+        var effects = clearAll(at: now)
+        if mode == .screen { effects += setPen(armed: false, at: now) }
         return effects
     }
 

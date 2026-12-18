@@ -67,6 +67,39 @@ final class InkControllerTests: XCTestCase {
         XCTAssertEqual(controller.strokes.count, 2, "clear all is undoable")
     }
 
+    /// Clear all of the bar, the wheel and `annotate clear`: on the screen the pen goes off
+    /// with the ink, and the observers hear both. On a whiteboard the pen stays on.
+    func testClearAllSwitchesThePenOffOnTheScreenAndNotOnAWhiteboard() throws {
+        let (controller, _, clock) = makeController()
+        var changes: [InkController.Change] = []
+        controller.observe { changes.append($0) }
+        controller.setPen(true, display: 1)
+        controller.drawLine(y: 0.2, clock: clock)
+        changes = []
+        controller.clearAll()
+        XCTAssertTrue(controller.strokes.isEmpty)
+        XCTAssertFalse(controller.penOn, "screen: the pen goes off with the ink")
+        let ink = try XCTUnwrap(changes.firstIndex(of: .ink)), pen = try XCTUnwrap(changes.firstIndex(of: .pen))
+        XCTAssertLessThan(ink, pen, "the ink goes first, then the pen: \(changes)")
+        XCTAssertFalse(controller.beginStroke(InkPoint(x: 0.5, y: 0.5), display: 1), "a drag writes nothing now")
+
+        controller.setMode(.whiteboard, display: 1)
+        XCTAssertTrue(controller.penOn)
+        controller.drawLine(y: 0.4, clock: clock)
+        controller.clearAll()
+        XCTAssertTrue(controller.strokes.isEmpty)
+        XCTAssertTrue(controller.penOn, "whiteboard: a clean page, and the pen stays on")
+        XCTAssertEqual(controller.mode, .whiteboard)
+
+        // The ink that moves to another display is cleared by the app, not by the person: the pen stays on.
+        controller.setMode(.screen)
+        controller.setPen(true, display: 1)
+        controller.drawLine(y: 0.6, clock: clock, display: 1)
+        controller.drawLine(y: 0.6, clock: clock, display: 2)
+        XCTAssertTrue(controller.penOn)
+        XCTAssertEqual(controller.strokes.count, 1)
+    }
+
     func testDrawingOnAnotherDisplayMovesTheInk() {
         let (controller, _, clock) = makeController()
         controller.setPen(true, display: 1)

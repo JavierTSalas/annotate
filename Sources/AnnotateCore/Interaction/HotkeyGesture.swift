@@ -72,7 +72,9 @@ public struct WheelLayout: Sendable, Equatable {
 /// - Flick: a fast move past `flickDistance` before the wheel opens selects
 ///   that segment at once. The wheel never draws.
 /// - A tool item (Pencil, Eraser) leaves the pen live. An action item (Undo,
-///   Redo, Clear all) restores the pen state from before the key-down.
+///   Redo, Clear all) restores the pen state from before the key-down. Clear
+///   all on the screen also switches the pen off: that rule is in
+///   `AnnotationEngine.clearAllAndRelease`.
 /// - Esc while the key is down closes the wheel and switches the pen off.
 ///
 /// The caller passes monotonic milliseconds and pointer positions in points

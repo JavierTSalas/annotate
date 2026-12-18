@@ -152,6 +152,49 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertTrue(Self.windowUnder(over) === m.overlays.window(for: screen.displayID))
     }
 
+    /// The review of build 433: "Make it so that after we clear, we're no longer in pointer mode.
+    /// I keep having to do that." After Clear all (the bar, the wheel, the CLI) the ink is gone,
+    /// the pen is off and the next click reaches the window under the ink.
+    func testAfterClearAllTheNextClickReachesTheWindow() async throws {
+        let m = try model()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let overlay = try XCTUnwrap(m.overlays.window(for: screen.displayID))
+        let main = NSWindow(contentRect: NSRect(x: screen.frame.midX - 90, y: screen.frame.midY - 60, width: 180, height: 120),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        main.isReleasedWhenClosed = false
+        main.orderFrontRegardless()
+        defer { main.close() }
+        let over = NSPoint(x: main.frame.midX, y: main.frame.midY)
+        let middle = NSPoint(x: screen.frame.midX, y: screen.frame.midY)
+
+        let ways: [(name: String, clear: () async -> Void)] = [
+            ("the bar", { m.controller.clearAll() }),
+            ("annotate clear", { _ = await ControlHandler(model: m).handle(ControlRequest(cmd: .clear)) }),
+            ("the wheel", {
+                // Hold the hotkey with the pen on, pick Clear all, let go.
+                m.hotkeyDriver.simulateKeyDown(at: middle)
+                m.hotkeyDriver.forceTick()
+                let angle = WheelLayout.centerAngle(of: .clearAll) * .pi / 180
+                let target = NSPoint(x: middle.x + cos(angle) * 80, y: middle.y + sin(angle) * 80)
+                m.hotkeyDriver.simulatePointer(target)
+                m.hotkeyDriver.simulateKeyUp(at: target)
+            }),
+        ]
+        for way in ways {
+            m.controller.setPen(true, display: screen.displayID)
+            drag(from: over, by: 40)
+            XCTAssertEqual(m.controller.strokes.count, 1, way.name)
+            XCTAssertTrue(Self.windowUnder(over) === overlay, "\(way.name): the ink has the mouse while the pen is on")
+            await way.clear()
+            XCTAssertTrue(m.controller.strokes.isEmpty, "\(way.name): no ink")
+            XCTAssertFalse(m.controller.penOn, "\(way.name): the pen is off")
+            XCTAssertFalse(overlay.capturesMouse, way.name)
+            XCTAssertTrue(Self.windowUnder(over) === main, "\(way.name): the click reaches the window")
+            drag(from: over, by: 40)
+            XCTAssertTrue(m.controller.strokes.isEmpty, "\(way.name): a drag after Clear all writes nothing")
+        }
+    }
+
     /// The review of build 433, at Settings > General: "this doesn't update it right away".
     /// The color and the width of the settings reach the pen at once: the controller, the canvas
     /// on the screen with the ink that is there, and the frames of a recording.
