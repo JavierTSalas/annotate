@@ -276,6 +276,8 @@ final class FloatingBar {
 
     private func updateControls() {
         let on = controller.penOn
+        // The selected pencil shows the color of the ink. The eraser stays coral.
+        pencil.selectedColor = controller.style.color
         pencil.isSelectedTool = on && controller.tool == .pencil
         eraser.isSelectedTool = on && controller.tool == .eraser
         undoButton.setActive(controller.canUndo)
@@ -517,6 +519,8 @@ final class BarButton: NSButton {
     var onPress: (() -> Void)?
     /// The tool that the pen uses now. Coral symbol on a coral pill.
     var isSelectedTool = false { didSet { if oldValue != isSelectedTool { updateLook() } } }
+    /// Symbol and pill color when selected.
+    var selectedColor: NSColor = Theme.coral { didSet { if oldValue != selectedColor { updateLook() } } }
     /// Symbol color when not selected. Nil is the default white.
     var tint: NSColor? { didSet { if oldValue != tint { updateLook() } } }
 
@@ -586,13 +590,13 @@ final class BarButton: NSButton {
     private func updateLook() {
         let background: NSColor
         if isSelectedTool {
-            background = Theme.coral.withAlphaComponent(0.18)
+            background = selectedColor.withAlphaComponent(0.18)
         } else if isEnabled && (hovering || pressed) {
             background = NSColor(white: 1, alpha: pressed ? 0.16 : 0.10)
         } else {
             background = .clear
         }
         layer?.backgroundColor = background.cgColor
-        contentTintColor = isSelectedTool ? Theme.coral : (tint ?? NSColor(white: 1, alpha: 0.9))
+        contentTintColor = isSelectedTool ? selectedColor : (tint ?? NSColor(white: 1, alpha: 0.9))
     }
 }
