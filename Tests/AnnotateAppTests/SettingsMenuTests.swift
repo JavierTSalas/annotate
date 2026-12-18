@@ -222,6 +222,9 @@ final class SettingsMenuTests: XCTestCase {
         let note = try XCTUnwrap(notes().first)
         XCTAssertGreaterThanOrEqual(note.frame.width, 264, "the note has room for its lines")
         XCTAssertGreaterThan(note.frame.height, 60)
+        // Above its mark: the card that the note explains stays in view under it.
+        let markBottom = window.frame.maxY - helps[1].frame.maxY
+        XCTAssertGreaterThanOrEqual(note.frame.minY, markBottom, "the note stands above the ?, not over its card")
         try Self.click(window, at: mark)
         try await wait("a second click closes it") { notes().isEmpty }
     }

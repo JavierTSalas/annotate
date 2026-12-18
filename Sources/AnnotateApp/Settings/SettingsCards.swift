@@ -63,7 +63,8 @@ private struct CardForm: View {
     }
 }
 
-/// A small "?" beside the title of a section. A click shows the note of the section.
+/// A small "?" beside the title of a section. A click shows the note of the section,
+/// above the mark, so that the card which the note explains stays in view.
 struct SectionHelp<Note: View>: View {
     @ViewBuilder let note: Note
     @State private var open = false
@@ -78,7 +79,7 @@ struct SectionHelp<Note: View>: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityLabel("About this section")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
+        .popover(isPresented: $open, arrowEdge: .top) {
             note.font(.system(size: 12.5)).foregroundStyle(Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 264, alignment: .leading).padding(14)
