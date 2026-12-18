@@ -118,10 +118,11 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
-        // Annotate has one window, and the person asks for it from the Dock, the menu bar or a
-        // banner. It comes to the desktop where they are. Without this, macOS switches to the
-        // desktop of the window, or shows nothing at all when that switch is off in System Settings.
-        window.collectionBehavior.insert(.moveToActiveSpace)
+        // The window stays on the desktop where the person put it, as the windows of other apps
+        // do. No moveToActiveSpace: with it, a switch to another desktop while Annotate was still
+        // the active app took the window along, and it was gone from its own desktop. When the
+        // person asks for the window (Dock, menu bar, banner), `present()` brings it to the
+        // desktop in view.
         return window
     }
 
@@ -143,8 +144,8 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     func present() {
         if let window {
             if window.isMiniaturized { window.deminiaturize(nil) }
-            // Still on another desktop (macOS did not move it): out and in again, and it opens
-            // on the desktop in view. A window in full screen has a desktop of its own and stays.
+            // On another desktop: out and in again, and it opens on the desktop in view.
+            // A window in full screen has a desktop of its own and stays.
             if Self.leavesItsDesktop(visible: window.isVisible, onActiveSpace: window.isOnActiveSpace,
                                      fullScreen: window.styleMask.contains(.fullScreen)) {
                 window.orderOut(nil)

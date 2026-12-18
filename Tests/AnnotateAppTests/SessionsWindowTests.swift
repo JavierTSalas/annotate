@@ -53,11 +53,13 @@ final class SessionsWindowTests: XCTestCase {
         return state
     }
 
-    /// The window was on another desktop: a click on the Dock icon showed nothing, or macOS
-    /// took the person to that desktop.
-    func testTheWindowComesToTheDesktopOfThePerson() {
+    /// The person's report of build 430: "whenever I have the app open and I go to another desktop
+    /// and then I go back, it's gone". With moveToActiveSpace, the window went along to the other
+    /// desktop each time Annotate was still the active app there. It now stays where the person
+    /// left it, and comes to the desktop in view only when the person asks for it (`present()`).
+    func testTheWindowStaysOnItsDesktopAndComesWhenAskedFor() {
         let behavior = SessionsWindow.makeWindow().collectionBehavior
-        XCTAssertTrue(behavior.contains(.moveToActiveSpace), "the window comes to the person, macOS does not switch the desktop")
+        XCTAssertFalse(behavior.contains(.moveToActiveSpace), "a switch of desktop does not take the window along")
         XCTAssertTrue(behavior.contains(.fullScreenPrimary), "full screen still works")
         XCTAssertFalse(behavior.contains(.canJoinAllSpaces), "it is on one desktop, not on all")
         // In view already: nothing moves. On another desktop: it leaves it. Full screen is a desktop of its own.
