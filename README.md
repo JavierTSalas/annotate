@@ -6,9 +6,11 @@
 
 <p align="center"><b>Mark the moment.</b><br>
 Draw on your screen in a meeting. Annotate records the screen with the meeting audio,<br>
-and saves each drawing as a timestamped moment that you and your agents can find again.</p>
+and saves each drawing as a timestamped moment.<br>
+Then your AI agent reads the meeting, does the work, and marks it done.</p>
 
 <p align="center">
+  <a href="#your-agent-was-in-the-meeting"><b>Agents and MCP</b></a> ·
   <a href="docs/guide/README.md">User guide</a> ·
   <a href="docs/cli.md">CLI</a> ·
   <a href="docs/session-format.md">Session format</a> ·
@@ -18,8 +20,108 @@ and saves each drawing as a timestamped moment that you and your agents can find
 
 ---
 
-> **Status: early build.** The menu bar app (ink, hotkey, wheel, bar), onboarding, settings, capture, the on-device transcript and the agent tools are merged.
-> Drive sync and the meeting review page are in review. See [`docs/workstreams.md`](docs/workstreams.md).
+> **Status: early build.** The app (ink, hotkey, wheel, bar, sessions window), onboarding, settings, capture, the on-device transcript, the dictionary and the MCP server for agents are merged.
+> There is no download yet: build from source. See [`docs/workstreams.md`](docs/workstreams.md).
+
+## Why
+
+In a call you circle a number and say "this one". Ten minutes later nobody can find that moment.
+The recording has it somewhere. The screenshot has no time. The transcript has no picture.
+
+Annotate puts all of them on one clock.
+
+## Your agent was in the meeting
+
+You circle a bug and say "fix this one". Your agent fixes it, and marks it done with the commit.
+
+Annotate has a [Model Context Protocol](https://modelcontextprotocol.io) server inside. It gives your agent the screen with your ink on it, the words that were said, and the time of each. You upload no video. You copy no text.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/agent-followup-dark.png">
+    <img src="docs/guide/images/agent-followup-light.png" alt="The summary of a meeting in Annotate. One follow-up is done: an agent marked it, with the commit of the fix." width="820">
+  </picture>
+</p>
+
+**Connect in one click.** Open **Settings › Agents** and press **Connect** beside Claude Code, Codex, Claude desktop, Cursor or VS Code. Or use one line:
+
+```sh
+claude mcp add annotate -- annotate mcp
+```
+
+Connect finds the `annotate` inside the app by itself. By hand, with no `annotate` in your PATH, use `/Applications/Annotate.app/Contents/Helpers/annotate`.
+
+**Then ask in plain words.**
+
+> What did I circle at 04:52, and what did Dana say about it?
+
+> Go through the design review of this morning. Fix each thing that I circled. Mark each one done with its commit.
+
+### The loop
+
+```text
+You        circle the total on the dashboard and say "this number is wrong"
+Annotate   saves the moment: the screenshot with your ink, the words, the app, the window, the URL
+           writes the summary, with the follow-up "Fix the forecast total"
+Agent      list_action_items       finds F1: Fix the forecast total
+           read_moment             sees your circle on the screenshot
+           ...                     changes the code and opens PR 12
+           update_action_item      F1 is done, with a note and the link to PR 12
+You        see the follow-up as done in Annotate, with the link to PR 12
+```
+
+The summary comes from the AI provider that you choose in Annotate. With no provider, your agent records what it finds with `add_action_item`, and the loop is the same.
+
+### 17 tools
+
+| Your agent can | Tools | What it gets |
+| --- | --- | --- |
+| **See** what you drew | `read_moment`, `read_frame` | The screenshot with your ink, as an image. The recorded screen at any second. |
+| **Hear** what was said | `read_transcript`, `read_timeline` | Who said what, minute by minute, on the same clock as the ink. |
+| **Find** the meeting | `list_sessions`, `read_session`, `list_moments` | Any time spelling works: UTC, a clock time (`04:52`) or a video offset (`+00:03:14`). |
+| **Track** the work | `add_action_item`, `list_action_items`, `read_work` | One item for each issue, tied to its screen: app, window and URL. |
+| **Close** the loop | `update_action_item`, `log_work`, `set_summary` | A status, a note and the link of the fix. You see each change in the app as the agent writes it. |
+| **Learn** your words | `read_dictionary`, `add_dictionary_term`, `update_dictionary_term`, `correct_transcript` | The screen shows `kubectl`. The transcript has "cube cuddle". The agent fixes the line, and the next transcript is right. |
+
+### You stay in control
+
+- **It runs on your Mac.** Your agent starts `annotate mcp` as a local process and talks to it on stdio. The server opens no port and needs no account. Your agent sends what it reads to its own model, as it does with your code.
+- **Read-only, when you want that.** Use **Connect read-only** in the app, or `annotate mcp --read-only`.
+- **One session, when you want that.** `annotate mcp --only "<session folder>"` serves that session and no other.
+- **A private session stays private.** Mark a session with **Keep Away from AI Services**. The server does not list it and does not open it.
+- **Small writes.** The work tools write two files in the session folder: `work.json` and `WORK.md`. A transcript fix keeps the original words. You can undo each dictionary change of an agent.
+- **Your config is yours.** Annotate writes to an agent config only when you press Connect. Disconnect removes exactly that entry.
+
+### Try it in 2 minutes
+
+Click **Add Agent Demo**. Annotate adds "The Great Snack Budget Review", a made-up meeting of 80 seconds. It has 4 moments: a wrong number on a dashboard, a typo in a button, a word that the transcript got wrong, and a decision that conflicts with a sticky note on the screen.
+
+Give the prompt to your agent. Annotate checks 5 facts while the agent works. The last check is "Read the sticky note". Those words are only in a screenshot, so it shows that your agent read a picture.
+
+```sh
+annotate demo add       # the same demo from the CLI
+annotate demo prompt    # the text for your agent
+annotate demo status    # the 5 checks
+```
+
+The server works with each MCP client that speaks stdio. It supports the protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
+The full reference is [Annotate for agents](docs/agents.md): each tool, the CLI route, the Drive route and the rules for agents.
+
+## What it does
+
+| | |
+| --- | --- |
+| **Draw** | Pencil, eraser, undo, redo, clear all. Nothing else. One hotkey, ⌃⌥A. Hold it for a wheel. |
+| **Fade** | All ink fades 60 s after your last stroke. One timer, so nothing disappears mid-thought. Undo brings it back. |
+| **Record** | The screen, the meeting audio and your microphone, Three audio tracks: the mix, the others, you. Your disk first. |
+| **Moments** | Each burst of drawing saves a screenshot at the last pen-up, the strokes, and the words spoken around it. |
+| **One clock** | Every file name is a UTC time. Screenshot time minus recording time is the offset into the video. |
+| **Sync** | The session folder goes to Google Drive. |
+| **Review** | Double-click `review.html` in a session folder. Watch the meeting, jump to each moment, read who said what. No install, no account, no server. *(Planned)* |
+| **Agents** | An MCP server gives your agent each moment: the screenshot with ink, the words, the screen. The agent writes back action items, fixes and a summary. `SESSION.md` gives the same meeting as plain text. |
+
+Pen on is always obvious: a pen cursor, a thin coral glow at the screen edge, and a filled menu bar icon.
+Every interaction responds in less than 300 ms. Most respond in one display frame.
 
 ## Screenshots
 
@@ -41,29 +143,6 @@ Settings: hotkey, wheel hold, ink fade time, color and width.
 <p><img src="docs/guide/images/settings-general-dark.png" alt="Settings, General pane" width="400"></p>
 
 These images are rendered by the app's own SwiftUI views in CI (`.github/workflows/onboarding-snapshots.yml`). Captures of ink on screen, the floating bar, the wheel and the sessions window follow from a real Mac.
-
-## Why
-
-In a call you circle a number and say "this one". Ten minutes later nobody can find that moment.
-The recording has it somewhere. The screenshot has no time. The transcript has no picture.
-
-Annotate puts all of them on one clock.
-
-## What it does
-
-| | |
-| --- | --- |
-| **Draw** | Pencil, eraser, undo, redo, clear all. Nothing else. One hotkey, ⌃⌥A. Hold it for a wheel. |
-| **Fade** | All ink fades 60 s after your last stroke. One timer, so nothing disappears mid-thought. Undo brings it back. |
-| **Record** | The screen, the meeting audio and your microphone, Three audio tracks: the mix, the others, you. Your disk first. |
-| **Moments** | Each burst of drawing saves a screenshot at the last pen-up, the strokes, and the words spoken around it. |
-| **One clock** | Every file name is a UTC time. Screenshot time minus recording time is the offset into the video. |
-| **Sync** | The session folder goes to Google Drive. |
-| **Review** | Double-click `review.html` in a session folder. Watch the meeting, jump to each moment, read who said what. No install, no account, no server. *(Planned)* |
-| **Agents** | `SESSION.md` gives the whole meeting as text with image links. A model reads it without the video. |
-
-Pen on is always obvious: a pen cursor, a thin coral glow at the screen edge, and a filled menu bar icon.
-Every interaction responds in less than 300 ms. Most respond in one display frame.
 
 ## Install
 
@@ -107,6 +186,7 @@ The full steps, including the first-launch permissions, are in [Install](docs/gu
 4. **Click Record** in the menu bar or the floating bar. Allow Screen Recording and Microphone once.
 5. **In Google Meet, share "Entire screen".** A tab or window share hides your ink from the others.
 6. **Stop.** Open the session folder. Open `SESSION.md`. Each moment has its screenshot, its video offset and what was said.
+7. **Connect your agent.** Open Settings › Agents and press Connect. Ask it what you circled.
 
 You can try the session format today, with no screen and no permissions:
 
@@ -148,6 +228,7 @@ Find a moment in the video with subtraction:
 | Page | For |
 | --- | --- |
 | [User guide](docs/guide/README.md) | Drawing, the wheel, expiry, moments, recording, whiteboard, playground, Drive, Meet |
+| [Annotate for agents](docs/agents.md) | The MCP server and its 17 tools, follow-ups, the demo, the CLI and Drive routes, the rules for agents |
 | [CLI reference](docs/cli.md) | Every `annotate` command and option |
 | [Session format](docs/session-format.md) | The folder, file names, JSON fields, time rules |
 | [Meeting review](docs/guide/review.md) | The local meeting page, and how a teammate opens it |
@@ -160,8 +241,8 @@ Find a moment in the video with subtraction:
 
 | Path | Contents |
 | --- | --- |
-| `Sources/AnnotateCore` | The rules: ink, undo, expiry, moments, UTC names, session folder, transcript merge. Portable Swift, tested on macOS and Linux. |
-| `Sources/annotate` | The CLI |
+| `Sources/AnnotateCore` | The rules: ink, undo, expiry, moments, UTC names, session folder, transcript merge. The MCP server is in `Agent/`. Portable Swift, tested on macOS and Linux. |
+| `Sources/annotate` | The CLI, with `annotate mcp` |
 | `Sources/AnnotateApp` | The macOS menu bar app |
 | `Sources/AnnotateCapture` | Screen and audio recording |
 | `Sources/AnnotateSpeech` | On-device transcript |

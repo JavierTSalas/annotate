@@ -16,6 +16,12 @@ public enum JSONValue: Equatable, Sendable {
         return nil
     }
 
+    /// An element of an array. Nil for another shape or an index out of range.
+    public subscript(index: Int) -> JSONValue? {
+        if case .array(let a) = self, a.indices.contains(index) { return a[index] }
+        return nil
+    }
+
     public var stringValue: String? {
         if case .string(let s) = self { return s }
         return nil

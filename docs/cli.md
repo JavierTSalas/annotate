@@ -290,6 +290,6 @@ These commands are designed and not built. The names can change.
 | `annotate sessions export <session> --for-agent` | One compact bundle for a model |
 | `annotate sessions render <session>` | Write `review.html` and `review-data.js` into a session folder |
 | `annotate review [<session>] [--port <n>]` | Serve the review page, or a library of all sessions, on `127.0.0.1` |
-| `annotate mcp` | A read-only MCP server over stdio for agents |
+| `annotate mcp` | An MCP server over stdio for agents: read tools, work tools and dictionary tools. `--read-only` offers the read tools alone. See [agents.md](agents.md#route-3-the-mcp-server). |
 
 The app commands talk to the running app over a Unix socket at `~/Library/Application Support/Annotate/control.sock`.

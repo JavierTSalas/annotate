@@ -6,6 +6,8 @@ All times are UTC.
 
 Reading never changes a session. The work tools write only `work.json` and `WORK.md` in the session folder: a summary, action items with a status, and a work log. The schema is in [session-format.md](session-format.md#agent-work).
 
+The loop that Annotate is made for: you circle a problem in a meeting, your agent reads the moment, fixes it, and marks the follow-up as done with the link of its commit. See [Follow-ups of the summary](#follow-ups-of-the-summary).
+
 ## The question an agent answers
 
 > "What was circled at 04:49, and what was said?"
@@ -60,7 +62,7 @@ Correlation is subtraction: screenshot UTC minus recording UTC is the video offs
 | `annotate work show SESSION` | `WORK.md`: summary, items by screen, themes, log |
 | `annotate work items SESSION --status open --group-by theme` | Action items, filtered and grouped |
 | `annotate work add SESSION --moment 1 --title T --theme billing --url U --screen-name N` | Add an action item |
-| `annotate work set SESSION A1 --status done --note "Fixed in PR 12"` | Change an item |
+| `annotate work set SESSION A1 --status done --note "Fixed the total" --link URL` | Change an item. `F1` in place of `A1` names a follow-up of the summary. `--link` logs the fix. |
 | `annotate work log SESSION fix "Fixed the total" --item A1 --link URL` | Add a log entry |
 | `annotate work summary SESSION "Text"` | Set the summary |
 | `annotate sessions export SESSION --for-agent` | One JSON bundle on stdout |
@@ -108,16 +110,16 @@ Read tools:
 | `read_transcript` | `session`, `from`, `to`, `around`, `window_seconds` | Transcript lines in a window |
 | `read_timeline` | `session`, `from`, `to`, `bucket_minutes`, `include_empty` | Minute by minute: moments with screenshots, words, action items |
 | `read_frame` | `session`, `at` | The recorded screen at any time, as a PNG image. Video frames need macOS. Elsewhere, or when the video is empty or unreadable, it returns the screenshot of a moment within 5 s. |
-| `read_work` | `session` | `WORK.md`, and `work.json` as structured content |
-| `list_action_items` | `session`, `status`, `theme`, `screen`, `group_by` | Items filtered, grouped by `screen`, `theme`, `status` or `minute`, with counts |
+| `read_work` | `session` | `WORK.md`, and `work.json` as structured content. Then the follow-ups of the summary, each with its state. |
+| `list_action_items` | `session`, `status`, `theme`, `screen`, `group_by` | Items filtered, grouped by `screen`, `theme`, `status` or `minute`, with counts. Then the follow-ups of the summary that no item tracks yet (`F1`, `F2`, …). |
 
 Work tools:
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `add_action_item` | `session`, `title`, `at` or `moment`, `detail`, `app`, `window`, `url`, `screen_name`, `themes`, `status`, `priority`, `owner` | The new item and its id (`A1`, `A2`, …). A moment gives the time and the screenshot. |
-| `update_action_item` | `session`, `id`, `status`, `note`, any item field, `add_themes` | The changed item. A status change is kept in its notes. |
-| `log_work` | `session`, `kind` (`worked_on`, `fix`, `note`), `text`, `items`, `link` | The log entry |
+| `update_action_item` | `session`, `id` (`A3`, or a follow-up `F1`), `status`, `note`, `link`, any item field, `add_themes` | The changed item. A status change is kept in its notes. With `link`, the commit, pull request or ticket is logged as a fix for the item. |
+| `log_work` | `session`, `kind` (`worked_on`, `fix`, `note`), `text`, `items` (item ids, or follow-up ids), `link` | The log entry |
 | `set_summary` | `session`, `text` | The summary. It replaces the old one. |
 
 Dictionary tools (see [The dictionary](#the-dictionary)):
@@ -139,7 +141,7 @@ The server gives this order to the agent in its instructions:
 4. `log_work` for each piece of work. Give a fix its PR or commit link.
 5. `set_summary` at the end: what the meeting covered, what was done, what is left.
 
-The next agent starts with `read_work` or `list_action_items --status open` and continues.
+The next agent starts with `read_work` or `list_action_items` with status `open`, and continues.
 Each entry records the MCP client name as its author.
 Two agents can write to one session at once: a lock file serializes the changes.
 
@@ -148,7 +150,45 @@ Annotate records the front app, window title and browser URL (`Moment.screen` an
 `add_action_item` fills every screen field that the agent leaves out from the screen recorded at that time. The agent adds `screen_name`, and can override any field.
 Older sessions have no screen data. Then the agent reads the app and URL from the screenshot or the frame.
 
+### Follow-ups of the summary
+
+Annotate writes a summary of each session for the person, with follow-ups: plain lines such as "Fix the forecast total".
+An agent sees each line with an id: `F1`, `F2`, … in the order of the summary. `read_session`, `read_work` and `list_action_items` show them.
+
+```text
+Follow-ups of the summary, with no action item yet:
+
+- [ ] **F1** Fix the forecast total
+- [ ] **F2** Send the new numbers to Dana
+```
+
+To settle one, the agent calls `update_action_item` with the follow-up id:
+
+```json
+{ "session": "latest", "id": "F1", "status": "done",
+  "note": "The total now uses the Q3 forecast.",
+  "link": "https://github.com/acme/app/pull/12" }
+```
+
+```text
+Updated A1: [x] **A1** 04:48:59Z Fix the forecast total · done
+It is the follow-up of the summary. Its id is A1 from now on.
+Fix logged for A1: <https://github.com/acme/app/pull/12>
+```
+
+- At its first change the line becomes an action item (`A1`), in the screen group "From the summary". `F1` keeps its meaning: a later call with `F1` changes the same item, and never makes a second one.
+- `link` is the commit, the pull request or the ticket of the change. It goes into the work log as a `fix` for the item, in the same write.
+- The person sees the follow-up as done in the Summary panel of the session, with the link and the name of the agent. Nothing changes in the summary itself.
+- `structuredContent.follow_ups` gives each line as `id`, `text`, `status`, `item`, `link`, `note` and `by`.
+- An id that the summary does not have comes back as a tool error that names the ids that exist.
+
+The CLI does the same: `annotate work set SESSION F1 --status done --note "…" --link URL`.
+
 ### Connect a client
+
+The app does it for you: **Settings › Agents**, then **Connect** beside your agent (Claude Code, Codex, Claude desktop, Cursor or VS Code). **Connect read-only** gives the read tools alone. Annotate writes to an agent config only when you press Connect, and Disconnect removes exactly that entry. **Help › Connect Your AI Agent…** opens the same list.
+
+By hand:
 
 Claude Code:
 

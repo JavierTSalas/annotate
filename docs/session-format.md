@@ -123,6 +123,7 @@ An item:
 | `priority`, `owner` | Free text |
 | `created_at`, `updated_at`, `created_by` | Bookkeeping. `created_by` is the MCP client name. |
 | `notes` | `at`, `by`, `text`. A status change adds a note such as `Status open → done.` |
+| `follow_up` | The follow-up of the summary (`insights.json`, `action_items`) that this item tracks, word for word. Absent for every other item. The app shows such a line of the summary with the status of its item, and with the `link` of the newest `fix` in the log. |
 
 A log entry has `at`, `by`, `kind` (`worked_on`, `fix` or `note`), `text`, `items` (item ids) and `link`.
 The summary has `text` (Markdown), `updated_at` and `by`.

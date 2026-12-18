@@ -12,6 +12,10 @@ import Foundation
 /// Work tools write only `work.json` and `WORK.md` in a session folder:
 /// `add_action_item`, `update_action_item`, `log_work`, `set_summary`.
 ///
+/// The summary that the app wrote for the person can list follow-ups. An agent sees them
+/// as `F1`, `F2`, … and settles one with `update_action_item`, a status and the link of
+/// its fix. See `FollowUp`.
+///
 /// Dictionary tools, when the server has a dictionary: `add_dictionary_term`
 /// and `update_dictionary_term` write `dictionary.json`. `correct_transcript`
 /// fixes one place of a transcript, keeps the original text, and teaches the
@@ -172,7 +176,10 @@ public final class MCPServer: Sendable {
     3. update_action_item to set status (open, in_progress, done, wont_do) and add a note on what changed. \
     4. log_work for each piece of work (worked_on, fix with a link, note). \
     5. set_summary at the end: what was covered, what was done, what is left. \
-    read_work and list_action_items (group_by screen, theme, status or minute) show the state for the next agent.
+    read_work and list_action_items (group_by screen, theme, status or minute) show the state for the next agent. \
+    The summary that Annotate wrote for the person can list follow-ups: F1, F2, and so on. list_action_items \
+    shows them. When you did one, call update_action_item with id F1, status done, a note on what you did, and \
+    link with the commit or pull request. The person then sees it as done in Annotate, with that link.
     """
 
     static let dictionaryReadInstructions = """
@@ -243,10 +250,10 @@ public final class MCPServer: Sendable {
              ["session": sessionArg, "at": ["type": "string", "description": .string("The time. \(timeArg)")]],
              required: ["session", "at"]),
         tool("read_work", "Read the work",
-             "Read what agents recorded for the session: summary, action items by screen with status, themes, and the work log.",
+             "Read what agents recorded for the session: summary, action items by screen with status, themes, and the work log. Then the follow-ups of the summary that Annotate wrote for the person, each with its state.",
              ["session": sessionArg], required: ["session"]),
         tool("list_action_items", "List action items",
-             "List action items, filtered and grouped. Use it to see what is done and what is left.",
+             "List action items, filtered and grouped, and the follow-ups of the summary that no item tracks yet (F1, F2, ...). Use it to see what is done and what is left.",
              ["session": sessionArg,
               "status": ["type": "string", "enum": ["open", "in_progress", "done", "wont_do"], "description": "Only items with this status."],
               "theme": ["type": "string", "description": "Only items with this theme."],
@@ -278,16 +285,17 @@ public final class MCPServer: Sendable {
              ]) { a, _ in a },
              required: ["session", "title"], writes: true),
         tool("update_action_item", "Update an action item",
-             "Change the status or fields of an action item, and add a note. Status changes are kept in the item history.",
+             "Change the status or fields of an action item, and add a note. The id is an action item (A3) or a follow-up of the summary (F1): a follow-up becomes an action item at its first change. Give link when a change fixed it: the commit, pull request or ticket goes on the item and in the work log, and the person sees it in Annotate. Status changes are kept in the item history.",
              screenProps.merging([
                 "session": sessionArg,
-                "id": ["type": "string", "description": "The item id, for example A3."],
+                "id": ["type": "string", "description": "The item id, for example A3, or the id of a follow-up of the summary, for example F1."],
                 "status": ["type": "string", "enum": ["open", "in_progress", "done", "wont_do"]],
                 "title": ["type": "string"], "detail": ["type": "string"],
                 "themes": ["type": "array", "items": ["type": "string"], "description": "Replace the themes."],
                 "add_themes": ["type": "array", "items": ["type": "string"], "description": "Add themes."],
                 "priority": ["type": "string"], "owner": ["type": "string"],
                 "note": ["type": "string", "description": "What changed or why, for example the fix or the reason for wont_do."],
+                "link": ["type": "string", "description": "The URL of the change that did it: a commit, a pull request or a ticket. It is logged as a fix for the item."],
              ]) { a, _ in a },
              required: ["session", "id"], writes: true),
         tool("log_work", "Log work",
@@ -295,7 +303,7 @@ public final class MCPServer: Sendable {
              ["session": sessionArg,
               "kind": ["type": "string", "enum": ["worked_on", "fix", "note"]],
               "text": ["type": "string", "description": "One or two sentences."],
-              "items": ["type": "array", "items": ["type": "string"], "description": "Action item ids this is about."],
+              "items": ["type": "array", "items": ["type": "string"], "description": "Action item ids this is about. A follow-up id of the summary (F1) works too."],
               "link": ["type": "string", "description": "A PR, commit or ticket URL."]],
              required: ["session", "kind", "text"], writes: true),
         tool("set_summary", "Set the summary",
@@ -485,8 +493,40 @@ public final class MCPServer: Sendable {
         o.includeTranscript = args["include_transcript"]?.boolValue ?? true
         let b = try AgentExport.bundle(s, options: o)
         note(s, "read_session")
-        return ok(AgentExport.markdown(b), structured: try JSONValue.encode(b))
+        var text = AgentExport.markdown(b)
+        var structured = try JSONValue.encode(b)
+        let insights = SessionInsights.load(folder: s.folder)
+        let ups = WorkStore.load(s).followUps(of: insights)
+        if let summary = insights?.summary, !summary.isEmpty {
+            text += "\n## Summary in Annotate\n\nThe summary that the person sees. A model wrote it from the transcript.\n\n\(summary)\n"
+            structured = with(structured, "annotate_summary", .string(summary))
+        }
+        if let section = followUpSection(ups, heading: "## Follow-ups of the summary") {
+            text += "\n" + section + "\n"
+            structured = with(structured, "follow_ups", try JSONValue.encode(ups))
+        }
+        return ok(text, structured: structured)
     }
+
+    /// An object with one more key. Another value comes back as it is.
+    private func with(_ value: JSONValue, _ key: String, _ member: JSONValue) -> JSONValue {
+        guard case .object(var o) = value else { return value }
+        o[key] = member
+        return .object(o)
+    }
+
+    /// The follow-ups of the summary as lines, with how to settle one. Nil when there are none.
+    private func followUpSection(_ ups: [FollowUp], heading: String) -> String? {
+        guard !ups.isEmpty else { return nil }
+        var lines = [heading, ""] + ups.map { "- " + $0.line }
+        if !readOnly, ups.contains(where: { !$0.isSettled }) {
+            lines += ["", Self.followUpHint]
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static let followUpHint = "To settle a follow-up, call update_action_item with its id, status done, a note on what you did, "
+        + "and link with the commit or pull request. The person sees it as done in Annotate, with the link."
 
     private func listMoments(_ args: JSONValue) throws -> JSONValue {
         let s = try session(args)
@@ -657,7 +697,14 @@ public final class MCPServer: Sendable {
         let s = try session(args)
         let w = WorkStore.load(s)
         note(s, "read_work")
-        return ok(WorkMarkdown.render(w, session: s), structured: try JSONValue.encode(w))
+        var text = WorkMarkdown.render(w, session: s)
+        var structured = try JSONValue.encode(w)
+        let ups = w.followUps(of: SessionInsights.load(folder: s.folder))
+        if let section = followUpSection(ups, heading: "## Follow-ups of the summary") {
+            text += (text.hasSuffix("\n\n") ? "" : "\n") + section + "\n"
+            structured = with(structured, "follow_ups", try JSONValue.encode(ups))
+        }
+        return ok(text, structured: structured)
     }
 
     private func listItems(_ args: JSONValue) throws -> JSONValue {
@@ -680,13 +727,31 @@ public final class MCPServer: Sendable {
         for g in groups {
             lines.append("")
             lines.append("\(g.key):")
-            lines += g.items.map { "- " + WorkMarkdown.itemLine($0) + ($0.screenshot.map { " · \($0)" } ?? "") }
+            lines += g.items.map { item in
+                "- " + WorkMarkdown.itemLine(item) + (item.screenshot.map { " · \($0)" } ?? "")
+                    + (w.fix(for: item.id)?.link.map { " · fix <\($0)>" } ?? "")
+            }
         }
         let structuredGroups: [JSONValue] = try groups.map {
             ["key": .string($0.key), "items": .array(try $0.items.map(JSONValue.encode))]
         }
+        // The follow-ups of the summary. One that an item tracks is in the groups above. A line of the
+        // summary alone is open and has no theme and no screen, so only those filters let it pass.
+        let ups = theme == nil && screenText == nil
+            ? w.followUps(of: SessionInsights.load(folder: s.folder)).filter { up in st.map { up.status == $0 } ?? true }
+            : []
+        if let section = followUpSection(ups.filter { $0.item == nil }, heading: "Follow-ups of the summary, with no action item yet:") {
+            lines += ["", section]
+        }
         return ok(lines.joined(separator: "\n"),
-                  structured: ["counts": try JSONValue.encode(c), "group_by": .string(grouping.rawValue), "groups": .array(structuredGroups)])
+                  structured: ["counts": try JSONValue.encode(c), "group_by": .string(grouping.rawValue), "groups": .array(structuredGroups),
+                               "follow_ups": try JSONValue.encode(ups)])
+    }
+
+    /// The id of an action item for the id that an agent gave. `F1` names a follow-up of the summary:
+    /// it gets its action item at the first use, and the same one after that.
+    private func itemID(_ given: String, in s: AgentSession) throws -> String {
+        try WorkStore.itemID(given, by: client.get(), in: s)
     }
 
     private func addItem(_ args: JSONValue) throws -> JSONValue {
@@ -709,7 +774,7 @@ public final class MCPServer: Sendable {
 
     private func updateItem(_ args: JSONValue) throws -> JSONValue {
         let s = try session(args)
-        guard let id = args["id"]?.stringValue else { throw MissingArgument(name: "id") }
+        guard let given = args["id"]?.stringValue else { throw MissingArgument(name: "id") }
         var c = WorkStore.ItemChange()
         c.status = try status(args["status"])
         c.title = args["title"]?.stringValue
@@ -721,9 +786,20 @@ public final class MCPServer: Sendable {
         c.owner = args["owner"]?.stringValue
         c.note = args["note"]?.stringValue
         c.by = client.get()
-        let item = try WorkStore.change(id, c, in: s)
+        // A follow-up of the summary gets its action item here, after the arguments passed their checks.
+        let id = try itemID(given, in: s)
+        let (item, fix) = try WorkStore.change(id, c, fix: args["link"]?.stringValue, in: s)
         note(s, "update_action_item", wrote: true)
-        return ok("Updated \(item.id): " + WorkMarkdown.itemLine(item) + learn(s), structured: try JSONValue.encode(item))
+        var text = "Updated \(item.id): " + WorkMarkdown.itemLine(item)
+        var structured = try JSONValue.encode(item)
+        if item.followUp != nil, item.id.lowercased() != given.trimmingCharacters(in: .whitespaces).lowercased() {
+            text += "\nIt is the follow-up of the summary. Its id is \(item.id) from now on."
+        }
+        if let link = fix?.link {
+            text += "\nFix logged for \(item.id): <\(link)>"
+            structured = with(structured, "link", .string(link))
+        }
+        return ok(text + learn(s), structured: structured)
     }
 
     private func logWork(_ args: JSONValue) throws -> JSONValue {
@@ -731,8 +807,10 @@ public final class MCPServer: Sendable {
         guard let raw = args["kind"]?.stringValue, let kind = SessionWork.LogEntry.Kind(rawValue: raw) else {
             throw BadArgument(text: "kind must be one of worked_on, fix, note.")
         }
-        let e = try WorkStore.log(kind, args["text"]?.stringValue ?? "", items: strings(args["items"]) ?? [],
-                                  link: args["link"]?.stringValue, by: client.get(), in: s)
+        let text = args["text"]?.stringValue ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkStore.Failure.empty("text") }
+        let ids = try (strings(args["items"]) ?? []).map { try itemID($0, in: s) }
+        let e = try WorkStore.log(kind, text, items: ids, link: args["link"]?.stringValue, by: client.get(), in: s)
         note(s, "log_work", wrote: true)
         return ok("Logged \(e.kind.rawValue) at \(e.at.rfc3339)." + learn(s), structured: try JSONValue.encode(e))
     }

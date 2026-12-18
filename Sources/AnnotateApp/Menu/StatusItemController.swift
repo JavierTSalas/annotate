@@ -113,16 +113,28 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         if model.moments != session.momentCount { model.moments = session.momentCount }
     }
 
+    /// The pen actions of the panel. A pen that goes live closes the panel: the ink covers the
+    /// whole screen and the menu bar with it, so an open panel would lie under the ink, take no
+    /// click, and the first stroke would start on it.
+    static func penActions(controller: InkController, display: @escaping () -> CGDirectDisplayID?,
+                           close: @escaping () -> Void) -> (toggle: () -> Void, setMode: (CanvasMode) -> Void) {
+        (toggle: {
+            controller.togglePen(display: display())
+            if controller.penOn { close() }
+        }, setMode: { mode in
+            guard controller.mode != mode else { return }
+            controller.setMode(mode, display: mode == .screen ? nil : display())
+            if controller.penOn { close() }
+        })
+    }
+
     private func actions() -> StatusPanelActions {
-        StatusPanelActions(
+        let pen = Self.penActions(controller: controller, display: { NSScreen.underPointer?.displayID },
+                                  close: { [weak self] in self?.closePanel() })
+        return StatusPanelActions(
             toggleRecording: { [weak self] in self?.toggleRecording() },
-            togglePen: { [weak self] in
-                self?.controller.togglePen(display: NSScreen.underPointer?.displayID)
-            },
-            setMode: { [weak self] mode in
-                guard let controller = self?.controller, controller.mode != mode else { return }
-                controller.setMode(mode, display: mode == .screen ? nil : NSScreen.underPointer?.displayID)
-            },
+            togglePen: pen.toggle,
+            setMode: pen.setMode,
             openSessions: { [weak self] in
                 self?.closePanel()
                 self?.onOpenSessions()

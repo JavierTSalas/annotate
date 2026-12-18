@@ -80,6 +80,9 @@ public struct SessionWork: Codable, Sendable, Equatable {
         public var createdBy: String?
         /// Status changes and remarks, oldest first.
         public var notes: [Note]
+        /// The follow-up of the summary that this item tracks, word for word. Nil for an item
+        /// that an agent or the person added. See `followUps(of:)`.
+        public var followUp: String?
     }
 
     public struct LogEntry: Codable, Sendable, Equatable {
@@ -181,12 +184,17 @@ public struct SessionWork: Codable, Sendable, Equatable {
 public enum WorkStore {
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case noItem(String)
+        /// A follow-up id or text that the summary does not have, with the ids that it has.
+        case noFollowUp(String, have: [String])
         case empty(String)
         case locked
 
         public var description: String {
             switch self {
             case .noItem(let id): return "No action item \(id). Use list_action_items."
+            case .noFollowUp(let id, let have):
+                return "No follow-up \(id) in the summary of this session. "
+                    + (have.isEmpty ? "The summary has no follow-ups." : "It has \(have.joined(separator: ", ")). Use list_action_items.")
             case .empty(let field): return "\(field) must not be empty."
             case .locked: return "Another writer holds work.json. Try again."
             }
@@ -301,6 +309,21 @@ public enum WorkStore {
 
     public static func change(_ id: String, _ c: ItemChange, in s: AgentSession, now: UTCStamp = .now()) throws -> SessionWork.Item {
         try update(s) { w in try apply(id, c, to: &w, now: now) }.1
+    }
+
+    /// A change to an item and, with a link, the fix in the work log, in one write.
+    /// The text of the fix is the note of the change, else the title of the item.
+    public static func change(_ id: String, _ c: ItemChange, fix link: String?, in s: AgentSession,
+                              now: UTCStamp = .now()) throws -> (item: SessionWork.Item, fix: SessionWork.LogEntry?) {
+        try update(s) { w -> (item: SessionWork.Item, fix: SessionWork.LogEntry?) in
+            let item = try apply(id, c, to: &w, now: now)
+            guard let link = link?.trimmingCharacters(in: .whitespacesAndNewlines), !link.isEmpty else { return (item, nil) }
+            let note = c.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let entry = SessionWork.LogEntry(at: now, by: c.by, kind: .fix, text: note.isEmpty ? item.title : note,
+                                             items: [item.id], link: link)
+            w.log.append(entry)
+            return (item, entry)
+        }.1
     }
 
     /// The change of `change` on work in memory, with no read or write of a file. The app shows
