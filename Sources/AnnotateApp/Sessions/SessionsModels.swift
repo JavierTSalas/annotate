@@ -107,7 +107,10 @@ final class LibraryModel {
     private(set) var scopeCounts: [LibraryOrganizer.Scope: Int] = [:]
     private(set) var people: [(name: String, count: Int)] = []
     private(set) var topics: [(name: String, count: Int)] = []
+    /// The topics that the sidebar shows before "Show all".
+    private(set) var pinnedTopics: Set<String>
     @ObservationIgnored private let pins: PinStore
+    @ObservationIgnored private let topicPins: PinStore
     @ObservationIgnored private let defaults: UserDefaults
     private static let meetingsKey = "SessionsMeetingsOnly"
 
@@ -116,6 +119,8 @@ final class LibraryModel {
         self.defaults = defaults
         pins = PinStore(defaults: defaults)
         pinned = pins.load()
+        topicPins = PinStore(defaults: defaults, key: PinStore.topicsKey)
+        pinnedTopics = topicPins.load()
         meetingsOnly = defaults.bool(forKey: Self.meetingsKey)
     }
 
@@ -218,6 +223,13 @@ final class LibraryModel {
     func invite(_ id: String) -> CalendarItem? { (upcoming + missed).first { $0.id == id } }
 
     func isPinned(_ id: String) -> Bool { pinned.contains(id) }
+
+    func isPinned(topic: String) -> Bool { pinnedTopics.contains(topic) }
+
+    func togglePin(topic: String) {
+        if pinnedTopics.contains(topic) { pinnedTopics.remove(topic) } else { pinnedTopics.insert(topic) }
+        topicPins.save(pinnedTopics)
+    }
 
     func togglePin(_ id: String) {
         if pinned.contains(id) { pinned.remove(id) } else { pinned.insert(id) }

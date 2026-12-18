@@ -11,12 +11,17 @@ struct LibraryPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // The title, the count and the switch in one row: what the list shows, and how to change it.
             HeaderRow(line: false, inColumn: true) {
-                SegmentedSwitch(options: [(false, "Everything", nil, nil), (true, "Meetings", "video", model.meetingCount)],
-                                selection: Binding(get: { model.meetingsOnly }, set: { model.meetingsOnly = $0 }))
-                    .guideTarget(.meetings, state)
-                Spacer()
-                SortMenu(model: model)
+                ViewThatFits(in: .horizontal) {
+                    headline(detail: true)
+                    headline(detail: false)
+                }
+                Spacer(minLength: 8)
+                if model.organizer.scope != .all || !model.query.isEmpty {
+                    Button { state.library.showEverything() } label: { Label("Show everything", systemImage: "xmark") }
+                        .buttonStyle(QuietButton())
+                }
             }
             if model.loaded, model.allEntries.isEmpty, model.comingUp.isEmpty, !model.meetingsOnly {
                 WelcomeCards(state: state)
@@ -25,6 +30,26 @@ struct LibraryPage: View {
             }
         }
         .background(Palette.ground, ignoresSafeAreaEdges: [])
+    }
+
+    private func headline(detail withDetail: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(title).font(BrandTokens.title).tracking(-22 * 0.015).foregroundStyle(Palette.text).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if withDetail {
+                Text(model.loaded ? detail : " ").font(.system(size: 13)).foregroundStyle(Palette.textSecondary).lineLimit(1).fixedSize()
+            }
+            switcher.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                .padding(.leading, 6)
+        }
+    }
+
+    /// Everything, or the meetings only, beside the title that it changes.
+    private var switcher: some View {
+        SegmentedSwitch(options: [(false, "Everything", nil, nil), (true, "Meetings", "video", model.meetingCount)],
+                        selection: Binding(get: { model.meetingsOnly }, set: { model.meetingsOnly = $0 }))
+            .fixedSize()
+            .guideTarget(.meetings, state)
     }
 
     private var title: String {
@@ -50,15 +75,12 @@ struct LibraryPage: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .top) {
-                        PageTitle(title, detail: model.loaded ? detail : " ")
+                    // The order of the list, just above it at the right.
+                    HStack {
                         Spacer()
-                        if model.organizer.scope != .all || !model.query.isEmpty {
-                            Button { state.library.showEverything() } label: { Label("Show everything", systemImage: "xmark") }
-                                .buttonStyle(QuietButton())
-                        }
+                        SortMenu(model: model)
                     }
-                    .padding(.horizontal, 12).padding(.bottom, 8)
+                    .padding(.horizontal, 12)
                     if model.meetingsOnly { CalendarNotice(model: state.calendar).padding(.bottom, 6) }
                     if !model.comingUp.isEmpty { comingUp }
                     if model.loaded && model.groups.isEmpty && model.short.isEmpty { empty }

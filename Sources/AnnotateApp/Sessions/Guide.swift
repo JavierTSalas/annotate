@@ -86,11 +86,17 @@ private struct GuideCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // The head of the sidebar: the mark and the name. Then the dots of the steps.
             HStack(spacing: 6) {
-                ForEach(Guide.Step.cards, id: \.self) { s in
-                    Capsule().fill(s == guide.step ? Palette.coral : Palette.stroke).frame(width: s == guide.step ? 24 : 6, height: 6)
-                }
+                BrandHead()
                 Spacer()
+                HStack(spacing: 6) {
+                    ForEach(Guide.Step.cards, id: \.self) { s in
+                        Capsule().fill(s == guide.step ? Palette.coral : Palette.stroke).frame(width: s == guide.step ? 24 : 6, height: 6)
+                    }
+                }
+                .padding(.trailing, 10)
+                .accessibilityHidden(true)
                 Button("Skip") { state.endGuide() }.buttonStyle(.plain)
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.textSecondary)
                     .help("Close the guide. Settings › General opens it again.")
@@ -102,7 +108,8 @@ private struct GuideCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline))
                 .padding(.top, 18).accessibilityHidden(true)
-            Text(title).font(BrandTokens.title).tracking(-22 * 0.015).foregroundStyle(Palette.text).padding(.top, 22)
+            // The handwritten face of the brand, as the pen writes it in the tour.
+            Text(title).font(BrandTokens.hand(26)).foregroundStyle(Palette.text).padding(.top, 20)
                 .accessibilityAddTraits(.isHeader)
             Text(text).font(BrandTokens.body).lineSpacing(3).foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 8)

@@ -874,3 +874,94 @@ struct MeetTipStep: View {
         .frame(maxWidth: .infinity)
     }
 }
+
+/// Step "Make it searchable": an abstract picture of what smart search does. Rows of words come in
+/// from a session and settle; then a lens passes over them and one word lights in coral.
+/// Still, at the found word, with Reduce Motion.
+struct IntakeAnimation: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            let t: Double = reduceMotion ? 3.4 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: IntakeDrawing.period)
+            Canvas { g, size in IntakeDrawing(t: t, size: size).draw(in: &g) }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The drawing of one frame. Small functions with plain types, so that each one type-checks fast.
+struct IntakeDrawing {
+    let t: Double
+    let size: CGSize
+
+    /// The words of each row, as widths in points.
+    static let rows: [[CGFloat]] = [[34, 58, 22, 46, 30, 64, 26], [48, 26, 70, 38, 52, 24, 40], [28, 44, 36, 60, 22, 50, 34]]
+    /// The word that the search finds: row 1, word 2.
+    static let found = (row: 1, word: 2)
+    static let height: CGFloat = 8
+    static let gap: CGFloat = 8
+
+    /// 0 to 1 over the span from `from` to `to` seconds, eased.
+    func progress(_ from: Double, _ to: Double) -> CGFloat {
+        let x = min(max((t - from) / (to - from), 0), 1)
+        return CGFloat(x * x * (3 - 2 * x))
+    }
+
+    func draw(in g: inout GraphicsContext) {
+        let top = (size.height - 3 * Self.height - 2 * 10) / 2
+        for (r, widths) in Self.rows.enumerated() {
+            let y = top + CGFloat(r) * (Self.height + 10)
+            drawRow(&g, r: r, widths: widths, y: y)
+        }
+        drawLens(&g, top: top)
+    }
+
+    private func rowWidth(_ widths: [CGFloat]) -> CGFloat { widths.reduce(0, +) + Self.gap * CGFloat(widths.count - 1) }
+
+    private func drawRow(_ g: inout GraphicsContext, r: Int, widths: [CGFloat], y: CGFloat) {
+        let start = (size.width - rowWidth(widths)) / 2
+        var x = start
+        for (w, width) in widths.enumerated() {
+            // Each word comes in from the left, one after the other, and fades in.
+            let delay = Double(r) * 0.18 + Double(w) * 0.09
+            let p = progress(delay, delay + 0.7)
+            let shift = (1 - p) * -60
+            let rect = CGRect(x: x + shift, y: y, width: width, height: Self.height)
+            let isFound = r == Self.found.row && w == Self.found.word
+            let lit = isFound ? progress(2.7, 3.0) : 0
+            let fade = 1 - progress(3.8, Self.endFade)
+            let word = BrandTokens.textTertiary.opacity(Double(0.35 * p * fade))
+            g.fill(Path(roundedRect: rect, cornerRadius: Self.height / 2), with: .color(word))
+            if lit > 0 {
+                g.fill(Path(roundedRect: rect, cornerRadius: Self.height / 2), with: .color(BrandTokens.coral.opacity(Double(lit * fade))))
+            }
+            x += width + Self.gap
+        }
+    }
+
+    /// The length of one pass, in seconds. The words fade out at its end.
+    static let period: Double = 4.2
+    static let endFade: Double = period
+
+    /// The lens: it comes in after the words, moves along the middle row and stops on the found word.
+    private func drawLens(_ g: inout GraphicsContext, top: CGFloat) {
+        let widths = Self.rows[Self.found.row]
+        let start = (size.width - rowWidth(widths)) / 2
+        var target = start
+        for w in 0..<Self.found.word { target += widths[w] + Self.gap }
+        target += widths[Self.found.word] / 2
+        let y = top + CGFloat(Self.found.row) * (Self.height + 10) + Self.height / 2
+        let move = progress(1.6, 2.7)
+        let x = start - 20 + (target - start + 20) * move
+        let show = progress(1.4, 1.7) * (1 - progress(3.8, Self.endFade))
+        guard show > 0 else { return }
+        let radius: CGFloat = 13
+        let ring = Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+        g.stroke(ring, with: .color(BrandTokens.text.opacity(Double(0.75 * show))), lineWidth: 2)
+        var handle = Path()
+        handle.move(to: CGPoint(x: x + radius * 0.7, y: y + radius * 0.7))
+        handle.addLine(to: CGPoint(x: x + radius * 1.4, y: y + radius * 1.4))
+        g.stroke(handle, with: .color(BrandTokens.text.opacity(Double(0.75 * show))), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+    }
+}

@@ -2,7 +2,7 @@ import AnnotateCore
 import AppKit
 import SwiftUI
 
-/// Step 5: each moment saves the app, the window title and the browser page.
+/// Step 7: each moment saves the app, the window title and the browser page.
 struct ContextStep: View {
     let model: OnboardingModel
 
@@ -11,7 +11,7 @@ struct ContextStep: View {
 
     var body: some View {
         StepLayout(title: "Save where you were",
-                   text: "Each moment keeps the app, the window title and the web page, so you find it again later.",
+                   text: ContextCopy.text,
                    note: note, model: model) {
             ZStack {
                 BrandTokens.ground
@@ -47,29 +47,41 @@ struct ContextStep: View {
     private var note: String? {
         if allowed { return "Done. Your moments now save the page." }
         if browsers.asking != nil { return "macOS asks now. Choose Allow." }
-        return "macOS asks once for each browser. Annotate reads the address only, and only at a moment."
+        return ContextCopy.ask
     }
 }
 
-/// A sample of what a moment saves.
+/// The words of the step, apart from the view, so that a test can read them.
+enum ContextCopy {
+    static let text = "When you mark a moment, Annotate notes what was in front of you: the app, the window and the web page. "
+        + "Later you search “the pricing page” or “Figma” and land on that moment of the recording."
+    static let ask = "For the web page, macOS asks once for each browser. Annotate reads only the address, and only when you mark a moment."
+}
+
+/// A sample of what a moment saves: the drawing, and the three facts with their names.
 private struct MomentContextSample: View {
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             thumbnail
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text("Safari").font(.system(size: 13, weight: .semibold)).foregroundStyle(BrandTokens.text)
-                    Text("Q4 planning").font(.system(size: 13)).foregroundStyle(BrandTokens.textSecondary)
-                }
-                Text("docs.google.com/presentation/…").font(BrandTokens.mono).foregroundStyle(BrandTokens.textTertiary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Moment at 12:04").font(BrandTokens.label).foregroundStyle(BrandTokens.coralText)
+                fact("App", "Safari")
+                fact("Window", "Q4 planning")
+                fact("Page", "docs.google.com/presentation/…", mono: true)
             }
-            Spacer(minLength: 8)
-            Text("04-52-13Z").font(BrandTokens.mono).foregroundStyle(BrandTokens.coralText)
+            Spacer(minLength: 0)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Example moment: Safari, Q4 planning, with its web address and time")
+        .accessibilityLabel("Example moment at 12:04: the app Safari, the window Q4 planning, and the web page")
+    }
+
+    private func fact(_ name: String, _ value: String, mono: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Text(name).font(.system(size: 12)).foregroundStyle(BrandTokens.textTertiary).frame(width: 52, alignment: .leading)
+            Text(value).font(mono ? BrandTokens.mono : .system(size: 13, weight: .medium)).foregroundStyle(BrandTokens.text).lineLimit(1)
+        }
     }
 
     private var thumbnail: some View {
