@@ -71,20 +71,31 @@ private struct SearchablePicture: View {
     var body: some View {
         ZStack {
             BrandTokens.ground
-            VStack(spacing: 8) {
-                SearchableOption(title: InsightsModel.device.label, detail: "The default. Nothing leaves this Mac.", symbol: "lock",
-                                 selected: choice == nil) { choice = nil }
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(AIProviderID.allCases, id: \.self) { (id: AIProviderID) in
-                        SearchableOption(title: id.label, detail: state(id), symbol: id.agent == nil ? "network" : "terminal",
-                                         selected: choice == id) { choice = id }
-                    }
+            // The picture of the step on top when the room allows: words go in, a search finds one.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 10) {
+                    IntakeAnimation().frame(height: 56)
+                    options
                 }
+                options
             }
             .padding(14)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Who writes for smart search")
+    }
+
+    private var options: some View {
+        VStack(spacing: 8) {
+            SearchableOption(title: InsightsModel.device.label, detail: "The default. Nothing leaves this Mac.", symbol: "lock",
+                             selected: choice == nil) { choice = nil }
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(AIProviderID.allCases, id: \.self) { (id: AIProviderID) in
+                    SearchableOption(title: id.label, detail: state(id), symbol: id.agent == nil ? "network" : "terminal",
+                                     selected: choice == id) { choice = id }
+                }
+            }
+        }
     }
 
     private func state(_ id: AIProviderID) -> String {

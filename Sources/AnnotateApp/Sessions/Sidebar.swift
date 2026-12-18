@@ -19,6 +19,10 @@ struct Sidebar: View {
             VStack(spacing: 10) {
                 SidebarTitleRow { RecordButton().guideTarget(.record, state) }
                 SearchButton { state.openSearch() }.guideTarget(.search, state)
+                HStack {
+                    MomentsFilter(state: state)
+                    Spacer(minLength: 0)
+                }
             }
             .padding(.horizontal, 14).padding(.bottom, 10)
             ScrollViewReader { list in
@@ -43,11 +47,11 @@ struct Sidebar: View {
     private var places: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
-                ForEach(LibraryOrganizer.Scope.smart, id: \.self) { scope in
+                ForEach(LibraryOrganizer.Scope.sidebar, id: \.self) { scope in
                     if ![.pinned, .openItems].contains(scope) || library.count(scope) > 0 { row(scope, library.count(scope)) }
                 }
                 group("People", library.people, all: $allPeople) { .person($0) }
-                group("Topics", library.topics, all: $allTopics) { .topic($0) }
+                topics
                 SidebarHeading("Views")
                 page("Calendar", "calendar", .calendar)
                 SidebarItem(title: "Dictionary", symbol: "character.book.closed", count: state.dictionary.newCount > 0 ? state.dictionary.newCount : nil,
@@ -87,6 +91,32 @@ struct Sidebar: View {
         SidebarItem(title: title, symbol: symbol, selected: state.page == page) { state.show(page) }.id(page)
     }
 
+    /// The topics that the person pinned. "Show all" lists every topic, and a right click pins one.
+    @ViewBuilder private var topics: some View {
+        let items = library.topics
+        if !items.isEmpty {
+            let pinned = items.filter { library.isPinned(topic: $0.name) }
+            SidebarHeading("Topics")
+            ForEach(allTopics ? items : pinned, id: \.name) { topic($0.name, $0.count) }
+            if allTopics, pinned.isEmpty {
+                Text("Right-click a topic to pin it here.").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
+                    .padding(.leading, 36).padding(.vertical, 4)
+            }
+            if !(pinned.count == items.count) {
+                Button(allTopics ? (pinned.isEmpty ? "Show less" : "Show pinned only") : "Show all \(items.count)") { allTopics.toggle() }
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.textSecondary)
+                    .padding(.leading, 34).frame(height: 26)
+            }
+        }
+    }
+
+    private func topic(_ name: String, _ count: Int) -> some View {
+        let on = library.isPinned(topic: name)
+        return row(.topic(name), count)
+            .contextMenu { Button(on ? "Unpin Topic" : "Pin Topic") { library.togglePin(topic: name) } }
+            .accessibilityAction(named: on ? "Unpin topic" : "Pin topic") { library.togglePin(topic: name) }
+    }
+
     @ViewBuilder private func group(_ title: String, _ items: [(name: String, count: Int)], all: Binding<Bool>,
                                     scope: @escaping (String) -> LibraryOrganizer.Scope) -> some View {
         if !items.isEmpty {
@@ -98,6 +128,21 @@ struct Sidebar: View {
                     .padding(.leading, 34).frame(height: 26)
             }
         }
+    }
+}
+
+/// The mark and the name, as at the head of the sidebar. The guide cards wear the same.
+struct BrandHead: View {
+    var size: CGFloat = 24
+
+    var body: some View {
+        HStack(spacing: 8) {
+            AnnotateMark(lineWidth: size * 0.133).frame(width: size, height: size)
+            Text("Annotate").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text).lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Annotate")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -140,10 +185,8 @@ struct SidebarTitleRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            AnnotateMark(lineWidth: 3.2).frame(width: 24, height: 24)
-            Text("Annotate").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
-                .lineLimit(1).fixedSize()
-                .accessibilityAddTraits(.isHeader)
+            // The mark and the name, as on the guide cards. The name never breaks in two.
+            BrandHead().fixedSize()
             // The button takes the room that is left, and picks the label that fits in it.
             trailing.frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -220,6 +263,37 @@ struct SearchButton: View {
         .onHover { hover = $0 }
         .accessibilityLabel("Search everything")
     }
+}
+
+/// "With moments" under the search: a filter of the library, on or off.
+struct MomentsFilter: View {
+    @Bindable var state: SessionsState
+    @State private var hover = false
+
+    private var on: Bool { state.page == .library && state.library.organizer.scope == .moments && state.library.query.isEmpty }
+
+    var body: some View {
+        let n = state.library.count(.moments)
+        Button { state.show(scope: on ? .all : .moments) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: on ? "checkmark" : LibraryOrganizer.Scope.moments.symbol).font(.system(size: 11, weight: .semibold))
+                Text("With moments").font(.system(size: 12, weight: .medium))
+                Text("\(n)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Palette.textTertiary)
+            }
+            .foregroundStyle(on ? Palette.coralText : Palette.textSecondary)
+            .padding(.horizontal, 10).frame(height: 26)
+            .background(Capsule().fill(ground))
+            .overlay(Capsule().strokeBorder(on ? Palette.coral.opacity(0.5) : Palette.hairline))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(on ? "Show every session" : "Show only the sessions with moments")
+        .accessibilityLabel("With moments, \(n)")
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var ground: Color { on ? Palette.selection : hover ? Palette.hover : Color.clear }
 }
 
 struct SidebarHeading: View {
