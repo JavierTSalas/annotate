@@ -91,6 +91,14 @@ public extension WorkStore {
     /// The name of the screen group of an item that came from the summary.
     static let summaryScreen = "From the summary"
 
+    /// The id of an action item for the id that an agent or a command gave. `F1` names a follow-up
+    /// of the summary: it gets its action item at the first use, and the same one after that.
+    /// Another id comes back as it is.
+    static func itemID(_ given: String, by: String? = nil, in s: AgentSession, now: UTCStamp = .now()) throws -> String {
+        guard FollowUp.index(ofID: given) != nil else { return given }
+        return try adopt(followUp: given, by: by, in: s, now: now).id
+    }
+
     /// The action item of a follow-up of the summary. It makes the item at the first call, and
     /// gives the same one after that. `ref` is `F1`, the line itself, or the id of its item.
     @discardableResult

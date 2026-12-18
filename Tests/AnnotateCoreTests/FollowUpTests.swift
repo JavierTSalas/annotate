@@ -97,6 +97,15 @@ final class FollowUpTests: XCTestCase {
         XCTAssertEqual(all[1].status, .open)
     }
 
+    func testAnItemIdStaysAndAFollowUpIdGetsItsItem() throws {
+        let s = try session()
+        XCTAssertEqual(try WorkStore.itemID("A7", in: s), "A7", "an item id is not checked here")
+        XCTAssertTrue(WorkStore.load(s).items.isEmpty)
+        XCTAssertEqual(try WorkStore.itemID("F2", by: "cli", in: s, now: now), "A1")
+        XCTAssertEqual(try WorkStore.itemID("f2", in: s, now: now), "A1")
+        XCTAssertEqual(WorkStore.load(s).items.map(\.followUp), [mail])
+    }
+
     func testOldWorkFilesStillLoad() throws {
         // work.json of before has no `follow_up` key.
         let old = #"{"schema_version":1,"session":"s","items":[{"id":"A1","title":"T","status":"open","at":"2026-12-17T23:57:00.000Z","themes":[],"created_at":"2026-12-17T23:57:00.000Z","updated_at":"2026-12-17T23:57:00.000Z","notes":[]}],"log":[]}"#

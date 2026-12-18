@@ -751,8 +751,7 @@ public final class MCPServer: Sendable {
     /// The id of an action item for the id that an agent gave. `F1` names a follow-up of the summary:
     /// it gets its action item at the first use, and the same one after that.
     private func itemID(_ given: String, in s: AgentSession) throws -> String {
-        guard FollowUp.index(ofID: given) != nil else { return given }
-        return try WorkStore.adopt(followUp: given, by: client.get(), in: s).id
+        try WorkStore.itemID(given, by: client.get(), in: s)
     }
 
     private func addItem(_ args: JSONValue) throws -> JSONValue {

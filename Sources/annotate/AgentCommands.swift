@@ -239,7 +239,8 @@ struct MCPCommand: ParsableCommand {
         Read tools: list_sessions, read_session, list_moments, read_moment, read_transcript, \
         read_timeline, read_frame, read_work, list_action_items, read_dictionary. \
         Work tools: add_action_item, update_action_item, log_work, set_summary. They write only \
-        work.json and WORK.md in a session folder. \
+        work.json and WORK.md in a session folder. An agent sees the follow-ups of the summary \
+        as F1, F2, and settles one with update_action_item: a status, a note and the link of its fix. \
         Dictionary tools: add_dictionary_term, update_dictionary_term, correct_transcript. An agent \
         cannot delete or pin a term, change a term that the person typed, or bring back a term \
         that the person ignored. `annotate dictionary changes` lists what agents changed. \
@@ -367,8 +368,15 @@ struct WorkCommand: ParsableCommand {
             if items.isEmpty { print("No action items.") }
             for group in groups {
                 print("\(group.key):")
-                group.items.forEach { print("  " + WorkMarkdown.itemLine($0)) }
+                group.items.forEach { print("  " + WorkMarkdown.itemLine($0) + (w.fix(for: $0.id)?.link.map { " · fix <\($0)>" } ?? "")) }
             }
+            // The follow-ups of the summary that no item tracks: open, with no theme.
+            guard theme == nil, st == nil || st == .open else { return }
+            let open = w.followUps(of: SessionInsights.load(folder: s.folder)).filter { $0.item == nil }
+            guard !open.isEmpty else { return }
+            print("Follow-ups of the summary, with no action item yet:")
+            open.forEach { print("  " + $0.line) }
+            print("Settle one: annotate work set <session> F1 --status done --note \"What you did\" --link <url>")
         }
     }
 
@@ -405,7 +413,7 @@ struct WorkCommand: ParsableCommand {
     struct Set: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Change an action item: status, fields, a note.")
         @Argument(help: sessionHelp) var session: String
-        @Argument(help: "The item id, for example A3.") var id: String
+        @Argument(help: "The item id, for example A3, or a follow-up of the summary, for example F1.") var id: String
         @Option(help: "open, in_progress, done or wont_do.") var status: String?
         @Option(help: "New title.") var title: String?
         @Option(help: "New detail.") var detail: String?
@@ -413,6 +421,7 @@ struct WorkCommand: ParsableCommand {
         @Option(help: "Priority.") var priority: String?
         @Option(help: "Owner.") var owner: String?
         @Option(help: "What changed or why.") var note: String?
+        @Option(help: "The commit, PR or ticket URL of the change that did it. It is logged as a fix.") var link: String?
         @Option(help: "Author of the change.") var by: String?
         @OptionGroup var screen: ScreenOptions
         @OptionGroup var root: AgentRootOption
@@ -428,7 +437,11 @@ struct WorkCommand: ParsableCommand {
             c.note = note
             c.by = by
             c.screen = screen.screen
-            do { print(WorkMarkdown.itemLine(try WorkStore.change(id, c, in: s))) } catch { throw AgentCLIError(error) }
+            do {
+                let done = try WorkStore.change(try WorkStore.itemID(id, by: by, in: s), c, fix: link, in: s)
+                print(WorkMarkdown.itemLine(done.item))
+                if let link = done.fix?.link { print("Fix logged for \(done.item.id): <\(link)>") }
+            } catch { throw AgentCLIError(error) }
         }
     }
 
@@ -437,7 +450,7 @@ struct WorkCommand: ParsableCommand {
         @Argument(help: sessionHelp) var session: String
         @Argument(help: "worked_on, fix or note.") var kind: String
         @Argument(help: "The text.") var text: String
-        @Option(help: "An action item id. Repeat for more.") var item: [String] = []
+        @Option(help: "An action item id, or a follow-up of the summary (F1). Repeat for more.") var item: [String] = []
         @Option(help: "A PR, commit or ticket URL.") var link: String?
         @Option(help: "Author of the entry.") var by: String?
         @OptionGroup var root: AgentRootOption
@@ -445,7 +458,8 @@ struct WorkCommand: ParsableCommand {
             let s = try root.open(session)
             guard let k = SessionWork.LogEntry.Kind(rawValue: kind) else { throw AgentCLIError("Kind must be worked_on, fix or note.") }
             do {
-                let e = try WorkStore.log(k, text, items: item, link: link, by: by, in: s)
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw WorkStore.Failure.empty("text") }
+                let e = try WorkStore.log(k, text, items: try item.map { try WorkStore.itemID($0, by: by, in: s) }, link: link, by: by, in: s)
                 print("Logged \(e.kind.rawValue) at \(e.at.rfc3339)")
             } catch { throw AgentCLIError(error) }
         }
