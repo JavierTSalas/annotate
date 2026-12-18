@@ -99,13 +99,27 @@ struct StepHeader: View {
     }
 }
 
+/// The line under the text of a step: plain text, a quiet hint, or a fault.
+/// Only a fault is coral, so a red line always means that something needs the person.
+enum StepNoteTone: Equatable {
+    case plain, quiet, fault
+
+    var color: Color {
+        switch self {
+        case .plain: return BrandTokens.textSecondary
+        case .quiet: return BrandTokens.textTertiary
+        case .fault: return BrandTokens.coralText
+        }
+    }
+}
+
 /// The shared layout of a step: a picture, a title, a line of text, buttons.
 struct StepLayout<Picture: View, Buttons: View>: View {
     let title: String
     let text: String
     var note: String? = nil
-    /// A hint, not a result: the quiet text colour.
-    var noteIsQuiet = false
+    /// How the note reads. Coral is for a fault alone.
+    var noteTone: StepNoteTone = .plain
     var showsBack = true
     let model: OnboardingModel
     @ViewBuilder var picture: Picture
@@ -135,7 +149,7 @@ struct StepLayout<Picture: View, Buttons: View>: View {
             if let note {
                 Text(note)
                     .font(.system(size: 13))
-                    .foregroundStyle(noteIsQuiet ? BrandTokens.textTertiary : BrandTokens.coralText)
+                    .foregroundStyle(noteTone.color)
                     .padding(.top, 6)
                     .transition(.opacity)
             }

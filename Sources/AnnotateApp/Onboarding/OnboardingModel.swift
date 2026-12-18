@@ -14,6 +14,8 @@ final class OnboardingModel {
     /// The restart did not finish in 3 s, or did not start. The step offers "Restart now".
     private(set) var restartIsSlow = false
     private(set) var driveStatus: String?
+    /// True when `driveStatus` says that the sign-in failed.
+    private(set) var driveFailed = false
     private(set) var connectingDrive = false
 
     @ObservationIgnored var onClose: (() -> Void)?
@@ -341,6 +343,7 @@ final class OnboardingModel {
         driveAttempt += 1
         connectingDrive = false
         driveStatus = nil
+        driveFailed = false
         next()
     }
 
@@ -357,6 +360,7 @@ final class OnboardingModel {
         let attempt = driveAttempt
         connectingDrive = true
         driveStatus = "Finish the sign-in in your browser. This window continues by itself."
+        driveFailed = false
         let calendar = asksForCalendar
         Task { @MainActor in
             do {
@@ -372,7 +376,8 @@ final class OnboardingModel {
             } catch {
                 guard attempt == self.driveAttempt else { return }
                 self.connectingDrive = false
-                self.driveStatus = "The sign-in did not finish. Try again, or choose Not Now."
+                self.driveStatus = "The sign-in did not finish. Try again, or choose Not now."
+                self.driveFailed = true
                 Onboarding.log.error("Google sign-in failed: \(String(describing: error), privacy: .public)")
             }
         }

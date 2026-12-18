@@ -17,8 +17,7 @@ struct ReviewView: View {
         VStack(spacing: 0) {
             ReviewHeader(model: model, state: state)
             GeometryReader { g in
-                // Beside the stage only when there is no side panel: the guide then needs room of its own.
-                let wide = g.size.width >= Self.wideWidth + (showsGuide && !state.showTranscript ? AgentGuideCard.columnWidth : 0)
+                let wide = Self.beside(g.size, guide: showsGuide, panel: state.showTranscript)
                 if wide {
                     HStack(spacing: 0) {
                         if state.showTranscript {
@@ -70,6 +69,23 @@ struct ReviewView: View {
         .accessibilityLabel("Session: \(model.entry.displayTitle)")
     }
 
+    /// The least height of the side panel below the recording: its tabs and some lines of their page.
+    static let panelMinHeight: CGFloat = 260
+    /// The least width of the recording beside the side panel.
+    static let stageMinWidth: CGFloat = 400
+
+    /// True when the side panel stands beside the recording: always in a wide window, and in a
+    /// low one too, where the panel below the recording would keep the room of one line.
+    /// With no side panel the guide stands beside the stage, so it needs the room of its own column.
+    static func beside(_ size: CGSize, guide: Bool, panel: Bool) -> Bool {
+        if size.width >= wideWidth + (guide && !panel ? AgentGuideCard.columnWidth : 0) { return true }
+        guard panel else { return false }
+        return panelHeightBelow(size.height, guide: guide) < panelMinHeight && size.width - SessionsMetrics.panelWidth >= stageMinWidth
+    }
+
+    /// The height that the side panel gets below the recording.
+    static func panelHeightBelow(_ height: CGFloat, guide: Bool) -> CGFloat { height * (1 - stageShare(height, guide: guide)) }
+
     /// The share of the height for the recording when the side panel is below it. A low window
     /// gives it more: the title, the controls and the timeline take the same room in each window.
     static func stageShare(_ height: CGFloat, guide: Bool) -> CGFloat { guide ? 0.62 : height < 620 ? 0.66 : 0.6 }
@@ -109,6 +125,7 @@ struct ReviewView: View {
 
     private var panel: some View {
         ReviewPanel(model: model, state: state, transcriptSearchFocused: $transcriptSearchFocused)
+            .place("session panel")
     }
 }
 
@@ -257,19 +274,41 @@ struct SessionFacts: View {
     let entry: LibraryEntry
     var durationMs: Int64?
 
+    /// How much the line says. A narrow recording takes the first form that fits, so no word is cut.
+    enum Form: String, CaseIterable {
+        /// "Thursday, December 17 at 4:08 PM", and the names of the people.
+        case long
+        /// "Dec 17, 4:08 PM", and the names.
+        case short
+        /// The short date, and the faces without the names. The names are in the tooltip.
+        case faces
+    }
+
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(Form.allCases, id: \.self) { line($0) }
+        }
+        .font(.system(size: 13)).foregroundStyle(Palette.textSecondary).lineLimit(1)
+        .help(entry.people.map(\.shortLabel).joined(separator: ", "))
+    }
+
+    static func date(_ stamp: UTCStamp, _ form: Form) -> String {
+        form == .long ? stamp.date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
+                      : stamp.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+    }
+
+    private func line(_ form: Form) -> some View {
         HStack(spacing: 6) {
-            Text(entry.startedAt.date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))
+            Text(Self.date(entry.startedAt, form))
             if let ms = entry.durationMs ?? durationMs, ms > 999 { Text("·"); Text(SessionsStyle.length(ms)) }
             if let provider = entry.meetingProvider { Text("·"); Text(provider) }
             if !entry.people.isEmpty {
                 Text("·")
                 PeopleStack(people: entry.people, limit: 4, size: 18)
-                Text(Self.names(entry.people))
+                if form != .faces { Text(Self.names(entry.people)) }
             }
         }
-        .font(.system(size: 13)).foregroundStyle(Palette.textSecondary).lineLimit(1)
-        .help(entry.people.map(\.shortLabel).joined(separator: ", "))
+        .place("session facts: \(form.rawValue)")
     }
 
     static func names(_ people: [LibraryPerson], limit: Int = 3) -> String {

@@ -343,7 +343,7 @@ struct HotkeyStep: View {
 
     var body: some View {
         StepLayout(title: "Your hotkey", text: "Press it now. It works anywhere, in any app.",
-                   note: recorder.error ?? saved, model: model) {
+                   note: recorder.error ?? saved, noteTone: recorder.error == nil ? .plain : .fault, model: model) {
             ZStack {
                 BrandTokens.ground
                 if recorder.isRecording { recordingCard } else { tryoutCard }
@@ -690,7 +690,8 @@ struct DriveStep: View {
     private let sample = UTCStamp.now().fileName
 
     var body: some View {
-        StepLayout(title: DriveCopy.title(model.driveOption), text: text, note: model.driveStatus, model: model) {
+        StepLayout(title: DriveCopy.title(model.driveOption), text: text, note: model.driveStatus,
+                   noteTone: model.driveFailed ? .fault : .plain, model: model) {
             DrivePicture(option: model.driveOption, localPath: localPath, sample: sample)
         } buttons: {
             DriveButtons(model: model)

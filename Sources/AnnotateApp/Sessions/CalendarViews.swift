@@ -168,7 +168,7 @@ struct CalendarWeekView: View {
                 }
                 nowLine(colWidth: colWidth)
                 ForEach(layout(), id: \.item.id) { placed in
-                    EventBlock(item: placed.item, state: state)
+                    EventBlock(item: placed.item, state: state, height: max(22, placed.height))
                         .frame(width: max(20, colWidth / CGFloat(placed.lanes) - 4), height: max(22, placed.height))
                         .offset(x: gutter + CGFloat(placed.day) * colWidth + 2 + CGFloat(placed.lane) * colWidth / CGFloat(placed.lanes),
                                 y: placed.y)
@@ -238,8 +238,22 @@ struct CalendarWeekView: View {
 struct EventBlock: View {
     let item: CalendarItem
     let state: SessionsState
+    /// The height of the block in the grid. It decides how many lines the block has.
+    var height: CGFloat = 52
     @State private var hover = false
     @State private var details = false
+
+    /// What a block shows at its height. A line of the title takes 13 points, the time 12, the inset 6.
+    enum Rows: Equatable {
+        /// One line: the title, and the time beside it where the day is wide enough for both.
+        case title
+        /// Two lines: the title and the time, or the title alone on both lines when it is too long for one.
+        case twoLines
+        /// The title on up to two lines, and the time.
+        case twoLinesAndTime
+    }
+
+    static func rows(height: CGFloat) -> Rows { height >= 45 ? .twoLinesAndTime : height >= 32 ? .twoLines : .title }
 
     var body: some View {
         Button {
@@ -247,17 +261,9 @@ struct EventBlock: View {
         } label: {
             HStack(spacing: 0) {
                 Rectangle().fill(item.isRecorded ? BrandTokens.coral : SessionsStyle.me.opacity(0.6)).frame(width: 3)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title).font(.system(size: 11, weight: .semibold)).lineLimit(2)
-                        .strikethrough(item.declined)
-                    HStack(spacing: 3) {
-                        // Beside the time, so that a narrow day shows more of the title.
-                        if item.isRecorded { Image(systemName: "record.circle").font(.system(size: 9)).foregroundStyle(Palette.coralText) }
-                        Text(time).font(.system(size: 10)).foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
-                    }
-                }
-                .foregroundStyle(item.declined ? Palette.textTertiary : Palette.text)
-                .padding(.horizontal, 5).padding(.vertical, 3)
+                lines
+                    .foregroundStyle(item.declined ? Palette.textTertiary : Palette.text)
+                    .padding(.horizontal, 5).padding(.vertical, 3)
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -277,4 +283,49 @@ struct EventBlock: View {
     }
 
     private var time: String { item.start.date.formatted(date: .omitted, time: .shortened) }
+
+    /// The text of the block. In a narrow day a long title takes the line of the time: the place
+    /// of the block in the grid already says when it is, and the tooltip has the time.
+    @ViewBuilder private var lines: some View {
+        switch Self.rows(height: height) {
+        case .twoLinesAndTime:
+            VStack(alignment: .leading, spacing: 1) {
+                title(lines: 2)
+                timeRow
+            }
+        case .twoLines:
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 1) {
+                    title(lines: 1)
+                    timeRow
+                }
+                title(lines: 2)
+            }
+        case .title:
+            // A wide day has the time beside the title. A narrow one gives the line to the title.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    title(lines: 1)
+                    timeRow
+                }
+                title(lines: 1)
+            }
+        }
+    }
+
+    private func title(lines: Int) -> some View {
+        Text(item.title).font(.system(size: 11, weight: .semibold)).lineLimit(lines)
+            .multilineTextAlignment(.leading)
+            .strikethrough(item.declined)
+            .place("event title")
+    }
+
+    private var timeRow: some View {
+        HStack(spacing: 3) {
+            // Beside the time, so that a narrow day shows more of the title.
+            if item.isRecorded { Image(systemName: "record.circle").font(.system(size: 9)).foregroundStyle(Palette.coralText) }
+            Text(time).font(.system(size: 10)).foregroundStyle(Palette.textSecondary).lineLimit(1)
+        }
+        .place("event time")
+    }
 }

@@ -33,14 +33,16 @@ struct LibraryPage: View {
     }
 
     private func headline(detail withDetail: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(title).font(BrandTokens.title).tracking(-22 * 0.015).foregroundStyle(Palette.text).lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            if withDetail {
-                Text(model.loaded ? detail : " ").font(.system(size: 13)).foregroundStyle(Palette.textSecondary).lineLimit(1).fixedSize()
+        // The title in the middle of the row, at the height that every page has it. The count
+        // shares its baseline, and the switch stands in the middle of the row too.
+        HStack(spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                PageHeading(title)
+                if withDetail {
+                    Text(model.loaded ? detail : " ").font(.system(size: 13)).foregroundStyle(Palette.textSecondary).lineLimit(1).fixedSize()
+                }
             }
-            switcher.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-                .padding(.leading, 6)
+            switcher
         }
     }
 

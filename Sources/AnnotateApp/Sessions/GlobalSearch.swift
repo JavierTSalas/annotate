@@ -522,7 +522,7 @@ struct SearchPage: View {
     var body: some View {
         VStack(spacing: 0) {
             HeaderRow(line: false, inColumn: true) {
-                Text("Search").font(BrandTokens.title).tracking(-22 * 0.015).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+                PageHeading("Search")
                 Spacer()
             }
             VStack(alignment: .leading, spacing: 10) {
