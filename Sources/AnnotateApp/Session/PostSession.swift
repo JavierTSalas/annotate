@@ -23,8 +23,15 @@ final class PostSession {
                 NoticeCenter.shared.recordingEnded(folder)
                 post?.sessionEnded(folder)
             }
-            model.session.beforeCapture = { await CuePlayer.shared.playStart() }
-            model.session.afterCapture = { CuePlayer.shared.playStop() }
+            model.session.beforeCapture = {
+                // The main window stays out of the recording.
+                SessionsWindow.hideForRecording()
+                await CuePlayer.shared.playStart()
+            }
+            model.session.afterCapture = {
+                CuePlayer.shared.playStop()
+                SessionsWindow.restoreAfterRecording()
+            }
             // The speech model takes seconds to load. Load it while the recording runs.
             model.session.onRecordingStarted = { [weak session = model.session] in
                 NoticeCenter.shared.recordingStarted(session?.folder)

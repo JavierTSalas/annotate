@@ -69,6 +69,27 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertFalse(SessionsWindow.leavesItsDesktop(visible: false, onActiveSpace: false, fullScreen: false), "a closed window just opens")
     }
 
+    /// "Recording should hide the main window": the window leaves the screen when a recording
+    /// starts, and comes back when it stops. A window that was closed stays closed.
+    func testARecordingHidesTheWindowAndTheStopBringsItBack() throws {
+        let controller = SessionsWindow(root: root, syncQueueURL: nil, live: false)
+        let window = try XCTUnwrap(controller.window)
+        defer { window.orderOut(nil) }
+        window.orderFront(nil)
+        XCTAssertTrue(window.isVisible)
+        controller.hideForRecording()
+        XCTAssertFalse(window.isVisible, "not in the video")
+        controller.restoreAfterRecording()
+        XCTAssertTrue(window.isVisible, "back after the stop")
+        controller.restoreAfterRecording()
+        XCTAssertTrue(window.isVisible, "a second stop changes nothing")
+
+        window.orderOut(nil)
+        controller.hideForRecording()
+        controller.restoreAfterRecording()
+        XCTAssertFalse(window.isVisible, "a closed window does not open at the stop")
+    }
+
     /// macOS says "has visible windows" for a window on another desktop, and for the pen bar
     /// alone. The click on the Dock icon did nothing then.
     func testAClickOnTheDockIconAlwaysAsksForTheSessions() {
