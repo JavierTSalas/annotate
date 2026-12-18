@@ -32,6 +32,10 @@ public struct SessionEvent: Codable, Sendable, Equatable {
     /// `session_ended`: for example `bar`, `menu`, `quit`, `meeting_offer`,
     /// `meeting_auto`. Absent when the caller gave none.
     public var reason: String?
+    /// On a `recording_stopped` that crash recovery wrote: the file name the
+    /// recording had before its repair changed it, for example from `.mp4`
+    /// to `.m4a` when only the audio was saved.
+    public var replaces: String?
 
     public init(type: Kind, at: UTCStamp, session: SessionManifest? = nil,
                 recording: Recording? = nil, moment: Moment? = nil, screen: ScreenContext? = nil,
@@ -220,13 +224,25 @@ public final class SessionStore {
     }
 
     private func append(_ event: SessionEvent) throws {
+        try Self.appendEvent(event, folder: folder)
+    }
+
+    /// Adds one line to `events.jsonl` and syncs it to disk. A log that a
+    /// crash cut mid-line gets a line break first, so the new line decodes.
+    public static func appendEvent(_ event: SessionEvent, folder: URL) throws {
         var line = try AnnotateJSON.encoder(pretty: false).encode(event)
         line.append(0x0A)
-        let url = folder.appendingPathComponent(Self.eventsName)
+        let url = folder.appendingPathComponent(eventsName)
+        let fm = FileManager.default
         if !fm.fileExists(atPath: url.path) { _ = fm.createFile(atPath: url.path, contents: nil) }
-        let handle = try FileHandle(forWritingTo: url)
+        let handle = try FileHandle(forUpdating: url)
         defer { try? handle.close() }
-        _ = try handle.seekToEnd()
+        let end = try handle.seekToEnd()
+        if end > 0 {
+            try handle.seek(toOffset: end - 1)
+            if try handle.read(upToCount: 1) != Data([0x0A]) { line.insert(0x0A, at: 0) }
+            _ = try handle.seekToEnd()
+        }
         try handle.write(contentsOf: line)
         try handle.synchronize()
     }
@@ -273,8 +289,15 @@ public final class SessionStore {
             case .recordingStarted:
                 if let r = event.recording { manifest.recordings.append(r) }
             case .recordingStopped:
-                if let r = event.recording, let i = manifest.recordings.firstIndex(where: { $0.file == r.file }) {
+                guard let r = event.recording else { break }
+                let old = event.replaces ?? r.file
+                if let i = manifest.recordings.firstIndex(where: { $0.file == r.file || $0.file == old }) {
                     manifest.recordings[i] = r
+                }
+                if old != r.file {
+                    for i in manifest.moments.indices where manifest.moments[i].recording == old {
+                        manifest.moments[i].recording = r.file
+                    }
                 }
             case .moment:
                 if let m = event.moment { manifest.moments.append(m) }

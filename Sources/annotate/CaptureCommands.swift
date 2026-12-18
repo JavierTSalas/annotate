@@ -42,8 +42,48 @@ private func eprint(_ text: String) {
 struct Capture: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Record the screen with system audio and microphone. Take a screenshot. Inspect a recording.",
-        subcommands: [Record.self, Screenshot.self, Inspect.self, ExtractAudio.self]
+        subcommands: [Record.self, Screenshot.self, Inspect.self, ExtractAudio.self, Recover.self]
     )
+
+    /// Repairs and closes sessions that a crash left open. The app does this at launch.
+    struct Recover: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Repair the recording of a session that a crash cut off, and close the session.")
+        @Argument(help: "A session folder. Default: every open session in the sessions folder.") var folder: String?
+        @Option(help: "The sessions folder. Default: ~/Movies/Annotate.") var root: String?
+        @Flag(help: "Print JSON.") var json = false
+
+        struct Output: Encodable {
+            var session: String
+            var recordings: [String: [String]]
+            var durationMs: Int64?
+        }
+
+        func run() async throws {
+            var reports: [CrashSalvage.Report] = []
+            if let folder {
+                guard let open = CrashRecovery.openSession(folder: folderURL(folder)) else {
+                    print("\(folder) is not open: it has a session_ended event.")
+                    return
+                }
+                reports = [try await CrashSalvage.recover(open)]
+            } else {
+                reports = await CrashSalvage.recover(root: root.map(folderURL) ?? defaultRoot())
+            }
+            let rows = reports.map { r in
+                Output(session: r.folder.lastPathComponent, recordings: r.recordings.mapValues(\.steps),
+                       durationMs: r.manifest.endedAt.map { $0.milliseconds(since: r.manifest.startedAt) })
+            }
+            if json { return try printJSON(rows) }
+            if rows.isEmpty { print("No open sessions.") }
+            for row in rows {
+                print("\(row.session): closed, \((row.durationMs ?? 0) / 1000) s")
+                for (file, steps) in row.recordings.sorted(by: { $0.key < $1.key }) {
+                    print("  \(file): \(steps.joined(separator: ", "))")
+                }
+            }
+        }
+    }
 
     struct SourceOptions: ParsableArguments {
         @Flag(help: "Use a synthetic source. It needs no screen and no permission.") var synthetic = false
@@ -83,7 +123,7 @@ struct Capture: AsyncParsableCommand {
         var sckSystemAudio = false
         @Option(help: "Video codec: hevc or h264. Default: hevc, then h264.") var codec: String?
         @Option(help: "Seconds between fragments. A killed recording keeps all but the last fragment.")
-        var fragmentSeconds: Double = 2
+        var fragmentSeconds: Double = 1
         @Option(help: "Long edge of the video, in pixels. Default: from settings (2560).") var maxLongEdge: Int?
         @Flag(help: "Print JSON.") var json = false
 

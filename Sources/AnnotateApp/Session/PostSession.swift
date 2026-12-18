@@ -1,3 +1,4 @@
+import AnnotateCapture
 import AnnotateCore
 import AnnotateDrive
 import AnnotateInsights
@@ -35,6 +36,7 @@ final class PostSession {
             // Raw audio is large. It goes after 7 days, with or without a transcript.
             let root = model.session.root
             Task.detached(priority: .utility) { RawAudio.pruneExpired(sessionsRoot: root) }
+            post.recoverCrashedSessions(root: root, open: { [weak session = model.session] in session?.folder })
         }
     }
 
@@ -74,6 +76,27 @@ final class PostSession {
             self?.pending.removeAll { $0 == folder }
             if outcome.needsKeychain, let drive = self?.driveSync(for: settings) {
                 await KeychainAccessPrompt.ask(sync: drive)
+            }
+        }
+    }
+
+    /// Repairs and closes the sessions that a crash left open, then gives
+    /// each one the normal work: transcript, notice and sync.
+    ///
+    /// Runs once at launch. A folder that changed in the last minute is left
+    /// alone, so a recording that starts meanwhile is never touched.
+    func recoverCrashedSessions(root: URL, open: @escaping @MainActor () -> URL?) {
+        Task { [weak self] in
+            let skip = Set([open()].compactMap { $0 })
+            let reports = await Task.detached(priority: .utility) {
+                await CrashSalvage.recover(root: root, excluding: skip)
+            }.value
+            for report in reports {
+                let steps = report.recordings.map { "\($0.key): \($0.value.steps.joined(separator: ", "))" }
+                PostSession.log("recovered \(report.folder.lastPathComponent) after a crash. \(steps.joined(separator: "; "))")
+                guard report.folder != open() else { continue }
+                NoticeCenter.shared.recordingEnded(report.folder)
+                self?.sessionEnded(report.folder)
             }
         }
     }

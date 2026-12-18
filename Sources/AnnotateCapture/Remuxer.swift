@@ -41,11 +41,26 @@ public enum Remuxer {
     /// box headers. Handles 64-bit sizes. A last box that runs past the end
     /// of the file is listed, and the scan stops there.
     public static func topLevelBoxes(_ url: URL) throws -> [String] {
+        try boxLayout(url).map(\.type)
+    }
+
+    /// One top-level box: its type, where it starts and where it ends.
+    public struct Box: Sendable, Equatable {
+        public var type: String
+        public var offset: UInt64
+        /// The byte after the box. Past the file size when a crash cut the box.
+        public var end: UInt64
+    }
+
+    /// The top-level MP4 boxes, in file order. Reads only the box headers.
+    /// Handles 64-bit sizes. A last box that runs past the end of the file
+    /// is listed with its declared end, and the scan stops there.
+    public static func boxLayout(_ url: URL) throws -> [Box] {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let fileSize = try handle.seekToEnd()
         var offset: UInt64 = 0
-        var types: [String] = []
+        var boxes: [Box] = []
         while offset + 8 <= fileSize {
             try handle.seek(toOffset: offset)
             guard let header = try handle.read(upToCount: 8), header.count == 8 else { break }
@@ -66,17 +81,17 @@ public enum Remuxer {
             guard size >= headerSize else {
                 throw CaptureError.writer("\(url.lastPathComponent): box '\(type)' at \(offset) has size \(size)")
             }
-            types.append(type)
             let (next, overflow) = offset.addingReportingOverflow(size)
+            boxes.append(Box(type: type, offset: offset, end: overflow ? .max : next))
             if overflow || next > fileSize { break }
             offset = next
         }
-        return types
+        return boxes
     }
 
     // MARK: - Copy
 
-    private static func remux(from source: URL, to destination: URL) async throws {
+    static func remux(from source: URL, to destination: URL) async throws {
         let asset = AVURLAsset(url: source)
         let tracks = try await asset.load(.tracks).sorted { $0.trackID < $1.trackID }
         guard !tracks.isEmpty else { throw CaptureError.writer("\(source.lastPathComponent) has no tracks") }
