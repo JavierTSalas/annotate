@@ -40,11 +40,11 @@ struct NoticesButtons: View {
         case .allowed:
             Button("Next") { model.next() }.buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
         case .denied:
-            Button("Open Settings") { NoticeCenter.shared.openSystemSettings() }.buttonStyle(QuietButtonStyle())
+            Button("Open System Settings") { NoticeCenter.shared.openSystemSettings() }.buttonStyle(QuietButtonStyle())
             Button("Next") { model.next() }.buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
         case .notAsked, .unavailable:
-            Button("Not Now") { model.next() }.buttonStyle(QuietButtonStyle())
-            Button("Turn On") { Self.turnOn(model) }.buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
+            Button("Not now") { model.next() }.buttonStyle(QuietButtonStyle())
+            Button("Turn on") { Self.turnOn(model) }.buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
         }
     }
 

@@ -14,7 +14,7 @@ struct ShareAction: Identifiable {
     let run: @MainActor (LibraryEntry) -> Void
 
     @MainActor static func forAgents() -> [ShareAction] {
-        [.init(id: "agent", title: "Copy for an AI agent", detail: "Its words and screenshots", symbol: "sparkles",
+        [.init(id: "agent", title: "Copy for an AI agent", detail: "Its words and screenshots", symbol: "terminal",
                keys: "⇧⌘C", copies: true) { SessionActions.copyForAgent($0) },
          .init(id: "path", title: "Copy file path", detail: "For an agent on this Mac", symbol: "folder",
                keys: "⌥⌘C", copies: true) { SessionActions.copyPath($0) }]

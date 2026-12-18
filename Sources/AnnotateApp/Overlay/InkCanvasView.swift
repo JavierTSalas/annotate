@@ -45,6 +45,8 @@ final class InkCanvasView: NSView {
     private var cacheSize: CGSize = .zero
     private var tracking: NSTrackingArea?
     private(set) var renderCount = 0
+    /// The style that the layers have now. `render` brings it in step with the controller.
+    private(set) var style = InkStyle.standard
 
     init(frame: NSRect, displayID: CGDirectDisplayID) {
         self.displayID = displayID
@@ -121,10 +123,23 @@ final class InkCanvasView: NSView {
         glow.lineWidth = Theme.glowWidth
         glow.shadowPath = ring.copy(strokingWithWidth: Theme.glowWidth, lineCap: .butt, lineJoin: .miter,
                                     miterLimit: 10)
-        let ink = Theme.inkWidth(displayHeight: b.height)
-        let halo = Theme.haloWidth(displayHeight: b.height)
-        for shape in [committedHalo, dimmedHalo, liveHalo] { shape.lineWidth = halo }
-        for shape in [committedInk, dimmedInk, liveInk] { shape.lineWidth = ink }
+        for shape in [committedHalo, dimmedHalo, liveHalo] { shape.lineWidth = style.haloWidth(displayHeight: b.height) }
+        for shape in [committedInk, dimmedInk, liveInk] { shape.lineWidth = style.inkWidth(displayHeight: b.height) }
+        CATransaction.commit()
+    }
+
+    /// Draws all ink in a new color and width: what is on screen and what comes after.
+    func apply(_ new: InkStyle) {
+        guard new != style else { return }
+        style = new
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let height = bounds.height
+        for shape in [committedHalo, dimmedHalo, liveHalo] { shape.lineWidth = new.haloWidth(displayHeight: height) }
+        for shape in [committedInk, dimmedInk, liveInk] {
+            shape.lineWidth = new.inkWidth(displayHeight: height)
+            shape.strokeColor = new.cg
+        }
         CATransaction.commit()
     }
 
@@ -137,6 +152,7 @@ final class InkCanvasView: NSView {
     /// plus the live stroke.
     func render() {
         renderCount += 1
+        if let now = controller?.style { apply(now) }
         let size = bounds.size
         if size != cacheSize {
             pathCache.removeAll()
@@ -292,6 +308,7 @@ final class InkCanvasView: NSView {
     func updateCursor() {
         guard let controller, controller.penOn else { return }
         let height = bounds.height
-        PenCursor.cursor(tool: controller.tool, eraserDiameter: controller.engine.config.eraserRadius * 2 * height).set()
+        PenCursor.cursor(tool: controller.tool, eraserDiameter: controller.engine.config.eraserRadius * 2 * height,
+                         ink: controller.style).set()
     }
 }

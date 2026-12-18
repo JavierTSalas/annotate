@@ -11,12 +11,14 @@ final class OnboardingModel {
 
     /// Screen Recording was found and the app is about to restart.
     private(set) var restarting = false
-    /// The restart did not finish in 3 s, or did not start. The step offers "Restart Now".
+    /// The restart did not finish in 3 s, or did not start. The step offers "Restart now".
     private(set) var restartIsSlow = false
     private(set) var driveStatus: String?
     private(set) var connectingDrive = false
 
     @ObservationIgnored var onClose: (() -> Void)?
+    /// Called after each change of the step.
+    @ObservationIgnored var onStep: (() -> Void)?
     @ObservationIgnored private var shownAt = Date()
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var finishing = false
@@ -114,6 +116,7 @@ final class OnboardingModel {
             permissions.stopSystemAudioCheck()
             PermissionGuide.close()
         }
+        onStep?()
     }
 
     private func persist() {
@@ -251,17 +254,17 @@ final class OnboardingModel {
             try? await Task.sleep(for: .milliseconds(1_200))
             let started = self.permissions.relaunch()
             if !started { Onboarding.log.error("The restart did not start") }
-            // Still here after 3 s: the quit is slow. The step offers "Restart Now".
+            // Still here after 3 s: the quit is slow. The step offers "Restart now".
             try? await Task.sleep(for: .seconds(started ? 3 : 0))
             self.restartIsSlow = true
         }
     }
 
-    /// "Restart Now": starts the new copy and ends this one, also when the quit hangs.
+    /// "Restart now": starts the new copy and ends this one, also when the quit hangs.
     func restartNow() {
         restarting = true
         persist()
-        Onboarding.log.notice("Restart Now pressed at step \(self.step.rawValue, privacy: .public)")
+        Onboarding.log.notice("Restart now pressed at step \(self.step.rawValue, privacy: .public)")
         if !permissions.relaunch(force: true) { restartIsSlow = true }
     }
 
@@ -333,7 +336,7 @@ final class OnboardingModel {
         }
     }
 
-    /// "Not Now". A sign-in that is still open in the browser can finish later and turn sync on.
+    /// "Not now". A sign-in that is still open in the browser can finish later and turn sync on.
     func skipDrive() {
         driveAttempt += 1
         connectingDrive = false

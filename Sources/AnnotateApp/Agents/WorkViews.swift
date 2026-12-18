@@ -199,10 +199,6 @@ struct WorkPanel: View {
     }
 
     @ViewBuilder private var top: some View {
-        if review.entry.isDemo == true, !state.demo.showGuide {
-            Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "wand.and.stars") }
-                .buttonStyle(QuietButton())
-        }
         if let line = work.working {
             LiveLine(text: "\(line) is working\u{2026}")
         }

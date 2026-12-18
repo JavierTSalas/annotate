@@ -93,6 +93,42 @@ final class AnnotationEngineTests: XCTestCase {
         XCTAssertEqual(moments(effects).map(\.frameToken), [1])
         XCTAssertEqual(effects.last, .inkChanged)
         XCTAssertTrue(e.document.isEmpty)
+        XCTAssertTrue(e.penArmed, "a clear of the app itself (the ink moves to another display) keeps the pen")
+    }
+
+    /// The review of build 433: "Make it so that after we clear, we're no longer in pointer
+    /// mode. I keep having to do that." Clear all of the person, on the screen, also switches
+    /// the pen off, so the next click reaches the window under the ink.
+    func testClearAllOfThePersonSwitchesThePenOffOnTheScreen() {
+        var e = armed()
+        draw(&e, at: 1_000)
+        let effects = e.clearAllAndRelease(at: 1_500)
+        XCTAssertEqual(moments(effects).map(\.frameToken), [1], "the moment closes with its ink first")
+        XCTAssertEqual(Array(effects.suffix(2)), [.inkChanged, .penChanged(false)])
+        XCTAssertTrue(e.document.isEmpty)
+        XCTAssertFalse(e.penArmed)
+        XCTAssertEqual(e.strokeBegan(at: 1_600) + e.strokeEnded(points: points(), at: 1_700), [], "no ink while the pen is off")
+        // Undo needs no pen: the cleared ink comes back, and the pen stays off.
+        XCTAssertEqual(e.undo(at: 1_800).first, .inkChanged)
+        XCTAssertEqual(e.document.strokes.count, 1)
+        XCTAssertFalse(e.penArmed)
+        // With the pen off already, and nothing to clear, nothing happens.
+        var idle = AnnotationEngine(config: .init(expiryMs: 60_000))
+        XCTAssertEqual(idle.clearAllAndRelease(at: 100), [])
+    }
+
+    /// A whiteboard and a playground exist while the pen is live: there Clear all gives a
+    /// clean page and the pen stays on.
+    func testClearAllOfThePersonKeepsThePenOnAWhiteboardAndAPlayground() {
+        for mode in [CanvasMode.whiteboard, .playground] {
+            var e = armed()
+            _ = e.setMode(mode, at: 500)
+            draw(&e, at: 1_000)
+            let effects = e.clearAllAndRelease(at: 1_500)
+            XCTAssertFalse(effects.contains(.penChanged(false)), "\(mode)")
+            XCTAssertTrue(e.penArmed, "\(mode)")
+            XCTAssertTrue(e.document.isEmpty, "\(mode)")
+        }
     }
 
     func testPenOffClosesTheMoment() {

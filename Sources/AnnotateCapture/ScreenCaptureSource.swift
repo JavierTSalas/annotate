@@ -7,7 +7,9 @@ import ScreenCaptureKit
 /// The real screen: one ScreenCaptureKit stream for one display.
 ///
 /// - Excludes the given windows (the floating bar and the wheel), so they
-///   are not in the recording. The ink overlay is not excluded.
+///   are not in the recording. The ink overlay is not excluded. A window that
+///   the app opens while it records comes into the video with `refreshFilter`
+///   (see `CaptureWindows`).
 /// - System audio excludes the audio of Annotate itself.
 /// - Microphone capture uses ScreenCaptureKit (macOS 15 or later), so screen,
 ///   system audio and microphone share the host clock.
@@ -27,6 +29,10 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
     private var meetingApps: [String] = []
     private var handler: (@Sendable (SampleBox, MediaKind) -> Void)?
     private var filter: SCContentFilter?
+    /// The windows to leave out now. `refreshFilter` can give a new list.
+    private var leftOut: [CGWindowID]
+    /// The windows of this app that the filter keeps in the video.
+    private var kept: Set<CGWindowID> = []
     private var stopError: Error?
     private var tap: SystemAudioTap?
     private var systemAudioVia = "none"
@@ -51,7 +57,38 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
                 microphoneDeviceID: String? = nil) {
         self.displayID = displayID
         self.excludedWindowIDs = excludedWindowIDs
+        self.leftOut = excludedWindowIDs
         self.microphoneDeviceID = microphoneDeviceID
+    }
+
+    /// The windows of this app that are in the video, after `start`.
+    public var keptWindowIDs: Set<CGWindowID> { locked { kept } }
+
+    /// Builds the filter again from the windows that exist now, and gives it to the running
+    /// stream. The app calls it when it shows a window that the filter does not keep: a
+    /// menu, a popover, a sheet, a new window. The stream goes on; only its filter changes.
+    /// - Parameter windowIDs: the windows to leave out, as they are now.
+    /// - Returns: the windows of this app that are in the video now, or nil when no
+    ///   recording runs or the new filter failed. The old filter then still runs.
+    public func refreshFilter(excluding windowIDs: [CGWindowID]) async -> Set<CGWindowID>? {
+        guard let stream = locked({ self.stream }) else { return nil }
+        let before = locked { () -> [CGWindowID] in
+            let old = self.leftOut
+            self.leftOut = windowIDs
+            return old
+        }
+        do {
+            let (filter, _, _) = try await makeFilter()
+            try await stream.updateContentFilter(filter)
+            return locked {
+                self.filter = filter
+                return self.kept
+            }
+        } catch {
+            locked { self.leftOut = before }
+            NSLog("Annotate: the recording kept its window filter: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// Bundle ids whose audio goes to the meeting track, after `start`.
@@ -344,7 +381,11 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
         guard let display = content.displays.first(where: { $0.displayID == wanted }) ?? (displayID == nil ? content.displays.first : nil) else {
             throw CaptureError.noDisplay(displayID)
         }
-        return (Self.displayFilter(display: display, content: content, excluding: excludedWindowIDs), content, display)
+        let leavingOut = locked { self.leftOut }
+        let windows = content.windows.map { CaptureWindows.Window(id: $0.windowID, owner: $0.owningApplication?.processID) }
+        let own = CaptureWindows.inVideo(windows: windows, of: ProcessInfo.processInfo.processIdentifier, leavingOut: Set(leavingOut))
+        locked { self.kept = own }
+        return (Self.displayFilter(display: display, content: content, excluding: leavingOut), content, display)
     }
 
     /// A filter for the whole display that leaves out some windows and keeps
@@ -359,14 +400,10 @@ public final class ScreenCaptureSource: NSObject, CaptureSource, SCStreamOutput,
     /// back as excepted windows.
     static func displayFilter(display: SCDisplay, content: SCShareableContent,
                               excluding windowIDs: [CGWindowID]) -> SCContentFilter {
-        let excluded = Set(windowIDs)
-        let owners = Set(content.windows.filter { excluded.contains($0.windowID) }
-            .compactMap { $0.owningApplication?.processID })
-        let apps = content.applications.filter { owners.contains($0.processID) }
-        let keep = content.windows.filter { window in
-            guard let pid = window.owningApplication?.processID else { return false }
-            return owners.contains(pid) && !excluded.contains(window.windowID)
-        }
+        let windows = content.windows.map { CaptureWindows.Window(id: $0.windowID, owner: $0.owningApplication?.processID) }
+        let plan = CaptureWindows.plan(windows: windows, leavingOut: Set(windowIDs))
+        let apps = content.applications.filter { plan.apps.contains($0.processID) }
+        let keep = content.windows.filter { plan.keep.contains($0.windowID) }
         return SCContentFilter(display: display, excludingApplications: apps, exceptingWindows: keep)
     }
 

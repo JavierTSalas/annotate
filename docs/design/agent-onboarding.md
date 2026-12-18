@@ -5,7 +5,7 @@ tools of `dictionary-and-cues.md`.
 
 The person's words, in short: a world-class agent onboarding. A demo, like a starting guide, with something
 funny in that first meeting; hardcode it. "You annotate, and then you can have it test to see. Your agent
-should say something like this." An empty session with a button "Add Agent Demo". Show off the agent UI
+should say something like this." An empty session with a button "Add agent demo". Show off the agent UI
 features. CTAs in the app to set it up. Super seamless.
 
 The promise to keep: **from an empty app to "my agent just did real work on a meeting" in under two

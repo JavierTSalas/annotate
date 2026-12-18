@@ -4,8 +4,12 @@ import AnnotateDrive
 import ArgumentParser
 import Foundation
 
+/// "0 KB", never "Zero KB", as in the app.
 private func bytes(_ n: Int64) -> String {
-    ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
+    let f = ByteCountFormatter()
+    f.countStyle = .file
+    f.allowsNonnumericFormatting = false
+    return f.string(fromByteCount: n)
 }
 
 private func storageManager(keepDays: Int?) throws -> StorageManager {

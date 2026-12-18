@@ -87,10 +87,10 @@ enum Onboarding {
         // A page of a window that is gone has stopped its work already.
         let model = OnboardingModel(flow: flow)
         model.onClose = { Onboarding.dismiss() }
+        model.onStep = { Onboarding.syncLift() }
         self.model = model
         attach(model, to: main.state)
-        // Stays clickable while the pen is live, for example in the hotkey step.
-        WindowLift.track(window)
+        lift(window, for: model.step)
         bringToFront()
         model.started()
         FrontHold.start(window)
@@ -110,7 +110,20 @@ enum Onboarding {
     static func mainWindowDidShow() {
         guard let model, let main = SessionsWindow.shared, main.state.onboarding === model else { return }
         model.pageShown()
-        if let window = main.window { WindowLift.track(window) }
+        if let window = main.window { lift(window, for: model.step) }
+    }
+
+    /// The step that asks the person to press the hotkey switches the pen on, and they must
+    /// still reach its buttons: only there the window goes above the ink while the pen is
+    /// live. On every other step the pen writes over the page, as over any window.
+    static func lift(_ window: NSWindow, for step: OnboardingStep?) {
+        if step == .hotkey { WindowLift.track(window) } else { WindowLift.untrack(window) }
+    }
+
+    /// Brings the level of the main window in step with the step that shows.
+    private static func syncLift() {
+        guard let model, let main = SessionsWindow.shared, main.state.onboarding === model, let window = main.window else { return }
+        lift(window, for: model.step)
     }
 
     /// Ends the page once, for Finish, Skip and `close()`.

@@ -83,6 +83,10 @@ final class OverlayManager {
         case .expired:
             if let id = controller.display { windows[id]?.canvas.fadeOutCurrentInk(duration: Theme.fadeDuration) }
             for w in windows.values { w.canvas.render() }
+        case .style:
+            // The ink on screen takes the new color and width at once, and so does the pen pointer.
+            for w in windows.values { w.canvas.apply(controller.style) }
+            if controller.penOn { windows.values.first { $0.frame.contains(NSEvent.mouseLocation) }?.canvas.updateCursor() }
         case .pen, .tool:
             let on = controller.penOn
             for w in windows.values {

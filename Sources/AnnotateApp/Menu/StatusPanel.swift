@@ -150,9 +150,10 @@ struct StatusPanelView: View {
             }
             Spacer(minLength: 4)
             if !model.build.isEmpty {
-                Text(model.build).font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Palette.textSecondary).lineLimit(1)
-                    .help("The build of Annotate that runs")
+                // "Build 433" fits beside Settings and Quit. The commit is in the tooltip.
+                Text(model.build.components(separatedBy: " · ")[0]).font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Palette.textSecondary).lineLimit(1).fixedSize()
+                    .help("\(model.build): the build of Annotate that runs")
                 Spacer(minLength: 4)
             }
             FooterButton(title: "Quit", symbol: "power", keys: "⌘Q", key: "q", action: actions.quit)

@@ -152,6 +152,126 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertTrue(Self.windowUnder(over) === m.overlays.window(for: screen.displayID))
     }
 
+    /// The review of build 433: "Make it so that after we clear, we're no longer in pointer mode.
+    /// I keep having to do that." After Clear all (the bar, the wheel, the CLI) the ink is gone,
+    /// the pen is off and the next click reaches the window under the ink.
+    func testAfterClearAllTheNextClickReachesTheWindow() async throws {
+        let m = try model()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let overlay = try XCTUnwrap(m.overlays.window(for: screen.displayID))
+        let main = NSWindow(contentRect: NSRect(x: screen.frame.midX - 90, y: screen.frame.midY - 60, width: 180, height: 120),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        main.isReleasedWhenClosed = false
+        main.orderFrontRegardless()
+        defer { main.close() }
+        let over = NSPoint(x: main.frame.midX, y: main.frame.midY)
+        let middle = NSPoint(x: screen.frame.midX, y: screen.frame.midY)
+
+        let ways: [(name: String, clear: () async -> Void)] = [
+            ("the bar", { m.controller.clearAll() }),
+            ("annotate clear", { _ = await ControlHandler(model: m).handle(ControlRequest(cmd: .clear)) }),
+            ("the wheel", {
+                // Hold the hotkey with the pen on, pick Clear all, let go.
+                m.hotkeyDriver.simulateKeyDown(at: middle)
+                m.hotkeyDriver.forceTick()
+                let angle = WheelLayout.centerAngle(of: .clearAll) * .pi / 180
+                let target = NSPoint(x: middle.x + cos(angle) * 80, y: middle.y + sin(angle) * 80)
+                m.hotkeyDriver.simulatePointer(target)
+                m.hotkeyDriver.simulateKeyUp(at: target)
+            }),
+        ]
+        for way in ways {
+            m.controller.setPen(true, display: screen.displayID)
+            drag(from: over, by: 40)
+            XCTAssertEqual(m.controller.strokes.count, 1, way.name)
+            XCTAssertTrue(Self.windowUnder(over) === overlay, "\(way.name): the ink has the mouse while the pen is on")
+            await way.clear()
+            XCTAssertTrue(m.controller.strokes.isEmpty, "\(way.name): no ink")
+            XCTAssertFalse(m.controller.penOn, "\(way.name): the pen is off")
+            XCTAssertFalse(overlay.capturesMouse, way.name)
+            XCTAssertTrue(Self.windowUnder(over) === main, "\(way.name): the click reaches the window")
+            drag(from: over, by: 40)
+            XCTAssertTrue(m.controller.strokes.isEmpty, "\(way.name): a drag after Clear all writes nothing")
+        }
+    }
+
+    /// The review of build 433, at Settings > General: "this doesn't update it right away".
+    /// The color and the width of the settings reach the pen at once: the controller, the canvas
+    /// on the screen with the ink that is there, and the frames of a recording.
+    func testInkColorAndWidthOfTheSettingsReachThePenAtOnce() async throws {
+        let m = try model()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let overlay = try XCTUnwrap(m.overlays.window(for: screen.displayID))
+        let first = AnnotateSettings()
+        XCTAssertEqual(m.controller.style, InkStyle(first), "the app starts with the ink of its settings")
+        XCTAssertEqual(m.controller.style, .standard)
+        m.controller.setPen(true, display: screen.displayID)
+        drag(from: NSPoint(x: screen.frame.midX, y: screen.frame.midY), by: 60)
+        XCTAssertEqual(m.controller.strokes.count, 1)
+
+        var green = first
+        green.inkColor = "#32D74B"
+        green.inkWidth = 12
+        m.apply(old: first, new: green)
+        defer { m.apply(old: green, new: first) }
+        let style = InkStyle(green)
+        XCTAssertEqual(style.width, 12)
+        XCTAssertEqual(m.controller.style, style)
+        XCTAssertEqual(overlay.canvas.style, style, "the canvas on the screen has it with no new stroke")
+        XCTAssertEqual(m.controller.snapshot(size: screen.frame.size, scale: 1).style, style, "and the next frame of a recording")
+        // A change of another setting leaves the ink alone.
+        var other = green
+        other.expirySeconds = 120
+        m.apply(old: green, new: other)
+        defer { m.apply(old: other, new: green) }
+        XCTAssertEqual(m.controller.style, style)
+    }
+
+    /// The review of build 433: the pen did not write on the onboarding page. Onboarding is a
+    /// page of the main window now. Only its hotkey step keeps the window above the ink, since
+    /// the person presses the hotkey there and must still reach the buttons. On every other
+    /// step the pen writes over the page, as over any window.
+    func testThePenWritesOverOnboardingExceptOnItsHotkeyStep() async throws {
+        let m = try model()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let overlay = try XCTUnwrap(m.overlays.window(for: screen.displayID))
+        let page = NSWindow(contentRect: NSRect(x: screen.frame.midX - 90, y: screen.frame.midY - 60, width: 180, height: 120),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        page.isReleasedWhenClosed = false
+        page.orderFrontRegardless()
+        defer { WindowLift.untrack(page); page.close() }
+        let over = NSPoint(x: page.frame.midX, y: page.frame.midY)
+
+        for step in OnboardingStep.allCases {
+            Onboarding.lift(page, for: step)
+            m.controller.setPen(true, display: screen.displayID)
+            // In the app the pen tells `WindowLift`. A test has no app, so it passes the state.
+            WindowLift.apply(penOn: true)
+            let before = m.controller.strokes.count
+            drag(from: over, by: 40)
+            if step == .hotkey {
+                XCTAssertEqual(page.level, Levels.bar, "the hotkey step keeps its buttons in reach")
+                XCTAssertTrue(Self.windowUnder(over) === page)
+                XCTAssertEqual(m.controller.strokes.count, before, "a click on the hotkey step writes nothing")
+            } else {
+                XCTAssertEqual(page.level, .normal, "\(step.rawValue): the page stays under the ink")
+                XCTAssertTrue(Self.windowUnder(over) === overlay, "\(step.rawValue): the ink takes the mouse over the page")
+                XCTAssertEqual(m.controller.strokes.count, before + 1, "\(step.rawValue): a drag over the page writes a stroke")
+            }
+            m.controller.setPen(false)
+            WindowLift.apply(penOn: false)
+            m.controller.clearAll()
+            XCTAssertEqual(page.level, .normal)
+        }
+        // Onboarding is over: the window is a window like any other.
+        Onboarding.lift(page, for: .hotkey)
+        Onboarding.lift(page, for: nil)
+        m.controller.setPen(true, display: screen.displayID)
+        WindowLift.apply(penOn: true)
+        XCTAssertEqual(page.level, .normal)
+        XCTAssertTrue(Self.windowUnder(over) === overlay)
+    }
+
     /// The window of the app that a click at a screen point reaches. The window server gives a
     /// click to the window of the highest level that takes the mouse, and in one level to the
     /// one in front. The windows of a test process are not on the screen, so the test applies

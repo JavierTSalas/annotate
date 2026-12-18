@@ -3,14 +3,41 @@ import SwiftUI
 // The settings as cards: a small title, a card with one row for each choice, and a
 // quiet line below. Panes stay plain `Form`s; these styles draw them.
 
+/// Where a settings form shows the note of a section.
+enum SectionNotes: Sendable {
+    /// A quiet line under the card.
+    case below
+    /// Behind a small "?" beside the title of the section. For a page with a note under each
+    /// card, where the lines together are more than the page needs to say at a glance.
+    case behindHelp
+}
+
+extension EnvironmentValues {
+    @Entry var sectionNotes: SectionNotes = .below
+}
+
 struct CardFormStyle: FormStyle {
-    func makeBody(configuration: Configuration) -> some View {
+    func makeBody(configuration: Configuration) -> some View { CardForm(configuration: configuration) }
+}
+
+private struct CardForm: View {
+    let configuration: FormStyleConfiguration
+    @Environment(\.sectionNotes) private var notes
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            ForEach(sections: configuration.content) { section in
+            Group(sections: configuration.content) { sections in
+              ForEach(Array(sections.enumerated()), id: \.element.id) { number, section in
+                // A note needs a title to stand beside.
+                let behindHelp = notes == .behindHelp && !section.header.isEmpty && !section.footer.isEmpty
                 VStack(alignment: .leading, spacing: 8) {
                     if !section.header.isEmpty {
-                        section.header.font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.textTertiary)
-                            .padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 3) {
+                            section.header.font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.textTertiary)
+                                .accessibilityAddTraits(.isHeader)
+                            if behindHelp { SectionHelp { section.footer }.place("help:\(number)") }
+                        }
+                        .padding(.horizontal, 4)
                     }
                     Card(padding: 0) {
                         VStack(alignment: .leading, spacing: 0) {
@@ -23,15 +50,40 @@ struct CardFormStyle: FormStyle {
                             }
                         }
                     }
-                    if !section.footer.isEmpty {
+                    if !section.footer.isEmpty, !behindHelp {
                         section.footer.font(.system(size: 12)).foregroundStyle(Palette.textTertiary)
                             .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
                     }
                 }
+              }
             }
         }
         .font(.system(size: 13.5))
         .foregroundStyle(Palette.text)
+    }
+}
+
+/// A small "?" beside the title of a section. A click shows the note of the section,
+/// above the mark, so that the card which the note explains stays in view.
+struct SectionHelp<Note: View>: View {
+    @ViewBuilder let note: Note
+    @State private var open = false
+    @State private var hovering = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            Image(systemName: "questionmark.circle").font(.system(size: 12, weight: .medium))
+                .foregroundStyle(open || hovering ? Palette.text : Palette.textTertiary)
+                .frame(width: 20, height: 16).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel("About this section")
+        .popover(isPresented: $open, arrowEdge: .top) {
+            note.font(.system(size: 12.5)).foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 264, alignment: .leading).padding(14)
+        }
     }
 }
 
@@ -135,6 +187,20 @@ struct ChoiceRow<Value: Hashable, Content: View>: View {
     }
 }
 
+/// Where named parts of a view are: "menu:" and the title for a choice menu, "help:" and the
+/// number of the section for its "?". Nothing reads it in the app: a test reads it to click a
+/// control, or to compare two places.
+struct Places: PreferenceKey {
+    static let defaultValue: [String: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+extension View {
+    func place(_ name: String) -> some View { anchorPreference(key: Places.self, value: .bounds) { [name: $0] } }
+}
+
 /// A pop-up menu that SwiftUI draws. The system pop-up button costs 7 to 20 ms each,
 /// and a settings page has up to four of them.
 struct ChoiceMenu<Value: Hashable, Content: View>: View {
@@ -151,7 +217,11 @@ struct ChoiceMenu<Value: Hashable, Content: View>: View {
 
     var body: some View {
         Menu {
+            // The items are the system's. A settings form sets its own switch for every toggle,
+            // and a choice of a menu is a toggle too: with that style each choice became two
+            // items, its name and an empty one, and the menu was twice as high.
             Picker(title, selection: $selection) { content }.pickerStyle(.inline).labelsHidden()
+                .toggleStyle(.automatic).labeledContentStyle(.automatic)
         } label: {
             HStack(spacing: 8) {
                 current.lineLimit(1)
@@ -166,6 +236,7 @@ struct ChoiceMenu<Value: Hashable, Content: View>: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .onHover { hovering = $0 }
         .accessibilityHint(title)
+        .place("menu:" + title)
     }
 
     /// The words of the choice that is set.

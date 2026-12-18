@@ -2,7 +2,7 @@ import AnnotateCore
 import AnnotateSpeech
 import SwiftUI
 
-/// The optional speech model. "Not Now" is a full answer: nothing asks again.
+/// The optional speech model. "Not now" is a full answer: nothing asks again.
 struct SpeechStep: View {
     let model: OnboardingModel
     private var center: SpeechModelCenter { model.speech }
@@ -45,7 +45,7 @@ private struct SpeechButtons: View {
                 .help("Stops the download. It can go on later from where it stopped.")
             next
         case .absent, .failed:
-            Button("Not Now") { model.next() }.buttonStyle(QuietButtonStyle())
+            Button("Not now") { model.next() }.buttonStyle(QuietButtonStyle())
             Button(SpeechModelCopy.button(center)) { center.download() }
                 .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
         }

@@ -39,6 +39,7 @@ final class AppModel {
         }
         self.session = session
         self.controller = controller
+        controller.style = InkStyle(settings)
         overlays = OverlayManager(controller: controller)
         wheel = WheelWindow(layout: Theme.wheelLayout)
         hotkeys = HotkeyCenter()

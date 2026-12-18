@@ -666,13 +666,20 @@ public final class SessionLibrary: @unchecked Sendable {
         return (entry, document)
     }
 
-    /// At most `radius` characters on each side of the first match.
+    /// About `radius` characters on each side of the first match, cut between words, never inside one.
+    /// The match stays near the start, so that a row of one line shows it.
     static func snippet(_ text: String, around word: String, radius: Int = 60) -> String {
-        guard !word.isEmpty, let range = text.range(of: word, options: .caseInsensitive) else {
-            return String(text.prefix(radius * 2))
+        let text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let range = word.isEmpty ? nil : text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive])
+        let from = range?.lowerBound ?? text.startIndex, to = range?.upperBound ?? text.startIndex
+        let before = range == nil ? 0 : radius / 2, after = radius * 2 - before
+        var start = text.index(from, offsetBy: -before, limitedBy: text.startIndex) ?? text.startIndex
+        var end = text.index(to, offsetBy: after, limitedBy: text.endIndex) ?? text.endIndex
+        // Whole words: start after a space, end before one.
+        if start > text.startIndex, text[text.index(before: start)] != " ", let space = text[start..<from].firstIndex(of: " ") {
+            start = text.index(after: space)
         }
-        let start = text.index(range.lowerBound, offsetBy: -radius, limitedBy: text.startIndex) ?? text.startIndex
-        let end = text.index(range.upperBound, offsetBy: radius, limitedBy: text.endIndex) ?? text.endIndex
+        if end < text.endIndex, text[end] != " ", let space = text[to..<end].lastIndex(of: " ") { end = space }
         var out = String(text[start..<end]).trimmingCharacters(in: .whitespaces)
         if start > text.startIndex { out = "…" + out }
         if end < text.endIndex { out += "…" }

@@ -51,15 +51,27 @@ struct SyncRun: Equatable, Sendable {
         }
     }
 
+    static let allSynced = "Everything is synced."
+
     /// One line for the person. Only sessions that are in Drive count as synced.
-    var message: String {
+    var message: String { message(notInDrive: 0) }
+
+    /// The line after a run. `left` counts the sessions that were never sent to Drive and that
+    /// this run did not take, for example after Allow, which sends only what waited. With one
+    /// of them the line does not say that everything is synced: the button beside it says
+    /// "Sync 11 now".
+    func message(notInDrive left: Int) -> String {
         func sessions(_ n: Int) -> String { "\(n) session\(n == 1 ? "" : "s")" }
         var parts: [String] = []
         if synced > 0 { parts.append("Synced \(sessions(synced)).") }
         if needOK > 0 { parts.append("\(sessions(needOK)) wait\(needOK == 1 ? "s" : "") for your OK to read the Google sign-in.") }
         if waiting > 0 { parts.append("\(sessions(waiting)) wait\(waiting == 1 ? "s" : "") for the network or for Google.") }
         if failed > 0 { parts.append("\(sessions(failed)) did not sync. Try again.") }
-        return parts.isEmpty ? "Everything is synced." : parts.joined(separator: " ")
+        if left > 0 {
+            let verb = left == 1 ? "is" : "are"
+            parts.append(parts.isEmpty ? "\(sessions(left)) \(verb) not in Drive yet." : "\(left) more \(verb) not in Drive yet.")
+        }
+        return parts.isEmpty ? Self.allSynced : parts.joined(separator: " ")
     }
 }
 
@@ -195,6 +207,8 @@ final class StorageModel {
         do {
             report = try await backend.report()
             status = .ready
+            // The line of an older run is no longer true when a session is not in Drive now.
+            if notice == SyncRun.allSynced, !unsynced.isEmpty { notice = nil }
         } catch {
             status = .failed("\(error)")
         }
@@ -206,6 +220,11 @@ final class StorageModel {
     /// Sessions that are not synced yet: never queued, or failed.
     var unsynced: [SessionStorage] {
         (report?.sessions ?? []).filter { $0.syncState == nil || $0.syncState == .failed }
+    }
+
+    /// The sessions that were never sent to Drive: the list of uploads has no entry for them.
+    nonisolated static func neverSent(_ report: StorageReport?) -> Int {
+        (report?.sessions ?? []).filter { $0.syncState == nil }.count
     }
 
     func freeUp(_ s: SessionStorage, force: Bool = false) {
@@ -262,7 +281,7 @@ final class StorageModel {
                 guard await backend.allow() else { return "Nothing was synced. \(GoogleSignInState.needsOKText)." }
             }
             guard let ran = try await backend.syncAll(folders: folders) else { return Self.syncOff }
-            return ran.message
+            return ran.message(notInDrive: Self.neverSent(try? await backend.report()))
         }
     }
 
@@ -270,7 +289,10 @@ final class StorageModel {
     func allow() {
         run("sync") { backend in
             guard await backend.allow() else { return nil }
-            return try await backend.syncAll(folders: [])?.message
+            // Allow sends what waited for the OK. Sessions that were never sent stay for "Sync now",
+            // and the line says so.
+            guard let ran = try await backend.syncAll(folders: []) else { return nil }
+            return ran.message(notInDrive: Self.neverSent(try? await backend.report()))
         }
     }
 
@@ -309,7 +331,11 @@ final class StorageModel {
         }
     }
 
+    /// "0 KB", never "Zero KB", so that the numbers of the page read alike.
     nonisolated static func bytes(_ n: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        f.allowsNonnumericFormatting = false
+        return f.string(fromByteCount: n)
     }
 }

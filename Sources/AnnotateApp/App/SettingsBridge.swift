@@ -46,7 +46,8 @@ extension AppModel {
         }
     }
 
-    private func apply(old: AnnotateSettings, new: AnnotateSettings) {
+    /// One change of the settings, applied to the running app.
+    func apply(old: AnnotateSettings, new: AnnotateSettings) {
         if old.expirySeconds != new.expirySeconds {
             controller.setExpiry(ms: Int64(max(0, new.expirySeconds)) * 1000)
         }
@@ -57,6 +58,8 @@ extension AppModel {
             }
         }
         if old.appearance != new.appearance { AppAppearance.apply(new.appearance) }
+        // The color and the width of General apply at once, also to the ink that is on screen.
+        if old.inkColor != new.inkColor || old.inkWidth != new.inkWidth { controller.style = InkStyle(new) }
         statusItem?.refresh()
     }
 }

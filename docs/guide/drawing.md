@@ -60,7 +60,7 @@ The bar holds six controls, in this order:
 | **Eraser** | Removes a whole stroke when you touch it |
 | **Undo** | Removes the last change. Undo also brings back ink after Clear all or after expiry. |
 | **Redo** | Puts back what Undo removed |
-| **Clear all** | Removes all ink now. Undo brings it back until your next stroke. |
+| **Clear all** | Removes all ink now, and on the screen it switches the pen off, so your next click reaches the app under it. On a whiteboard or in the playground the pen stays on. Undo brings the ink back until your next stroke. |
 
 There are no shapes, text, stickers or colors. This is deliberate.
 

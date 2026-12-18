@@ -18,6 +18,13 @@ Then your AI agent reads the meeting, does the work, and marks it done.</p>
   <a href="docs/guide/troubleshooting.md">Troubleshooting</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/sessions-dark.png">
+    <img src="docs/guide/images/sessions-light.png" alt="The Annotate window: every session by day, with the screenshot of its first moment, the people and the number of moments." width="820">
+  </picture>
+</p>
+
 ---
 
 > **Status: early build.** The app (ink, hotkey, wheel, bar, sessions window), onboarding, settings, capture, the on-device transcript, the dictionary and the MCP server for agents are merged.
@@ -43,7 +50,16 @@ Annotate has a [Model Context Protocol](https://modelcontextprotocol.io) server 
   </picture>
 </p>
 
-**Connect in one click.** Open **Settings › Agents** and press **Connect** beside Claude Code, Codex, Claude desktop, Cursor or VS Code. Or use one line:
+**Connect from the app.** Open **Agents** under Settings in the sidebar, and press **Connect** beside Claude Code, Codex, Claude desktop, Cursor or VS Code. Annotate shows the exact change to your agent's config first, and makes it when you press Connect again.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/guide/images/agent-connect-dark.png">
+    <img src="docs/guide/images/agent-connect-light.png" alt="The Agents page of Annotate: one row for each agent with Connect, the change that Connect makes for Claude Code, and Connect read-only." width="700">
+  </picture>
+</p>
+
+Or use one line:
 
 ```sh
 claude mcp add annotate -- annotate mcp

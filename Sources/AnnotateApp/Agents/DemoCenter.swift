@@ -19,8 +19,8 @@ final class DemoCenter {
     private(set) var runFailure: String?
     /// The step the person opened with a dot. Nil follows the guide.
     var viewing: AgentGuide.Step?
-    /// The guide card shows on the demo review. "Agent guide" opens it again.
-    var showGuide = true
+    /// The guide card on the demo review. Closed by default: "Agent guide" in the header opens it.
+    var showGuide = false
     /// The mark draws itself once, when the last check lights.
     private(set) var celebrating = false
     private(set) var adding = false
@@ -127,7 +127,6 @@ final class DemoCenter {
                     restartGuide()
                     keepPictures(added)
                 }
-                showGuide = true
                 await refreshLibrary()
                 await open(folder.lastPathComponent)
                 startWatching()

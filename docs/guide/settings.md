@@ -69,7 +69,7 @@ The app, the CLI and the tests read the same file. Keys use snake_case. A key th
 | `hotkey` | `ctrl+opt+a` | The hotkey chord |
 | `wheel_hold_ms` | `180` | Hold time that opens the wheel, 100 to 600 ms |
 | `ink_color` | `#FF5B45` | Ink color, `#RRGGBB` |
-| `ink_width` | `4` | Ink width, 1 to 24 pt |
+| `ink_width` | `4` | Ink width, 1 to 24. 4 is the standard stroke, which grows with the height of the display |
 | `record_system_audio` | `true` | Record the sound of the Mac |
 | `record_microphone` | `true` | Record your microphone |
 | `record_screen_context` | `true` | Save the front app, window title and browser address with each moment |

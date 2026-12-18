@@ -98,8 +98,11 @@ final class AgentOnboardingAppTests: XCTestCase {
         XCTAssertEqual(review.tab, .work, "the demo opens on the Work tab")
         XCTAssertTrue(review.tabs.contains(.work))
         XCTAssertEqual(review.review.markers.count, 4)
-        XCTAssertTrue(state.demo.showGuide)
+        XCTAssertFalse(state.demo.showGuide, "the agent guide is closed until the person opens it")
         XCTAssertTrue(state.demo.exists)
+        try await keep(host, "agent-guide-closed")
+        // "Agent guide" in the header opens it.
+        state.demo.showGuide = true
         try await keep(host, "agent-guide-look")
         // A narrow window: the guide stands beside the side panel, below the stage.
         try await keep(self.host(SessionsRootView(state: state), size: CGSize(width: 860, height: 820)), "agent-guide-look-narrow")
@@ -121,6 +124,8 @@ final class AgentOnboardingAppTests: XCTestCase {
         let host = host(SessionsRootView(state: state))
         state.startDemo()
         try await waitFor("the demo opens") { state.review?.entry.isDemo == true }
+        // The guide is closed by default; the person opens it to follow along.
+        state.demo.showGuide = true
         let review = try XCTUnwrap(state.review)
         let folder = review.entry.folder
 

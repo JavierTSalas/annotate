@@ -112,7 +112,7 @@ final class AgentGuideTests: XCTestCase {
 
         // No demo yet: the first card adds it.
         XCTAssertEqual(guide.cards[0].body, "Add the demo meeting. It is short, made up, and easy to remove.")
-        XCTAssertEqual(guide.cards[0].actions, [AgentGuide.Action(id: .addDemo, title: "Add Agent Demo", primary: true),
+        XCTAssertEqual(guide.cards[0].actions, [AgentGuide.Action(id: .addDemo, title: "Add agent demo", primary: true),
                                                 AgentGuide.Action(id: .skip, title: "Skip")])
         XCTAssertEqual(guide.cards[1].body, "No agent found on this Mac. Copy the config for your agent.")
         XCTAssertEqual(guide.cards[2].body, "Copy this prompt and give it to your agent.")
@@ -388,11 +388,11 @@ final class AgentGuideTests: XCTestCase {
     func testEachEntryPointAddsTheDemoOrOpensIt() {
         typealias Words = (title: String, body: String?, action: String, id: AgentGuide.ActionID)
         let new: [AgentGuide.Entry: Words] = [
-            .emptyLibrary: ("Try the agent demo", "Add a made-up meeting and watch your agent do real work on it.", "Add Agent Demo", .addDemo),
-            .sidebar: ("Agents", nil, "Add Agent Demo", .addDemo),
-            .settings: ("Agent demo", "A made-up meeting that shows what your agent can do with Annotate.", "Add Agent Demo", .addDemo),
+            .emptyLibrary: ("Try the agent demo", "Add a made-up meeting and watch your agent do real work on it.", "Add agent demo", .addDemo),
+            .sidebar: ("Agents", nil, "Add agent demo", .addDemo),
+            .settings: ("Agent demo", "A made-up meeting that shows what your agent can do with Annotate.", "Add agent demo", .addDemo),
             .search: ("Add the agent demo", nil, "Add the agent demo", .addDemo),
-            .onboarding: ("Meet your agent", "Add a demo meeting and let your agent work on it. You can skip this step.", "Add Agent Demo", .addDemo),
+            .onboarding: ("Meet your agent", "Add a demo meeting and let your agent work on it. You can skip this step.", "Add agent demo", .addDemo),
             .afterRecording: ("Have your agent review it", "Connect an agent first. Then it can read this meeting and write the action items.",
                               "Connect an agent", .connect),
         ]

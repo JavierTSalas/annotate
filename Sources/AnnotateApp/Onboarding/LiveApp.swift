@@ -40,8 +40,10 @@ enum LiveApp {
 ///
 /// The ink overlay sits at screen-saver level and takes every click while the
 /// pen is on. A tracked window moves one level above it for that time, and
-/// back to the normal level after. Only onboarding asks for it: its steps teach
-/// the pen. Every other window stays under the ink, so the pen writes over it.
+/// back to the normal level after. Only the hotkey step of onboarding asks for it:
+/// the person presses the hotkey there and must still reach its buttons
+/// (`Onboarding.lift`). Every other window stays under the ink, and so does the
+/// onboarding page on its other steps, so the pen writes over it.
 @MainActor
 enum WindowLift {
     private static let windows = NSHashTable<NSWindow>.weakObjects()

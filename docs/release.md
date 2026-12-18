@@ -153,7 +153,8 @@ The main line reaches the Mac without an agent, a Terminal window or a `.command
 1. `scripts/dev/stage.sh` fetches the main line head, builds it (native, release, incremental in
    `~/Library/Application Support/Annotate/Dev Builds/src`), signs it with the team identity
    and writes `Dev Builds/latest.json`. A commit that is staged or installed already is skipped.
-2. `scripts/dev/auto.sh on` runs step 1 every 2 minutes with a LaunchAgent. `off` removes it.
+2. Settings > General > Updates > **Build updates automatically**: while Annotate is open, it runs step 1
+   every 2 minutes as its own child process. No LaunchAgent, nothing in Login Items. **Check now** runs it once.
 3. Annotate reads `latest.json` every 15 s. A newer build shows as **Update ready** in the menu bar
    panel and the sidebar, with the changes since the installed build. **Restart** quits, swaps the
    app and starts the new build. Not during a recording.

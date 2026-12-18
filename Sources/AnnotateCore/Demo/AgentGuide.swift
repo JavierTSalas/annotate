@@ -409,7 +409,7 @@ public struct AgentGuide: Sendable, Equatable {
         case afterRecording = "after_recording"
     }
 
-    static let addDemoTitle = "Add Agent Demo"
+    static let addDemoTitle = "Add agent demo"
     static let openDemoTitle = "Open the agent demo"
 
     /// The words and the action of an entry point.

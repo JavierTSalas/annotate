@@ -191,7 +191,7 @@ struct DemoCallout: View {
     var body: some View {
         Card {
             HStack(spacing: 14) {
-                Image(systemName: "wand.and.stars").font(.system(size: 20, weight: .medium)).foregroundStyle(Palette.coralText).frame(width: 28)
+                Image(systemName: "play.circle").font(.system(size: 20, weight: .medium)).foregroundStyle(Palette.coralText).frame(width: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(entry.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text)

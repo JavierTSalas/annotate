@@ -52,6 +52,33 @@ final class DevBuildTests: XCTestCase {
         XCTAssertEqual(DevBuild.manifestURL(home: home).path, "/Users/me/Library/Application Support/Annotate/Dev Builds/latest.json")
     }
 
+    func testTheManifestNamesItsStageScript() throws {
+        let json = """
+        {"app": "/x/Annotate.app", "branch": "main", "build": 442, "built_at": "2026-12-18T01:02:03Z",
+         "changes": [], "commit": "f6a5cfe", "version": "0.1.0", "stage": "/src/scripts/dev/stage.sh"}
+        """
+        XCTAssertEqual(try DevBuild.decode(Data(json.utf8)).stage, "/src/scripts/dev/stage.sh")
+    }
+
+    // MARK: Old agent and log
+
+    func testTheOldAgentFileNamesItsScript() throws {
+        let doc: [String: Any] = ["Label": "app.annotate.devbuilds",
+                                  "ProgramArguments": ["/bin/bash", "/Users/me/annotate/scripts/dev/stage.sh"]]
+        let data = try PropertyListSerialization.data(fromPropertyList: doc, format: .xml, options: 0)
+        XCTAssertEqual(DevAgent.stageScript(inPlist: data), "/Users/me/annotate/scripts/dev/stage.sh")
+        XCTAssertNil(DevAgent.stageScript(inPlist: Data("nope".utf8)))
+        XCTAssertEqual(DevAgent.plistURL(home: URL(fileURLWithPath: "/Users/me")).path,
+                       "/Users/me/Library/LaunchAgents/app.annotate.devbuilds.plist")
+    }
+
+    func testTheLastLogLineSkipsCompilerNoise() {
+        let arrow = "\u{1B}[1;38;2;255;91;69m==>\u{1B}[0m "
+        let log = "\(arrow)Build f6a5cfe\nBuilding for production...\n[4/7] Write swift-version\n\(arrow)Staged build 442 (f6a5cfe) in 47 s. Annotate shows \"Update ready\".\n\n"
+        XCTAssertEqual(DevAgent.lastLine(ofLog: log), "Staged build 442 (f6a5cfe) in 47 s. Annotate shows \"Update ready\".")
+        XCTAssertNil(DevAgent.lastLine(ofLog: ""))
+    }
+
     // MARK: Swap
 
     func testTheSwapInstallsTheStagedBuildAndKeepsTheOldOne() throws {

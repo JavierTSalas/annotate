@@ -22,6 +22,7 @@ struct SettingsPaneView: View {
             case .ai: AIPane(store: store, state: state)
             case .agents: AgentsPane(store: store, state: state)
             case .permissions: PermissionsPane()
+            case .updates: Form { UpdatesSection(updates: DevUpdates.shared) }
             }
         }
         .settingsCards()
@@ -35,6 +36,11 @@ struct SettingsPaneView: View {
 private struct GeneralPane: View {
     let store: SettingsStore
     var state: SessionsState?
+
+    /// The width of a stroke on the main display, as far as the preview has room for it.
+    static func previewWidth(_ settings: AnnotateSettings, displayHeight: CGFloat? = NSScreen.main?.frame.height) -> Double {
+        min(22, Double(InkStyle(settings).inkWidth(displayHeight: displayHeight ?? 900)))
+    }
 
     static let expiryChoices: [(String, Int)] = [("15 seconds", 15), ("30 seconds", 30), ("1 minute", 60),
                                                  ("2 minutes", 120), ("5 minutes", 300), ("Never", 0)]
@@ -64,7 +70,8 @@ private struct GeneralPane: View {
                 LabeledContent("Width") {
                     HStack(spacing: 12) {
                         Slider(value: store.binding(\.inkWidth), in: 2...12, step: 1).frame(width: 160)
-                        InkPreview(color: BrandTokens.ink(store.settings), width: store.settings.inkWidth)
+                        // The stroke as the pen draws it on this display, so the preview is the true width.
+                        InkPreview(color: BrandTokens.ink(store.settings), width: Self.previewWidth(store.settings))
                             .frame(width: 72, height: 28)
                     }
                 }
@@ -370,6 +377,8 @@ private struct SessionsPane: View {
             drive
             StorageSection(store: store)
         }
+        // Four cards, each with a note: the notes are behind a "?" beside each title.
+        .environment(\.sectionNotes, .behindHelp)
     }
 
     private var shortest: Binding<Int> {
@@ -387,29 +396,34 @@ private struct SessionsPane: View {
             ChoiceRow("Hide short clips", selection: shortest) {
                 ForEach(shortChoices, id: \.1) { Text($0.0).tag($0.1) }
             }
-        } header: { Text("Library") } footer: { Text("Names, summaries and keywords are in Smart Search.") }
+        } header: { Text("Library") } footer: { Text("Names, summaries and keywords are in Smart search.") }
     }
 
     private var place: some View {
         Section {
+            // The folder and what the person can do with it, on one row: a button that stands
+            // alone on a row of its own does not say what it opens.
             LabeledContent("Folder") {
                 HStack(spacing: 8) {
                     Text(Self.abbreviated(store.settings.sessionsRootURL.path))
                         .font(.system(.body, design: .monospaced))
                         .lineLimit(1).truncationMode(.middle)
                         .help(store.settings.sessionsRootURL.path)
-                    Button("Choose…", action: chooseFolder)
+                        .place("sessions folder")
+                    Button("Open in Finder", action: reveal).help("See your sessions as folders in Finder").place("open in Finder")
+                    Button("Choose…", action: chooseFolder).help("Keep your sessions in another folder")
                 }
             }
-            HStack {
-                Spacer()
-                if store.settings.sessionsRoot != nil {
-                    Button("Use default") { store.update { $0.sessionsRoot = nil } }
+            if store.settings.sessionsRoot != nil {
+                LabeledContent {
+                    Button("Use the default folder") { store.update { $0.sessionsRoot = nil } }
+                } label: {
+                    Text("Folder of your choice")
+                    Text("The default is \(Self.abbreviated(AnnotateSettings().sessionsRootURL.path)).")
                 }
-                Button("Show in Finder", action: reveal)
             }
         } header: { Text("Where sessions live") } footer: {
-            Text("Each session is one folder: the recording, a screenshot for each moment, the transcript, and SESSION.md.")
+            Text("Each session is one folder in it: the recording, a screenshot for each moment, the transcript, and SESSION.md. Open in Finder shows them.")
         }
     }
 
@@ -455,10 +469,11 @@ private struct SessionsPane: View {
         store.update { $0.sessionsRoot = url.path }
     }
 
+    /// Opens the sessions folder in Finder, so that the person sees their sessions.
     private func reveal() {
         let url = store.settings.sessionsRootURL
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        NSWorkspace.shared.open(url)
     }
 
     static func abbreviated(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
@@ -542,9 +557,9 @@ private struct GoogleAccountRow: View {
 
     @ViewBuilder private var accountButton: some View {
         if account != nil {
-            Button("Sign Out", action: signOut).disabled(busy)
+            Button("Sign out", action: signOut).disabled(busy)
         } else {
-            Button(busy ? "Open Sign-In Again" : "Connect…", action: connect).disabled(!available)
+            Button(busy ? "Open sign-in again" : "Connect…", action: connect).disabled(!available)
         }
     }
 
@@ -675,7 +690,7 @@ struct SystemAudioRow: View {
     @ViewBuilder private var actionButton: some View {
         switch state {
         case .unknown: Button("Check") { center.startSystemAudioCheck() }
-        case .listening, .failed: Button("Open Settings") { PermissionGuide.show(.system(.systemAudio)) }
+        case .listening, .failed: Button("Open System Settings") { PermissionGuide.show(.system(.systemAudio)) }
         case .heard: EmptyView()
         }
     }
@@ -694,7 +709,7 @@ struct BrowserPermissionRow: View {
             Spacer()
             StateLabel(text: status.label, good: granted)
             if status == .denied {
-                Button("Open Settings") { PermissionGuide.show(.browsers) }
+                Button("Open System Settings") { PermissionGuide.show(.browsers) }
             } else if !granted {
                 Button("Allow") { Task { await automation.request([browser]) } }
             }
@@ -721,9 +736,55 @@ struct PermissionRow: View {
             case .granted: EmptyView()
             case .needsRestart: Button("Restart Annotate") { center.relaunch() }
             case .notAsked: Button("Allow") { Task { await center.request(kind) } }
-            case .denied: Button("Open Settings") { Task { await center.request(kind) } }
+            case .denied: Button("Open System Settings") { Task { await center.request(kind) } }
             }
         }
         
+    }
+}
+
+// MARK: Updates
+
+/// Dev builds of the main line: the running build, the switch for automatic builds, "Check now".
+private struct UpdatesSection: View {
+    let updates: DevUpdates
+
+    var body: some View {
+        Section {
+            LabeledContent("Running") {
+                Text(updates.installedText).monospacedDigit().foregroundStyle(Palette.textSecondary).textSelection(.enabled)
+            }
+            Toggle(isOn: Binding(get: { updates.automatic }, set: { updates.setAutomatic($0) })) {
+                Text("Build updates automatically")
+                Text("While Annotate is open, it checks the main line every 2 minutes and builds new versions. Nothing installs without your click.")
+            }
+            .disabled(updates.stageScript == nil)
+            if let offer = updates.offer {
+                LabeledContent {
+                    Button("Restart") { updates.install() }.buttonStyle(CoralButton(size: .small))
+                } label: {
+                    Text("Update ready")
+                    Text(offer.summary)
+                }
+            } else {
+                LabeledContent {
+                    Button(updates.checking ? "Checking…" : "Check now") { updates.checkNow() }
+                        .disabled(updates.checking || updates.stageScript == nil)
+                } label: {
+                    Text("Up to date")
+                    if let line = updates.lastLog { Text(line).lineLimit(2) }
+                }
+            }
+            if let problem = updates.problem {
+                Text(problem).font(.system(size: 12)).foregroundStyle(Palette.coralText)
+            }
+        } header: { Text("Dev builds") } footer: {
+            if updates.stageScript == nil {
+                Text("Run scripts/dev/stage.sh once from your clone of Annotate. Then this switch works.")
+            } else {
+                Text("Builds come from the main line, signed with your Developer ID. The old copy is kept.")
+            }
+        }
+        .onAppear { updates.refresh() }
     }
 }

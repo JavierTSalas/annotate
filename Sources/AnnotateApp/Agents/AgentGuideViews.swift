@@ -2,7 +2,8 @@ import AnnotateCore
 import SwiftUI
 
 /// The guide card on the demo review: four steps with progress dots, in the onboarding style.
-/// It has a place of its own in the layout (at the top of the side panel, beside it in a narrow
+/// Closed by default; "Agent guide" in the header opens it. It wears the mark and the hand of the brand.
+/// It has a place of its own in the layout (at the bottom of the side panel, beside it in a narrow
 /// window, or beside the stage with no panel), so it covers neither the title nor the drawing,
 /// the stage keeps its width, and the Work tab stays in view while the checks light up.
 /// The words, the buttons and the state of each step come from `AgentGuide`.
@@ -53,9 +54,8 @@ struct AgentGuideCard: View {
 
     private func header(_ guide: AgentGuide, _ step: AgentGuide.Step) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "wand.and.stars").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.coralText)
-                .accessibilityHidden(true)
-            Text("Agent guide").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
+            AnnotateMark(lineWidth: 2.4).frame(width: 18, height: 18).accessibilityHidden(true)
+            Text("Agent guide").font(BrandTokens.hand(16)).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
             Spacer()
             StepDots(guide: guide, shown: step) { s in demo.viewing = s }
             IconButton(symbol: "xmark", help: "Close the guide. “Agent guide” opens it again.") { demo.showGuide = false }
@@ -424,7 +424,7 @@ struct WelcomeCards: View {
                 card(symbol: "record.circle", title: "Record a meeting", detail: "Draw on your screen while you talk. Each drawing becomes a moment.",
                      button: "Start recording", coral: false) { state.perform(.record) }
                 let entry = AgentGuide.entry(.emptyLibrary, demoAdded: state.demo.exists, agentConnected: state.agentsModel.anyConnected)
-                card(symbol: "wand.and.stars", title: entry.title, detail: entry.body ?? "",
+                card(symbol: "play.circle", title: entry.title, detail: entry.body ?? "",
                      button: state.demo.adding ? "Adding…" : entry.action.title, coral: true) { state.startDemo() }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -536,7 +536,7 @@ struct AgentHeaderItems: View {
             if model.entry.isDemo == true {
                 DemoChip()
                 if !state.demo.showGuide {
-                    Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "wand.and.stars") }
+                    Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "book") }
                         .buttonStyle(QuietButton())
                 }
             }

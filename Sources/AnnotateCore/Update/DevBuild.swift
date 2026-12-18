@@ -21,9 +21,11 @@ public struct DevBuild: Codable, Equatable, Sendable {
     public var changes: [String]
     /// The staged app bundle.
     public var app: String
+    /// The `stage.sh` that made the build. The app runs it for "Check now" and the automatic switch.
+    public var stage: String?
 
     public init(version: String, build: Int, commit: String, branch: String,
-                builtAt: Date, changes: [String], app: String) {
+                builtAt: Date, changes: [String], app: String, stage: String? = nil) {
         self.version = version
         self.build = build
         self.commit = commit
@@ -31,10 +33,11 @@ public struct DevBuild: Codable, Equatable, Sendable {
         self.builtAt = builtAt
         self.changes = changes
         self.app = app
+        self.stage = stage
     }
 
     enum CodingKeys: String, CodingKey {
-        case version, build, commit, branch, changes, app
+        case version, build, commit, branch, changes, app, stage
         case builtAt = "built_at"
     }
 
@@ -132,5 +135,35 @@ public struct DevSwap: Equatable, Sendable {
             "sleep 3",
             "\(open) \(app)",
         ].joined(separator: "\n")
+    }
+}
+
+/// The LaunchAgent of an earlier version, which the app now removes, and the stage log.
+/// Annotate runs `stage.sh` itself while it is open; nothing runs in the background without it.
+public enum DevAgent {
+    public static let label = "app.annotate.devbuilds"
+
+    public static func plistURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+    }
+
+    public static func logURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        DevBuild.folder(home: home).appendingPathComponent("stage.log")
+    }
+
+    /// The `stage.sh` of an agent file. Nil when the file is missing or names no script.
+    public static func stageScript(inPlist data: Data) -> String? {
+        guard let doc = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let args = doc["ProgramArguments"] as? [String] else { return nil }
+        return args.last { $0.hasSuffix("stage.sh") }
+    }
+
+    /// The last line of the log that says something, without the color of the arrow.
+    public static func lastLine(ofLog text: String) -> String? {
+        let lines = text.split(whereSeparator: \.isNewline).map {
+            $0.replacingOccurrences(of: "\u{1B}[1;38;2;255;91;69m==>\u{1B}[0m ", with: "")
+                .trimmingCharacters(in: .whitespaces)
+        }
+        return lines.last { !$0.isEmpty && !$0.hasPrefix("[") && !$0.hasPrefix("Building for") && !$0.hasPrefix("Compiling") }
     }
 }

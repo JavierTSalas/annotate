@@ -6,7 +6,7 @@ import SwiftUI
 /// Smart search is already on, with the model of this Mac. The step shows that choice first,
 /// then the four providers side by side in the same words. A provider that sends text off this
 /// Mac shows what goes, where it goes and what never goes before its button: that button is the
-/// yes, for new sessions only. "Not Now" keeps it on this Mac. Nothing here sends a word.
+/// yes, for new sessions only. "Not now" keeps it on this Mac. Nothing here sends a word.
 struct SearchableStep: View {
     let model: OnboardingModel
     @State private var choice: AIProviderID?
@@ -55,7 +55,7 @@ enum SearchableCopy {
     }
 
     static func button(_ choice: AIProviderID?) -> String {
-        guard let id = choice else { return "Keep It on This Mac" }
+        guard let id = choice else { return "Keep it on this Mac" }
         return id.takesKey ? "Use \(id.label) Later" : "Send to \(id.label) and Turn On"
     }
 }
@@ -71,20 +71,31 @@ private struct SearchablePicture: View {
     var body: some View {
         ZStack {
             BrandTokens.ground
-            VStack(spacing: 8) {
-                SearchableOption(title: InsightsModel.device.label, detail: "The default. Nothing leaves this Mac.", symbol: "lock",
-                                 selected: choice == nil) { choice = nil }
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(AIProviderID.allCases, id: \.self) { (id: AIProviderID) in
-                        SearchableOption(title: id.label, detail: state(id), symbol: id.agent == nil ? "network" : "terminal",
-                                         selected: choice == id) { choice = id }
-                    }
+            // The picture of the step on top when the room allows: words go in, a search finds one.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 10) {
+                    IntakeAnimation().frame(height: 56)
+                    options
                 }
+                options
             }
             .padding(14)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Who writes for smart search")
+    }
+
+    private var options: some View {
+        VStack(spacing: 8) {
+            SearchableOption(title: InsightsModel.device.label, detail: "The default. Nothing leaves this Mac.", symbol: "lock",
+                             selected: choice == nil) { choice = nil }
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(AIProviderID.allCases, id: \.self) { (id: AIProviderID) in
+                    SearchableOption(title: id.label, detail: state(id), symbol: id.agent == nil ? "network" : "terminal",
+                                     selected: choice == id) { choice = id }
+                }
+            }
+        }
     }
 
     private func state(_ id: AIProviderID) -> String {
@@ -132,7 +143,7 @@ private struct SearchableButtons: View {
     let ready: Bool
 
     var body: some View {
-        Button("Not Now") { keepOnThisMac() }.buttonStyle(QuietButtonStyle())
+        Button("Not now") { keepOnThisMac() }.buttonStyle(QuietButtonStyle())
         if choice == nil {
             Button(SearchableCopy.button(nil)) { keepOnThisMac() }
                 .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)

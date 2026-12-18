@@ -13,7 +13,7 @@ struct NamesFooter: View {
             HStack(spacing: 9) {
                 Group {
                     if case .running = worker.status { ProgressView().controlSize(.mini) } else {
-                        Image(systemName: "sparkles").foregroundStyle(worker.model == .off ? Palette.textTertiary : Palette.coralText)
+                        Image(systemName: "text.magnifyingglass").foregroundStyle(worker.model == .off ? Palette.textTertiary : Palette.coralText)
                     }
                 }
                 .frame(width: 18)

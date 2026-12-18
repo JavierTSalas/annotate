@@ -213,7 +213,8 @@ struct StorageRow: View {
                 }
             }
             .frame(width: narrow ? 112 : 130, alignment: .trailing)
-            actions.frame(width: narrow ? 104 : 150, alignment: .trailing)
+            // A row with no button keeps the place of one, so the columns of all rows stand in line.
+            HStack(spacing: 0) { actions }.frame(width: narrow ? 104 : 150, alignment: .trailing)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Palette.surface : .clear))

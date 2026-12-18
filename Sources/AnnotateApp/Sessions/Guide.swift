@@ -86,11 +86,17 @@ private struct GuideCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // The head of the sidebar: the mark and the name. Then the dots of the steps.
             HStack(spacing: 6) {
-                ForEach(Guide.Step.cards, id: \.self) { s in
-                    Capsule().fill(s == guide.step ? Palette.coral : Palette.stroke).frame(width: s == guide.step ? 24 : 6, height: 6)
-                }
+                BrandHead()
                 Spacer()
+                HStack(spacing: 6) {
+                    ForEach(Guide.Step.cards, id: \.self) { s in
+                        Capsule().fill(s == guide.step ? Palette.coral : Palette.stroke).frame(width: s == guide.step ? 24 : 6, height: 6)
+                    }
+                }
+                .padding(.trailing, 10)
+                .accessibilityHidden(true)
                 Button("Skip") { state.endGuide() }.buttonStyle(.plain)
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.textSecondary)
                     .help("Close the guide. Settings › General opens it again.")
@@ -102,7 +108,8 @@ private struct GuideCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.hairline))
                 .padding(.top, 18).accessibilityHidden(true)
-            Text(title).font(BrandTokens.title).tracking(-22 * 0.015).foregroundStyle(Palette.text).padding(.top, 22)
+            // The handwritten face of the brand, as the pen writes it in the tour.
+            Text(title).font(BrandTokens.hand(26)).foregroundStyle(Palette.text).padding(.top, 20)
                 .accessibilityAddTraits(.isHeader)
             Text(text).font(BrandTokens.body).lineSpacing(3).foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
@@ -133,7 +140,7 @@ private struct GuideCard: View {
         let options: [(value: InsightsModel, title: String, symbol: String?, count: Int?)] = [
             (value: .off, title: "Off", symbol: nil, count: nil),
             (value: .device, title: "On this Mac, private", symbol: "lock", count: nil),
-            (value: .provider, title: withProvider, symbol: "sparkles", count: nil),
+            (value: .provider, title: withProvider, symbol: "network", count: nil),
         ]
         return VStack(alignment: .leading, spacing: 8) {
             SegmentedSwitch(options: options, selection: Binding(get: { model }, set: { state.chooseWriter($0) }))
@@ -369,7 +376,7 @@ private struct NamesPicture: View {
                         Text(r.1).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text).opacity(p)
                     }
                     Spacer()
-                    Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.coral).opacity(p).scaleEffect(0.6 + 0.4 * p)
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.coral).opacity(p).scaleEffect(0.6 + 0.4 * p)
                 }
                 .padding(.horizontal, 10).frame(width: 340, height: 50)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
@@ -435,7 +442,7 @@ private struct AgentPicture: View {
                 .padding(12).background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
                 VStack(alignment: .leading, spacing: 10) {
-                    Image(systemName: "sparkles").font(.system(size: 20)).foregroundStyle(Palette.coral)
+                    Image(systemName: "text.alignleft").font(.system(size: 20)).foregroundStyle(Palette.coral)
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(0..<3, id: \.self) { i in
                             HStack(spacing: 7) {
