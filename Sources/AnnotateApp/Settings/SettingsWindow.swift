@@ -64,19 +64,25 @@ enum SettingsWindow {
 struct SettingsPage: View {
     let pane: SettingsWindow.Pane
     let state: SessionsState
+    /// True while the page is scrolled down. The header then shows its line, so that a title
+    /// cut at that edge reads as a page that scrolls and not as a fault.
+    @State private var scrolled = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HeaderRow(line: false) { WindowButtonsSpace(); Spacer() }
+            HeaderRow(line: scrolled) { WindowButtonsSpace(); Spacer() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     PageTitle(pane.title, detail: pane.detail)
                     SettingsPaneView(pane: pane, store: state.settings, state: state)
                 }
                 .frame(maxWidth: 640, alignment: .leading)
-                .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 48)
+                // The room under the last card: with 48 the General page was 21 points too high
+                // for the window at its first size, and scrolled by that little.
+                .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
             }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0.5 } action: { _, now in scrolled = now }
             .id(pane)
             .fills()
         }
