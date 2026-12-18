@@ -4,7 +4,7 @@ import Foundation
 
 /// `annotate demo`: the agent demo, a short made-up meeting to try an agent on.
 ///
-/// The app has the same demo behind "Add Agent Demo". Both use `DemoSession`,
+/// The app has the same demo behind "Add agent demo". Both use `DemoSession`,
 /// so the content is the same.
 struct DemoCommand: ParsableCommand {
     static let configuration = CommandConfiguration(

@@ -53,7 +53,7 @@ private struct SmartSearchModeSection: View {
                 Text(InsightsModel.off.label).tag(InsightsModel.off)
             }
         } header: {
-            Text("Smart search")
+            Text("Names and summaries")
         } footer: {
             Text(note)
         }
@@ -266,7 +266,7 @@ private struct ConsentSection: View {
             Section {
                 LabeledContent {
                     if store.settings.aiConsent != nil {
-                        Button("Take Back") { store.update { $0.aiConsent = nil } }
+                        Button("Take back") { store.update { $0.aiConsent = nil } }
                             .help("Smart search stops sending at once. Sessions stay as they are.")
                     } else if let state, let ask = state.insights.consentRequest() {
                         Button("Review…") { state.consent = ask }

@@ -6,7 +6,7 @@ import SwiftUI
 /// Smart search is already on, with the model of this Mac. The step shows that choice first,
 /// then the four providers side by side in the same words. A provider that sends text off this
 /// Mac shows what goes, where it goes and what never goes before its button: that button is the
-/// yes, for new sessions only. "Not Now" keeps it on this Mac. Nothing here sends a word.
+/// yes, for new sessions only. "Not now" keeps it on this Mac. Nothing here sends a word.
 struct SearchableStep: View {
     let model: OnboardingModel
     @State private var choice: AIProviderID?
@@ -55,7 +55,7 @@ enum SearchableCopy {
     }
 
     static func button(_ choice: AIProviderID?) -> String {
-        guard let id = choice else { return "Keep It on This Mac" }
+        guard let id = choice else { return "Keep it on this Mac" }
         return id.takesKey ? "Use \(id.label) Later" : "Send to \(id.label) and Turn On"
     }
 }
@@ -143,7 +143,7 @@ private struct SearchableButtons: View {
     let ready: Bool
 
     var body: some View {
-        Button("Not Now") { keepOnThisMac() }.buttonStyle(QuietButtonStyle())
+        Button("Not now") { keepOnThisMac() }.buttonStyle(QuietButtonStyle())
         if choice == nil {
             Button(SearchableCopy.button(nil)) { keepOnThisMac() }
                 .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)

@@ -35,7 +35,7 @@ final class GlobalSearch {
             case .dictionary: return "character.book.closed"
             case .storage: return "externaldrive"
             case .agentDemo: return "play.rectangle"
-            case .connectAgent: return "sparkles"
+            case .connectAgent: return "terminal"
             case .guide: return "questionmark.circle"
             case .light: return "sun.max"
             case .dark: return "moon"

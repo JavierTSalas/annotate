@@ -238,7 +238,7 @@ It was checked with the official MCP Python SDK client (version 2.3.0), for the 
 
 ### Try it on the demo
 
-The demo is a made-up meeting of 80 seconds: "The Great Snack Budget Review". It has 4 moments, and each one is a real use: a wrong number on a dashboard, a typo in a button, a word that the transcript got wrong, and a decision that conflicts with a note on the screen. The app adds it with **Add Agent Demo**. The CLI does the same:
+The demo is a made-up meeting of 80 seconds: "The Great Snack Budget Review". It has 4 moments, and each one is a real use: a wrong number on a dashboard, a typo in a button, a word that the transcript got wrong, and a decision that conflicts with a note on the screen. The app adds it with **Add agent demo**. The CLI does the same:
 
 ```console
 $ annotate demo add          # writes the session, with "demo": true

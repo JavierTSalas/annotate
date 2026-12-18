@@ -44,7 +44,7 @@ enum SettingsWindow {
             case .notices: return "bell"
             case .meetings: return "video"
             case .sync: return "cloud"
-            case .ai: return "sparkles"
+            case .ai: return "text.magnifyingglass"
             case .agents: return "person.wave.2"
             case .permissions: return "hand.raised"
             case .updates: return "arrow.down.circle"

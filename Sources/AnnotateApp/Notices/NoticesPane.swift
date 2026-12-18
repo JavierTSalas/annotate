@@ -206,7 +206,7 @@ struct NotificationPermissionRow: View {
             StateLabel(text: label, good: notifier.permission == .allowed)
             switch notifier.permission {
             case .notAsked: Button("Allow") { Task { await notifier.requestPermission() } }
-            case .denied: Button("Open Settings") { notifier.openSystemSettings() }
+            case .denied: Button("Open System Settings") { notifier.openSystemSettings() }
             case .allowed, .unavailable: EmptyView()
             }
         }

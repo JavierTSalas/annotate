@@ -424,7 +424,7 @@ struct WelcomeCards: View {
                 card(symbol: "record.circle", title: "Record a meeting", detail: "Draw on your screen while you talk. Each drawing becomes a moment.",
                      button: "Start recording", coral: false) { state.perform(.record) }
                 let entry = AgentGuide.entry(.emptyLibrary, demoAdded: state.demo.exists, agentConnected: state.agentsModel.anyConnected)
-                card(symbol: "wand.and.stars", title: entry.title, detail: entry.body ?? "",
+                card(symbol: "play.circle", title: entry.title, detail: entry.body ?? "",
                      button: state.demo.adding ? "Adding…" : entry.action.title, coral: true) { state.startDemo() }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -536,7 +536,7 @@ struct AgentHeaderItems: View {
             if model.entry.isDemo == true {
                 DemoChip()
                 if !state.demo.showGuide {
-                    Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "wand.and.stars") }
+                    Button { state.demo.showGuide = true } label: { Label("Agent guide", systemImage: "book") }
                         .buttonStyle(QuietButton())
                 }
             }

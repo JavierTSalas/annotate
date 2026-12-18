@@ -113,7 +113,7 @@ struct DictionaryView: View {
     @ViewBuilder private var empty: some View {
         switch model.tab {
         case .new:
-            EmptyMessage(symbol: "sparkles", title: "No new words",
+            EmptyMessage(symbol: "character.book.closed", title: "No new words",
                          detail: "A word seen in two sessions, or on screen and in speech, shows here for you to accept or ignore.")
         case .ignored:
             EmptyMessage(symbol: "eye.slash", title: "Nothing ignored", detail: "An ignored word never comes back by itself.")
@@ -149,7 +149,7 @@ struct DictionaryView: View {
         return ScrollView {
             LazyVStack(spacing: 2) {
                 if rows.isEmpty {
-                    EmptyMessage(symbol: "sparkles", title: "No changes by agents",
+                    EmptyMessage(symbol: "character.book.closed", title: "No changes by agents",
                                  detail: "When an agent adds a word or fixes a transcript, it shows here with its reason, and you can undo it.")
                 }
                 ForEach(rows) { ChangeRow(change: $0, model: model, onOpenSession: onOpenSession) }

@@ -27,7 +27,7 @@ struct ContextStep: View {
                     .buttonStyle(CoralButtonStyle())
                     .keyboardShortcut(.defaultAction)
             } else {
-                Button("Not Now") { model.skipBrowsers() }.buttonStyle(QuietButtonStyle())
+                Button("Not now") { model.skipBrowsers() }.buttonStyle(QuietButtonStyle())
                 Button(primaryTitle) { model.allowBrowsers() }
                     .buttonStyle(CoralButtonStyle())
                     .keyboardShortcut(.defaultAction)

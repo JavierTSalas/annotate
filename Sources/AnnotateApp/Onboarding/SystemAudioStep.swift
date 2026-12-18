@@ -76,7 +76,7 @@ private struct SystemAudioButtons: View {
     var body: some View {
         switch state {
         case .unknown:
-            Button("Not Now") { model.next() }.buttonStyle(QuietButtonStyle())
+            Button("Not now") { model.next() }.buttonStyle(QuietButtonStyle())
             Button("Allow System Audio") { model.allowSystemAudio() }
                 .buttonStyle(CoralButtonStyle())
                 .keyboardShortcut(.defaultAction)

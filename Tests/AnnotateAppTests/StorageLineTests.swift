@@ -28,6 +28,13 @@ final class StorageLineTests: XCTestCase {
         for _ in 0..<300 where model.busy["sync"] != nil { try await Task.sleep(for: .milliseconds(10)) }
     }
 
+    /// The page showed "Zero KB" beside "175.5 MB". Each size is a number.
+    func testSizesAreNumbersAlsoWhenTheyAreZero() {
+        XCTAssertFalse(StorageModel.bytes(0).contains("Zero"), StorageModel.bytes(0))
+        XCTAssertTrue(StorageModel.bytes(0).hasPrefix("0"), StorageModel.bytes(0))
+        XCTAssertTrue(StorageModel.bytes(9_200_000).hasSuffix("MB"), StorageModel.bytes(9_200_000))
+    }
+
     func testTheLineCountsTheSessionsThatAreNotInDrive() {
         XCTAssertEqual(SyncRun().message(notInDrive: 0), "Everything is synced.")
         XCTAssertEqual(SyncRun().message(notInDrive: 11), "11 sessions are not in Drive yet.")

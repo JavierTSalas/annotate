@@ -438,7 +438,7 @@ final class PermissionCenter {
     }
 
     /// Starts the helper that opens the new copy when this process ends.
-    /// One helper for each start command: a second "Restart Now" must not start a second copy.
+    /// One helper for each start command: a second "Restart now" must not start a second copy.
     private func startRestartHelper(start: String) -> Bool {
         if let helper = restartHelper, helper.isRunning {
             if restartCommand == start {

@@ -140,7 +140,7 @@ private struct GuideCard: View {
         let options: [(value: InsightsModel, title: String, symbol: String?, count: Int?)] = [
             (value: .off, title: "Off", symbol: nil, count: nil),
             (value: .device, title: "On this Mac, private", symbol: "lock", count: nil),
-            (value: .provider, title: withProvider, symbol: "sparkles", count: nil),
+            (value: .provider, title: withProvider, symbol: "network", count: nil),
         ]
         return VStack(alignment: .leading, spacing: 8) {
             SegmentedSwitch(options: options, selection: Binding(get: { model }, set: { state.chooseWriter($0) }))
@@ -376,7 +376,7 @@ private struct NamesPicture: View {
                         Text(r.1).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text).opacity(p)
                     }
                     Spacer()
-                    Image(systemName: "sparkle").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.coral).opacity(p).scaleEffect(0.6 + 0.4 * p)
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.coral).opacity(p).scaleEffect(0.6 + 0.4 * p)
                 }
                 .padding(.horizontal, 10).frame(width: 340, height: 50)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.surface))
@@ -442,7 +442,7 @@ private struct AgentPicture: View {
                 .padding(12).background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
                 VStack(alignment: .leading, spacing: 10) {
-                    Image(systemName: "sparkles").font(.system(size: 20)).foregroundStyle(Palette.coral)
+                    Image(systemName: "text.alignleft").font(.system(size: 20)).foregroundStyle(Palette.coral)
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(0..<3, id: \.self) { i in
                             HStack(spacing: 7) {

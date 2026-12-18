@@ -186,9 +186,6 @@ struct EditableTitle: View {
                         Text(entry.displayTitle).font(BrandTokens.title).tracking(-22 * 0.015)
                             .foregroundStyle(Palette.text).lineLimit(2).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
-                        if let why = entry.titleSource.explanation {
-                            Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.textTertiary).help(why)
-                        }
                         Image(systemName: "pencil").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.textTertiary)
                             .opacity(hover ? 1 : 0)
                     }
@@ -196,7 +193,7 @@ struct EditableTitle: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hover = $0 }
-                .help("Click to rename")
+                .help(entry.titleSource.explanation.map { "\($0). Click to rename." } ?? "Click to rename")
                 .accessibilityLabel("\(entry.displayTitle). \(entry.titleSource.explanation ?? "")")
                 .accessibilityHint("Renames the session")
             }
@@ -803,7 +800,7 @@ struct SummaryPanel: View {
     @ViewBuilder private var missing: some View {
         let writing = state.insights.current == e.id
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "sparkles").foregroundStyle(Palette.coralText).frame(width: 18)
+            Image(systemName: "text.alignleft").foregroundStyle(Palette.coralText).frame(width: 18)
             VStack(alignment: .leading, spacing: 8) {
                 Text(writing ? "Writing the summary…"
                      : state.insights.model == .off ? "Annotate can write a name and a summary for each session."

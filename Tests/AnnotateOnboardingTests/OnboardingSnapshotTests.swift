@@ -390,7 +390,7 @@ final class OnboardingSnapshotTests: XCTestCase {
         let pane = try render(SettingsPaneView(pane: .permissions, store: SettingsStore.shared), size: nil, appearance: .aqua)
         try keep(pane, name: "settings-permissions-audio-heard.png")
 
-        // "Not Now" and Next never wait for the proof.
+        // "Not now" and Next never wait for the proof.
         center.showSystemAudio(.unknown)
         model.next()
         XCTAssertEqual(model.step, .speech)

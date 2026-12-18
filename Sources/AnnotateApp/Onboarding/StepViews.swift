@@ -353,7 +353,7 @@ struct HotkeyStep: View {
                 Button("Cancel") { stopRecording() }.buttonStyle(QuietButtonStyle())
             } else {
                 Button { startRecording() } label: {
-                    Label("Change Shortcut", systemImage: "keyboard")
+                    Label("Change shortcut", systemImage: "keyboard")
                 }
                 .buttonStyle(QuietButtonStyle())
             }
@@ -538,7 +538,7 @@ enum ScreenRecordingCopy {
     }
 }
 
-/// The buttons of the Screen Recording step. A restart that takes more than 3 s offers "Restart Now".
+/// The buttons of the Screen Recording step. A restart that takes more than 3 s offers "Restart now".
 private struct ScreenRecordingButtons: View {
     let model: OnboardingModel
     let status: PermissionStatus
@@ -546,7 +546,7 @@ private struct ScreenRecordingButtons: View {
 
     var body: some View {
         if model.restarting {
-            if model.restartIsSlow { restartButton("Restart Now") }
+            if model.restartIsSlow { restartButton("Restart now") }
         } else if status == .granted {
             Button("Next") { model.next() }
                 .buttonStyle(CoralButtonStyle())
@@ -610,7 +610,7 @@ struct MicrophoneStep: View {
                 Button("Open System Settings") { model.allowMicrophone() }
                     .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
             default:
-                Button("Allow microphone") { model.allowMicrophone() }
+                Button("Allow Microphone") { model.allowMicrophone() }
                     .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
             }
         }
@@ -744,7 +744,7 @@ enum DriveCopy {
     static func primary(_ option: DriveOption, connecting: Bool, syncIsOn: Bool) -> String {
         switch option {
         case .connected: return syncIsOn ? "Continue" : "Use Google Drive"
-        case .signIn: return connecting ? "Open Sign-In Again" : "Connect Google Drive"
+        case .signIn: return connecting ? "Open sign-in again" : "Connect Google Drive"
         case .folder: return "Use Drive Folder"
         case .localOnly: return "Continue"
         }
@@ -761,7 +761,7 @@ private struct DriveButtons: View {
                 .buttonStyle(QuietButtonStyle())
                 .help("Opens the download page of Google Drive for desktop.")
         } else {
-            Button("Not Now") { model.skipDrive() }.buttonStyle(QuietButtonStyle())
+            Button("Not now") { model.skipDrive() }.buttonStyle(QuietButtonStyle())
         }
         Button(primaryTitle) { model.connectDrive() }
             .buttonStyle(CoralButtonStyle())

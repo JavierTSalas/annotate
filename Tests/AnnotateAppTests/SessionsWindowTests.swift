@@ -761,7 +761,7 @@ final class SessionsWindowTests: XCTestCase {
         state.show(.calendar)
         try snap(state, "calendar-needs-ok")
 
-        // "Not Now": the page still shows the Allow button.
+        // "Not now": the page still shows the Allow button.
         state.calendar.allow()
         for _ in 0..<100 where state.calendar.asking { try await Task.sleep(for: .milliseconds(10)) }
         asked = await lock.asked
@@ -794,7 +794,7 @@ final class SessionsWindowTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
             for _ in 0..<200 where state.storage.busy["sync"] != nil { try await Task.sleep(for: .milliseconds(10)) }
         }
-        // "Sync now" asks first. "Not Now": nothing runs, and the page says why.
+        // "Sync now" asks first. "Not now": nothing runs, and the page says why.
         state.storage.syncAll()
         try await settled()
         calls = await fake.calls.value

@@ -396,7 +396,7 @@ private struct SessionsPane: View {
             ChoiceRow("Hide short clips", selection: shortest) {
                 ForEach(shortChoices, id: \.1) { Text($0.0).tag($0.1) }
             }
-        } header: { Text("Library") } footer: { Text("Names, summaries and keywords are in Smart Search.") }
+        } header: { Text("Library") } footer: { Text("Names, summaries and keywords are in Smart search.") }
     }
 
     private var place: some View {
@@ -557,9 +557,9 @@ private struct GoogleAccountRow: View {
 
     @ViewBuilder private var accountButton: some View {
         if account != nil {
-            Button("Sign Out", action: signOut).disabled(busy)
+            Button("Sign out", action: signOut).disabled(busy)
         } else {
-            Button(busy ? "Open Sign-In Again" : "Connect…", action: connect).disabled(!available)
+            Button(busy ? "Open sign-in again" : "Connect…", action: connect).disabled(!available)
         }
     }
 
@@ -690,7 +690,7 @@ struct SystemAudioRow: View {
     @ViewBuilder private var actionButton: some View {
         switch state {
         case .unknown: Button("Check") { center.startSystemAudioCheck() }
-        case .listening, .failed: Button("Open Settings") { PermissionGuide.show(.system(.systemAudio)) }
+        case .listening, .failed: Button("Open System Settings") { PermissionGuide.show(.system(.systemAudio)) }
         case .heard: EmptyView()
         }
     }
@@ -709,7 +709,7 @@ struct BrowserPermissionRow: View {
             Spacer()
             StateLabel(text: status.label, good: granted)
             if status == .denied {
-                Button("Open Settings") { PermissionGuide.show(.browsers) }
+                Button("Open System Settings") { PermissionGuide.show(.browsers) }
             } else if !granted {
                 Button("Allow") { Task { await automation.request([browser]) } }
             }
@@ -736,7 +736,7 @@ struct PermissionRow: View {
             case .granted: EmptyView()
             case .needsRestart: Button("Restart Annotate") { center.relaunch() }
             case .notAsked: Button("Allow") { Task { await center.request(kind) } }
-            case .denied: Button("Open Settings") { Task { await center.request(kind) } }
+            case .denied: Button("Open System Settings") { Task { await center.request(kind) } }
             }
         }
         
@@ -778,7 +778,7 @@ private struct UpdatesSection: View {
             if let problem = updates.problem {
                 Text(problem).font(.system(size: 12)).foregroundStyle(Palette.coralText)
             }
-        } header: { Text("Updates") } footer: {
+        } header: { Text("Dev builds") } footer: {
             if updates.stageScript == nil {
                 Text("Run scripts/dev/stage.sh once from your clone of Annotate. Then this switch works.")
             } else {

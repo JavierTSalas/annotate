@@ -30,7 +30,7 @@ final class OnboardingFlowTests: XCTestCase {
         var flow = OnboardingFlow(start: .microphone)
         flow.advance()
         XCTAssertEqual(flow.step, .systemAudio)
-        // "Not Now" moves on without the proof.
+        // "Not now" moves on without the proof.
         flow.advance()
         XCTAssertEqual(flow.step, .speech)
         flow.back()
@@ -42,7 +42,7 @@ final class OnboardingFlowTests: XCTestCase {
 
     func testTheSpeechModelIsOfferedOnceAndPassedOverWhenItIsThere() {
         var flow = OnboardingFlow(start: .speech)
-        // "Not Now" is a full answer.
+        // "Not now" is a full answer.
         flow.advance()
         XCTAssertEqual(flow.step, .context)
         // A download that ends on a later step changes nothing there.

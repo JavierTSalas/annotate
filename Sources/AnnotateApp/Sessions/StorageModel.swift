@@ -331,7 +331,11 @@ final class StorageModel {
         }
     }
 
+    /// "0 KB", never "Zero KB", so that the numbers of the page read alike.
     nonisolated static func bytes(_ n: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        f.allowsNonnumericFormatting = false
+        return f.string(fromByteCount: n)
     }
 }

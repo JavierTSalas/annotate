@@ -291,7 +291,7 @@ struct SessionRow: View {
                 Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Palette.coralText).accessibilityLabel("Pinned")
             }
             Text(Highlighter.mark(e.displayTitle, words: words)).font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.text).lineLimit(1).help(e.displayTitle)
+                .foregroundStyle(Palette.text).lineLimit(1).help(titleHelp)
             if e.isDemo == true { Chip(text: "Demo", strong: false) }
             if e.keptFromAI == true {
                 Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(Palette.textTertiary)
@@ -305,9 +305,13 @@ struct SessionRow: View {
     @ViewBuilder private var source: some View {
         if state.insights.current == e.id {
             Text("Naming…").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
-        } else if let why = e.titleSource.explanation, e.titleSource != .time {
-            Image(systemName: "sparkle").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.textTertiary).help(why)
         }
+    }
+
+    /// The title, and where it comes from when Annotate wrote it.
+    private var titleHelp: String {
+        guard let why = e.titleSource.explanation, e.titleSource != .time else { return e.displayTitle }
+        return "\(e.displayTitle)\n\(why)"
     }
 
     /// The match while searching, else what it was about.
