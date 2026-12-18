@@ -84,6 +84,26 @@ final class StorageLineTests: XCTestCase {
         XCTAssertEqual(model.notice, "Synced 2 sessions.")
     }
 
+    /// The review pictures of build 433: a row with no button (a session that is not in Drive
+    /// yet) had its columns 164 points further right than the rows above it. The place of the
+    /// button is kept when a row has none, so the columns of all rows stand in line.
+    func testARowWithNoButtonKeepsItsColumns() async throws {
+        let report = try await ChangingStorage(done: 1, neverSent: 1).report()
+        let synced = try XCTUnwrap(report.sessions.first), notSent = try XCTUnwrap(report.sessions.last)
+        XCTAssertEqual(synced.syncState, .done)
+        XCTAssertNil(notSent.syncState)
+        func width(_ storage: SessionStorage, narrow: Bool) -> CGFloat {
+            let row = StorageRow(storage: storage, keepDays: 30, narrow: narrow, progress: nil,
+                                 onOpen: {}, onFree: {}, onDownload: {}, onCancel: {})
+            return NSHostingView(rootView: row.fixedSize()).fittingSize.width
+        }
+        for narrow in [false, true] {
+            // "Not synced" is the longer word, so the row with no button is never the shorter one.
+            XCTAssertGreaterThanOrEqual(width(notSent, narrow: narrow), width(synced, narrow: narrow) - 1,
+                                        "narrow \(narrow): the row with no button lost the column of the button")
+        }
+    }
+
     func testThePageShowsTheLineBesideTheButton() async throws {
         let backend = ChangingStorage(done: 8, neverSent: 11)
         let library = LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil),
