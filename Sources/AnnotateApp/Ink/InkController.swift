@@ -18,6 +18,8 @@ final class InkController {
         case mode
         /// The display that holds the pen and the ink changed.
         case display
+        /// The color or the width of the ink changed.
+        case style
     }
 
     private(set) var engine: AnnotationEngine
@@ -32,6 +34,11 @@ final class InkController {
     private(set) var erasing: Set<Int> = []
     /// The display that holds the pen and the ink.
     private(set) var display: CGDirectDisplayID?
+    /// The color and the width of the ink. All ink follows a change at once: the strokes
+    /// on screen, the stroke under the pen and the frames of a recording.
+    var style = InkStyle.standard {
+        didSet { if style != oldValue { notify(.style) } }
+    }
 
     private var observers: [UUID: (Change) -> Void] = [:]
     private var timer: Timer?
@@ -236,6 +243,6 @@ final class InkController {
     /// The ink as it is now, for a frame of `size` points.
     func snapshot(size: CGSize, scale: CGFloat) -> InkSnapshot {
         InkSnapshot(strokes: strokes.map(\.points), size: size, scale: scale,
-                    backdrop: .forMode(engine.mode))
+                    backdrop: .forMode(engine.mode), style: style)
     }
 }

@@ -27,6 +27,8 @@ struct InkSnapshot: @unchecked Sendable {
     /// Pixels per point.
     var scale: CGFloat
     var backdrop: InkBackdrop
+    /// The color and the width of the ink.
+    var style = InkStyle.standard
 }
 
 /// Renders ink with CoreGraphics. The live view uses the same path code and
@@ -45,22 +47,22 @@ enum InkRenderer {
             ctx.setFillColor(color)
             ctx.fill(CGRect(origin: .zero, size: snap.size))
         }
-        draw(snap.strokes, size: snap.size, in: ctx)
+        draw(snap.strokes, size: snap.size, in: ctx, style: snap.style)
         return ctx.makeImage()
     }
 
-    static func draw(_ strokes: [[InkPoint]], size: CGSize, in ctx: CGContext) {
+    static func draw(_ strokes: [[InkPoint]], size: CGSize, in ctx: CGContext, style: InkStyle = .standard) {
         guard !strokes.isEmpty else { return }
         let path = InkPath.make(strokes: strokes, in: size)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         ctx.addPath(path)
         ctx.setStrokeColor(Theme.halo.cg)
-        ctx.setLineWidth(Theme.haloWidth(displayHeight: size.height))
+        ctx.setLineWidth(style.haloWidth)
         ctx.strokePath()
         ctx.addPath(path)
-        ctx.setStrokeColor(Theme.coral.cg)
-        ctx.setLineWidth(Theme.inkWidth(displayHeight: size.height))
+        ctx.setStrokeColor(style.cg)
+        ctx.setLineWidth(style.inkWidth)
         ctx.strokePath()
     }
 

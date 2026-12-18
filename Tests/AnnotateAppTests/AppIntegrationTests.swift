@@ -152,6 +152,38 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertTrue(Self.windowUnder(over) === m.overlays.window(for: screen.displayID))
     }
 
+    /// The review of build 433, at Settings > General: "this doesn't update it right away".
+    /// The color and the width of the settings reach the pen at once: the controller, the canvas
+    /// on the screen with the ink that is there, and the frames of a recording.
+    func testInkColorAndWidthOfTheSettingsReachThePenAtOnce() async throws {
+        let m = try model()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let overlay = try XCTUnwrap(m.overlays.window(for: screen.displayID))
+        let first = AnnotateSettings()
+        XCTAssertEqual(m.controller.style, InkStyle(first), "the app starts with the ink of its settings")
+        XCTAssertEqual(m.controller.style, .standard)
+        m.controller.setPen(true, display: screen.displayID)
+        drag(from: NSPoint(x: screen.frame.midX, y: screen.frame.midY), by: 60)
+        XCTAssertEqual(m.controller.strokes.count, 1)
+
+        var green = first
+        green.inkColor = "#32D74B"
+        green.inkWidth = 12
+        m.apply(old: first, new: green)
+        defer { m.apply(old: green, new: first) }
+        let style = InkStyle(green)
+        XCTAssertEqual(style.width, 12)
+        XCTAssertEqual(m.controller.style, style)
+        XCTAssertEqual(overlay.canvas.style, style, "the canvas on the screen has it with no new stroke")
+        XCTAssertEqual(m.controller.snapshot(size: screen.frame.size, scale: 1).style, style, "and the next frame of a recording")
+        // A change of another setting leaves the ink alone.
+        var other = green
+        other.expirySeconds = 120
+        m.apply(old: green, new: other)
+        defer { m.apply(old: other, new: green) }
+        XCTAssertEqual(m.controller.style, style)
+    }
+
     /// The window of the app that a click at a screen point reaches. The window server gives a
     /// click to the window of the highest level that takes the mouse, and in one level to the
     /// one in front. The windows of a test process are not on the screen, so the test applies

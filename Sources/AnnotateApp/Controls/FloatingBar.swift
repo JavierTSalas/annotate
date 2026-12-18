@@ -231,7 +231,7 @@ final class FloatingBar {
                 relocate(to: s)
                 slideIn()
             }
-        case .ink, .expired, .tool, .mode:
+        case .ink, .expired, .tool, .mode, .style:
             break
         }
         updateControls()

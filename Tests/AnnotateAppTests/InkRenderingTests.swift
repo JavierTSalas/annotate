@@ -55,7 +55,9 @@ final class InkRenderingTests: XCTestCase {
 
     // MARK: Offscreen snapshot of the live canvas
 
-    private func renderCanvas(_ canvas: InkCanvasView) throws -> Pixels {
+    private func renderCanvas(_ canvas: InkCanvasView) throws -> Pixels { try Self.pixels(of: canvas) }
+
+    static func pixels(of canvas: InkCanvasView) throws -> Pixels {
         canvas.layoutSubtreeIfNeeded()
         let size = canvas.bounds.size
         let ctx = try XCTUnwrap(CGContext(data: nil, width: Int(size.width), height: Int(size.height),

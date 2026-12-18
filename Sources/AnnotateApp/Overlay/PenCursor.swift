@@ -6,9 +6,10 @@ import AppKit
 enum PenCursor {
     private static var cache: [String: NSCursor] = [:]
 
-    static func cursor(tool: Tool, eraserDiameter: CGFloat) -> NSCursor {
+    static func cursor(tool: Tool, eraserDiameter: CGFloat, ink: InkStyle = .standard) -> NSCursor {
         let diameter = tool == .pencil ? 9 : max(12, eraserDiameter.rounded())
-        let key = "\(tool.rawValue)-\(diameter)"
+        // The dot of the pencil has the color of the ink.
+        let key = "\(tool.rawValue)-\(diameter)" + (tool == .pencil ? "-\(ink.red)-\(ink.green)-\(ink.blue)" : "")
         if let cached = cache[key] { return cached }
         let side = diameter + 6
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
@@ -20,7 +21,7 @@ enum PenCursor {
             let shape = NSBezierPath(ovalIn: r)
             switch tool {
             case .pencil:
-                Theme.coral.setFill()
+                ink.color.setFill()
                 shape.fill()
                 NSColor.white.withAlphaComponent(0.95).setStroke()
                 shape.lineWidth = 1.5
