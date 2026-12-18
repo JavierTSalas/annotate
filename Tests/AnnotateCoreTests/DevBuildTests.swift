@@ -60,7 +60,8 @@ final class DevBuildTests: XCTestCase {
         XCTAssertEqual(try version(s.installed), "new")
         XCTAssertEqual(try version(s.previous), "old")
         XCTAssertFalse(FileManager.default.fileExists(atPath: s.staged))
-        XCTAssertEqual(try opened(), [s.installed])
+        XCTAssertEqual(try opened().count, 2, "Started, then brought to the desktop in view")
+        XCTAssertEqual(Set(try opened()), [s.installed])
     }
 
     func testAnotherTeamChangesNothingAndStartsTheOldCopy() throws {
@@ -114,7 +115,7 @@ final class DevBuildTests: XCTestCase {
         if [ "$1" = "--verify" ]; then shift 3; [ -s "$1/team" ]; exit $?; fi
         printf 'Identifier=app.annotate.Annotate\\nTeamIdentifier=%s\\n' "$(cat "$2/team")" >&2
         """)
-        swap.tools.open = try tool("open", "printf '%s\\n' \"$2\" >> \(RestartScript.quoted(folder.appendingPathComponent("opened").path))")
+        swap.tools.open = try tool("open", "[ \"$1\" = -n ] && shift; printf '%s\\n' \"$1\" >> \(RestartScript.quoted(folder.appendingPathComponent("opened").path))")
         swap.tools.logger = try tool("logger", "exit 0")
         return swap
     }

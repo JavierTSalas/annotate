@@ -126,6 +126,10 @@ public struct DevSwap: Equatable, Sendable {
             "if ! mv \(new) \(app); then mv \(old) \(app); back 'cannot move the staged app'; fi",
             "log 'installed'",
             "\(open) -n \(app)",
+            // A second open after the start brings the window to the desktop in view,
+            // also when the person sits on a full-screen desktop.
+            "sleep 3",
+            "\(open) \(app)",
         ].joined(separator: "\n")
     }
 }
