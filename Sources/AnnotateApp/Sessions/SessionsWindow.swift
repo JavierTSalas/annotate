@@ -142,6 +142,7 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func present() {
+        hiddenForRecording = false
         if let window {
             if window.isMiniaturized { window.deminiaturize(nil) }
             // On another desktop: out and in again, and it opens on the desktop in view.
@@ -168,6 +169,31 @@ final class SessionsWindow: NSWindowController, NSWindowDelegate {
         if !UserDefaults.standard.bool(forKey: Guide.seenKey), state.onboarding == nil, !state.inkTour, state.guide == nil {
             state.guide = Guide()
         }
+    }
+
+    /// The window was on screen when a recording started, and the recording hid it.
+    private var hiddenForRecording = false
+
+    /// A recording starts: the window goes off screen, so that it is not in the video.
+    static func hideForRecording() { shared?.hideForRecording() }
+
+    /// The recording stopped or did not start: the window comes back.
+    static func restoreAfterRecording() { shared?.restoreAfterRecording() }
+
+    /// A window in full screen or minimized stays as it is.
+    func hideForRecording() {
+        guard let window, window.isVisible, !window.isMiniaturized,
+              !window.styleMask.contains(.fullScreen) else { return }
+        hiddenForRecording = true
+        window.orderOut(nil)
+    }
+
+    /// Only a window that the recording hid comes back, behind the app in use.
+    /// Annotate does not take the focus.
+    func restoreAfterRecording() {
+        guard hiddenForRecording else { return }
+        hiddenForRecording = false
+        window?.orderFront(nil)
     }
 
     /// True when the window must leave the desktop where it is, to show where the person is.
