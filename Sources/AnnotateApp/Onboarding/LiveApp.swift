@@ -40,7 +40,8 @@ enum LiveApp {
 ///
 /// The ink overlay sits at screen-saver level and takes every click while the
 /// pen is on. A tracked window moves one level above it for that time, and
-/// back to the normal level after.
+/// back to the normal level after. Only onboarding asks for it: its steps teach
+/// the pen. Every other window stays under the ink, so the pen writes over it.
 @MainActor
 enum WindowLift {
     private static let windows = NSHashTable<NSWindow>.weakObjects()
@@ -58,8 +59,9 @@ enum WindowLift {
         if window.level != .normal { window.level = .normal }
     }
 
-    static func apply() {
-        let level: NSWindow.Level = LiveApp.penOn ? Levels.bar : .normal
+    /// `penOn` is the state of the running app. A test passes its own.
+    static func apply(penOn: Bool = LiveApp.penOn) {
+        let level: NSWindow.Level = penOn ? Levels.bar : .normal
         for window in windows.allObjects where window.level != level { window.level = level }
     }
 }

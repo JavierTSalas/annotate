@@ -60,6 +60,102 @@ final class AppIntegrationTests: XCTestCase {
         _ = await ControlHandler(model: m).handle(ControlRequest(cmd: .pen, value: "off"))
     }
 
+    /// The person opens Annotate, switches the pen on and writes on what they see: the window
+    /// of Annotate is in front. The pen writes over it, as over the window of any app.
+    func testThePenWritesOverTheMainWindow() async throws {
+        let m = try model()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let overlay = try XCTUnwrap(m.overlays.window(for: screen.displayID))
+        // A normal window of the app that shows, as the sessions window does.
+        let main = NSWindow(contentRect: NSRect(x: screen.frame.midX - 90, y: screen.frame.midY - 60, width: 180, height: 120),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        main.isReleasedWhenClosed = false
+        main.orderFrontRegardless()
+        defer { main.close() }
+        let over = NSPoint(x: main.frame.midX, y: main.frame.midY)
+        let beside = NSPoint(x: main.frame.minX - 80, y: main.frame.midY)
+
+        let middle = NSPoint(x: screen.frame.midX, y: screen.frame.midY)
+        let ways: [(name: String, on: () -> Void)] = [
+            ("the hotkey", { m.hotkeyDriver.simulateKeyDown(at: middle); m.hotkeyDriver.simulateKeyUp(at: middle) }),
+            ("the switch of the menu bar panel", { m.controller.togglePen(display: screen.displayID) }),
+            ("the pencil of the bar", { m.controller.setTool(.pencil, display: screen.displayID) }),
+        ]
+        for way in ways {
+            XCTAssertFalse(m.controller.penOn, way.name)
+            way.on()
+            XCTAssertTrue(m.controller.penOn, way.name)
+            XCTAssertEqual(main.level, .normal, "\(way.name): the window stays under the ink")
+            for (place, point) in [("beside the window", beside), ("over the window", over)] {
+                let before = m.controller.strokes.count
+                drag(from: point, by: 40)
+                XCTAssertEqual(m.controller.strokes.count, before + 1, "\(way.name): a drag \(place) writes a stroke")
+                XCTAssertTrue(Self.windowUnder(point) === overlay, "\(way.name): the ink takes the mouse \(place)")
+            }
+            m.controller.setPen(false)
+            m.controller.clearAll()
+            XCTAssertEqual(main.level, .normal)
+            XCTAssertFalse(Self.windowUnder(beside) === overlay, "pen off: clicks pass through")
+            XCTAssertTrue(Self.windowUnder(over) === main, "pen off: the window takes its clicks again")
+        }
+    }
+
+    /// Onboarding teaches the pen, so its window asks to stay above the ink and takes its clicks.
+    func testAWindowThatAsksStaysAboveTheInk() async throws {
+        let m = try model()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let page = NSWindow(contentRect: NSRect(x: screen.frame.midX - 90, y: screen.frame.midY - 60, width: 180, height: 120),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        page.isReleasedWhenClosed = false
+        page.orderFrontRegardless()
+        defer { page.close() }
+        let over = NSPoint(x: page.frame.midX, y: page.frame.midY)
+        WindowLift.track(page)
+        m.controller.setPen(true, display: screen.displayID)
+        // In the app the pen tells `WindowLift`. A test has no app, so it passes the state.
+        WindowLift.apply(penOn: true)
+        XCTAssertEqual(page.level, Levels.bar)
+        XCTAssertTrue(Self.windowUnder(over) === page, "the page takes its clicks while the pen is live")
+        drag(from: over, by: 40)
+        XCTAssertEqual(m.controller.strokes.count, 0, "a click on the page writes nothing")
+        m.controller.setPen(false)
+        WindowLift.apply(penOn: false)
+        XCTAssertEqual(page.level, .normal)
+        // The page is over: the window goes back under the ink.
+        WindowLift.untrack(page)
+        m.controller.setPen(true, display: screen.displayID)
+        WindowLift.apply(penOn: true)
+        XCTAssertEqual(page.level, .normal)
+        XCTAssertTrue(Self.windowUnder(over) === m.overlays.window(for: screen.displayID))
+    }
+
+    /// The window of the app that a click at a screen point reaches. The window server gives a
+    /// click to the window of the highest level that takes the mouse, and in one level to the
+    /// one in front. The windows of a test process are not on the screen, so the test applies
+    /// the same rule to them.
+    private static func windowUnder(_ point: NSPoint) -> NSWindow? {
+        NSApp.windows.filter { $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(point) }
+            .min { a, b in
+                a.level != b.level ? a.level.rawValue > b.level.rawValue : a.orderedIndex < b.orderedIndex
+            }
+    }
+
+    /// A drag of the mouse at a screen point. The events go to the window that takes the mouse
+    /// there, as a real drag does. No real event is posted.
+    private func drag(from start: NSPoint, by distance: CGFloat) {
+        guard let window = Self.windowUnder(start) else { return }
+        let steps: [(NSEvent.EventType, CGFloat)] = [(.leftMouseDown, 0), (.leftMouseDragged, distance / 2),
+                                                     (.leftMouseDragged, distance), (.leftMouseUp, distance)]
+        for (number, step) in steps.enumerated() {
+            let at = window.convertPoint(fromScreen: NSPoint(x: start.x + step.1, y: start.y + step.1 / 4))
+            guard let event = NSEvent.mouseEvent(
+                with: step.0, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 9000 + number, clickCount: 1,
+                pressure: step.0 == .leftMouseUp ? 0 : 1) else { continue }
+            window.sendEvent(event)
+        }
+    }
+
     func testTuckedBarSliverTurnsRedWhileRecording() async throws {
         let m = try model()
         _ = await ControlHandler(model: m).handle(ControlRequest(cmd: .pen, value: "off"))
