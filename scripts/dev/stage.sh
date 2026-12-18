@@ -88,7 +88,7 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/
 
 # The app only swaps a build that meets the designated requirement of the installed copy. Check it here too.
 if [[ -d "$INSTALLED" ]]; then
-    REQ="$(codesign -d -r- "$INSTALLED" 2>&1 | sed -n 's/^designated => //p')"
+    REQ="$(codesign -d -r- "$INSTALLED" 2>&1 | sed -n 's/^#* *designated => //p')"
     [[ -z "$REQ" ]] || codesign --verify -R "=$REQ" "$APP" \
         || die "the build does not meet the signing requirement of $INSTALLED: the swap would refuse it"
 fi

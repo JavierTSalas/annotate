@@ -118,7 +118,7 @@ public struct DevSwap: Equatable, Sendable {
             "\(sign) --verify --deep --strict \(new) >/dev/null 2>&1 || back 'the staged app has no valid signature'",
             // macOS keeps Screen Recording, Accessibility and the Keychain item for code that meets
             // the designated requirement of the installed copy. A new build must meet it too.
-            "REQ=$(\(sign) -d -r- \(app) 2>&1 | sed -n 's/^designated => //p')",
+            "REQ=$(\(sign) -d -r- \(app) 2>&1 | sed -n 's/^#* *designated => //p')",
             "[ -n \"$REQ\" ] || back 'the installed app has no designated requirement'",
             "\(sign) --verify -R \"=$REQ\" \(new) >/dev/null 2>&1 || back 'the staged app does not meet the requirement of the installed app'",
             "rm -rf \(old)",
