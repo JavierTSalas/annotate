@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.connectSettings()
         model.start()
         startControlSocket(model)
+        DevUpdates.shared.start()
         installMainMenu(model)
         AppIconArt.applyIfUnbundled()
         for handler in AppHooks.launchHandlers { handler(model) }

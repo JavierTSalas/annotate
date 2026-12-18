@@ -14,6 +14,12 @@ final class StatusPanelModel {
     var pending = false
     /// The pen hotkey, for example "⌃⌥A". Empty when none is set.
     var hotkey = ""
+    /// A staged dev build that is newer than this copy. Nil hides the update row.
+    var update: DevBuild?
+    /// "Build 430 · cda0abe" in the footer. Empty hides it.
+    var build = ""
+    /// Why the last update did not start. Nil when none failed.
+    var updateProblem: String?
 
     var recording: Bool { since != nil }
 
@@ -34,6 +40,8 @@ struct StatusPanelActions {
     /// Nil hides the Settings button.
     var openSettings: (() -> Void)?
     var quit: () -> Void = {}
+    /// Quits, installs the staged dev build and starts it.
+    var installUpdate: () -> Void = {}
     var close: () -> Void = {}
 }
 
@@ -51,6 +59,9 @@ struct StatusPanelView: View {
                 recordButton
                 penCard
                 SessionsRow(action: actions.openSessions)
+                if let update = model.update {
+                    UpdateRow(update: update, problem: model.updateProblem, action: actions.installUpdate)
+                }
             }
             .padding(.horizontal, 12).padding(.bottom, 12)
             Rectangle().fill(Palette.hairline).frame(height: 1)
@@ -138,6 +149,12 @@ struct StatusPanelView: View {
                 FooterButton(title: "Settings", symbol: "gearshape", keys: "⌘,", key: ",", action: open)
             }
             Spacer(minLength: 4)
+            if !model.build.isEmpty {
+                Text(model.build).font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Palette.textSecondary).lineLimit(1)
+                    .help("The build of Annotate that runs")
+                Spacer(minLength: 4)
+            }
             FooterButton(title: "Quit", symbol: "power", keys: "⌘Q", key: "q", action: actions.quit)
         }
         .padding(.horizontal, 8).frame(height: 40)
@@ -270,5 +287,49 @@ private struct PenSwitch: View {
         .accessibilityValue(on ? "On" : "Off")
         .accessibilityAddTraits(.isToggle)
         .accessibilityHint(hotkey.isEmpty ? "" : "Shortcut \(hotkey)")
+    }
+}
+
+/// A staged dev build waits: what changed, and one button that restarts into it.
+struct UpdateRow: View {
+    let update: DevBuild
+    let problem: String?
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.coralText)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Update ready").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text)
+                    Text(update.summary).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Palette.textSecondary)
+                }
+                Spacer(minLength: 4)
+                Button("Restart", action: action)
+                    .buttonStyle(CoralButton(size: .small))
+                    .help("Quit Annotate, install build \(update.build) and start it again")
+                    .accessibilityLabel("Restart to install build \(update.build)")
+            }
+            if !update.changes.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(update.changes.prefix(4).enumerated()), id: \.offset) { _, line in
+                        Text("· " + line).lineLimit(1).truncationMode(.tail)
+                    }
+                    if update.changes.count > 4 { Text("and \(update.changes.count - 4) more") }
+                }
+                .font(.system(size: 11.5)).foregroundStyle(Palette.textSecondary)
+                .help(update.changes.joined(separator: "\n"))
+            }
+            if let problem {
+                Text(problem).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.coralText)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Update ready, " + update.summary)
     }
 }

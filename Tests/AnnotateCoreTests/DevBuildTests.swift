@@ -1,0 +1,146 @@
+@testable import AnnotateCore
+import Foundation
+import XCTest
+
+/// The staged dev build: its manifest, the offer, and the swap with real `/bin/sh`.
+final class DevBuildTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("devbuild-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    // MARK: Manifest
+
+    func testTheManifestOfTheStageScriptDecodes() throws {
+        let json = """
+        {"app": "/x/staged/Annotate.app", "branch": "main", "build": 431, "built_at": "2026-12-18T01:02:03Z",
+         "changes": ["Pen writes over the window", "Panel closes"], "commit": "4b0139b", "version": "0.1.0"}
+        """
+        let b = try DevBuild.decode(Data(json.utf8))
+        XCTAssertEqual(b.build, 431)
+        XCTAssertEqual(b.commit, "4b0139b")
+        XCTAssertEqual(b.changes.count, 2)
+        XCTAssertEqual(b.summary, "Build 431 · 2 changes")
+        XCTAssertEqual(try DevBuild.decode(b.encoded()), b)
+    }
+
+    func testOnlyANewerBuildOnDiskIsAnOffer() {
+        let b = build(431, changes: [])
+        XCTAssertTrue(b.isOffer(installedBuild: 430, exists: { _ in true }))
+        XCTAssertFalse(b.isOffer(installedBuild: 431, exists: { _ in true }), "The same build is no offer")
+        XCTAssertFalse(b.isOffer(installedBuild: 432, exists: { _ in true }), "An older build is no offer")
+        XCTAssertFalse(b.isOffer(installedBuild: 430, exists: { _ in false }), "An installed build is gone from staging")
+        XCTAssertEqual(b.summary, "Build 431")
+        XCTAssertEqual(build(431, changes: ["a"]).summary, "Build 431 · 1 change")
+    }
+
+    func testABrokenManifestIsNoOffer() throws {
+        let url = folder.appendingPathComponent("latest.json")
+        try Data("{".utf8).write(to: url)
+        XCTAssertNil(DevBuild.read(url))
+        XCTAssertNil(DevBuild.read(folder.appendingPathComponent("none.json")))
+    }
+
+    func testTheFolderIsInApplicationSupport() {
+        let home = URL(fileURLWithPath: "/Users/me")
+        XCTAssertEqual(DevBuild.manifestURL(home: home).path, "/Users/me/Library/Application Support/Annotate/Dev Builds/latest.json")
+    }
+
+    // MARK: Swap
+
+    func testTheSwapInstallsTheStagedBuildAndKeepsTheOldOne() throws {
+        let s = try setUpSwap(newTeam: "A2LAPWN3B9", oldTeam: "A2LAPWN3B9")
+        XCTAssertEqual(try run(s.command), 0)
+        XCTAssertEqual(try version(s.installed), "new")
+        XCTAssertEqual(try version(s.previous), "old")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: s.staged))
+        XCTAssertEqual(try opened(), [s.installed])
+    }
+
+    func testAnotherTeamChangesNothingAndStartsTheOldCopy() throws {
+        let s = try setUpSwap(newTeam: "OTHERTEAM1", oldTeam: "A2LAPWN3B9")
+        XCTAssertEqual(try run(s.command), 1)
+        XCTAssertEqual(try version(s.installed), "old")
+        XCTAssertEqual(try version(s.staged), "new")
+        XCTAssertEqual(try opened(), [s.installed], "The old copy starts again")
+    }
+
+    func testAnUnsignedBuildChangesNothing() throws {
+        let s = try setUpSwap(newTeam: "", oldTeam: "")
+        XCTAssertEqual(try run(s.command), 1, "Two builds with no team are no match")
+        XCTAssertEqual(try version(s.installed), "old")
+    }
+
+    func testAMissingBuildChangesNothing() throws {
+        var s = try setUpSwap(newTeam: "T", oldTeam: "T")
+        s.staged = folder.appendingPathComponent("gone/Annotate.app").path
+        XCTAssertEqual(try run(s.command), 1)
+        XCTAssertEqual(try version(s.installed), "old")
+    }
+
+    func testPathsWithQuotesAndSpacesAreSafe() throws {
+        let s = try setUpSwap(newTeam: "T", oldTeam: "T", name: "Dev Builds/it's")
+        XCTAssertEqual(try run(s.command), 0)
+        XCTAssertEqual(try version(s.installed), "new")
+    }
+
+    // MARK: Helpers
+
+    private func build(_ n: Int, changes: [String]) -> DevBuild {
+        DevBuild(version: "0.1.0", build: n, commit: "abc1234", branch: "main",
+                 builtAt: Date(timeIntervalSince1970: 0), changes: changes, app: "/x/Annotate.app")
+    }
+
+    /// Two fake app bundles: a file `team` holds the team, `version` the build.
+    private func setUpSwap(newTeam: String, oldTeam: String, name: String = "Dev Builds") throws -> DevSwap {
+        let files = FileManager.default
+        let dev = folder.appendingPathComponent(name)
+        let staged = dev.appendingPathComponent("staged/Annotate.app")
+        let installed = folder.appendingPathComponent("Applications/Annotate.app")
+        for (app, team, v) in [(staged, newTeam, "new"), (installed, oldTeam, "old")] {
+            try files.createDirectory(at: app, withIntermediateDirectories: true)
+            try Data(team.utf8).write(to: app.appendingPathComponent("team"))
+            try Data(v.utf8).write(to: app.appendingPathComponent("version"))
+        }
+        var swap = DevSwap(staged: staged.path, installed: installed.path,
+                           previous: dev.appendingPathComponent("previous/Annotate.app").path)
+        swap.tools.codesign = try tool("codesign", """
+        if [ "$1" = "--verify" ]; then shift 3; [ -s "$1/team" ]; exit $?; fi
+        printf 'Identifier=app.annotate.Annotate\\nTeamIdentifier=%s\\n' "$(cat "$2/team")" >&2
+        """)
+        swap.tools.open = try tool("open", "printf '%s\\n' \"$2\" >> \(RestartScript.quoted(folder.appendingPathComponent("opened").path))")
+        swap.tools.logger = try tool("logger", "exit 0")
+        return swap
+    }
+
+    private func tool(_ name: String, _ body: String) throws -> String {
+        let url = folder.appendingPathComponent("bin-\(name)")
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url.path
+    }
+
+    private func version(_ app: String) throws -> String {
+        try String(contentsOfFile: app + "/version", encoding: .utf8)
+    }
+
+    private func opened() throws -> [String] {
+        let text = (try? String(contentsOf: folder.appendingPathComponent("opened"), encoding: .utf8)) ?? ""
+        return text.split(separator: "\n").map(String.init)
+    }
+
+    private func run(_ script: String) throws -> Int32 {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script]
+        try p.run()
+        p.waitUntilExit()
+        return p.terminationStatus
+    }
+}

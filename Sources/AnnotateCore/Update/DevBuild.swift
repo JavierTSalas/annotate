@@ -1,0 +1,131 @@
+import Foundation
+
+/// A dev build of Annotate that waits on this Mac, ready to install.
+///
+/// `scripts/dev/stage.sh` builds the main line, signs it and puts it in
+/// `~/Library/Application Support/Annotate/Dev Builds/`, with `latest.json` beside it.
+/// The app reads that file and offers "Restart to update". The click of the person is the
+/// yes for the swap: no agent, no Terminal window.
+public struct DevBuild: Codable, Equatable, Sendable {
+    /// The marketing version, for example "0.1.0".
+    public var version: String
+    /// CFBundleVersion: the commit count of the main line.
+    public var build: Int
+    /// The short commit of the build.
+    public var commit: String
+    /// The branch the build came from.
+    public var branch: String
+    /// When the build was staged.
+    public var builtAt: Date
+    /// Commit subjects since the installed build, newest first.
+    public var changes: [String]
+    /// The staged app bundle.
+    public var app: String
+
+    public init(version: String, build: Int, commit: String, branch: String,
+                builtAt: Date, changes: [String], app: String) {
+        self.version = version
+        self.build = build
+        self.commit = commit
+        self.branch = branch
+        self.builtAt = builtAt
+        self.changes = changes
+        self.app = app
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case version, build, commit, branch, changes, app
+        case builtAt = "built_at"
+    }
+
+    /// The folder of staged builds.
+    public static func folder(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        home.appendingPathComponent("Library/Application Support/Annotate/Dev Builds", isDirectory: true)
+    }
+
+    /// The file that names the newest staged build.
+    public static func manifestURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        folder(home: home).appendingPathComponent("latest.json")
+    }
+
+    /// Reads `latest.json`. Nil when there is none or it does not parse.
+    public static func read(_ url: URL) -> DevBuild? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? decode(data)
+    }
+
+    public static func decode(_ data: Data) throws -> DevBuild {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return try d.decode(DevBuild.self, from: data)
+    }
+
+    public func encoded() throws -> Data {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try e.encode(self)
+    }
+
+    /// True when this build is newer than the running one and its app is on disk.
+    public func isOffer(installedBuild: Int, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
+        build > installedBuild && exists(app)
+    }
+
+    /// One line for a row: "Build 431 · 3 changes".
+    public var summary: String {
+        let n = changes.count
+        let what = n == 0 ? "" : n == 1 ? " · 1 change" : " · \(n) changes"
+        return "Build \(build)\(what)"
+    }
+}
+
+/// The shell command that swaps the installed app for a staged dev build and starts it.
+///
+/// It runs inside `RestartScript`, after the old process has ended. Every check comes before
+/// the first change. The old copy moves to `Dev Builds/previous/`, so a bad build can be put
+/// back by hand. When the swap fails half way, the old copy goes back and starts again.
+public struct DevSwap: Equatable, Sendable {
+    /// The tools of the script. Tests replace them.
+    public struct Tools: Equatable, Sendable {
+        public var codesign = "/usr/bin/codesign"
+        public var open = "/usr/bin/open"
+        public var logger = "/usr/bin/logger"
+
+        public init() {}
+    }
+
+    public var staged: String
+    public var installed: String
+    public var previous: String
+    public var tools = Tools()
+
+    public init(staged: String, installed: String, previous: String) {
+        self.staged = staged
+        self.installed = installed
+        self.previous = previous
+    }
+
+    /// The command, for `RestartScript.start`.
+    public var command: String {
+        let q = RestartScript.quoted
+        let new = q(staged), app = q(installed), old = q(previous)
+        let sign = q(tools.codesign), open = q(tools.open)
+        func team(_ path: String) -> String { "$(\(sign) -dv \(path) 2>&1 | sed -n 's/^TeamIdentifier=//p')" }
+        return [
+            "log() { \(q(tools.logger)) -t annotate-update \"$*\"; }",
+            "back() { log \"$1\"; \(open) -n \(app); exit 1; }",
+            "[ -d \(new) ] || back 'no staged app'",
+            "\(sign) --verify --deep --strict \(new) >/dev/null 2>&1 || back 'the staged app has no valid signature'",
+            "T_NEW=\(team(new))",
+            "T_OLD=\(team(app))",
+            "[ -n \"$T_NEW\" ] && [ \"$T_NEW\" = \"$T_OLD\" ] || back \"team $T_NEW is not $T_OLD\"",
+            "rm -rf \(old)",
+            "mkdir -p \"$(dirname \(old))\"",
+            "mv \(app) \(old) || back 'cannot move the installed app'",
+            "if ! mv \(new) \(app); then mv \(old) \(app); back 'cannot move the staged app'; fi",
+            "log 'installed'",
+            "\(open) -n \(app)",
+        ].joined(separator: "\n")
+    }
+}

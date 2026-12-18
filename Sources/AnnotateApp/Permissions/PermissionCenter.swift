@@ -414,7 +414,17 @@ final class PermissionCenter {
     /// - Returns: false when the helper that starts the new copy did not start. Then nothing quits.
     @discardableResult
     func relaunch(from app: URL? = nil, force: Bool = false) -> Bool {
-        guard startRestartHelper(for: app ?? Bundle.main.bundleURL) else { return false }
+        guard let start = Self.startCommand(for: app ?? Bundle.main.bundleURL) else {
+            log.error("Restart failed: no app to start")
+            return false
+        }
+        return relaunch(command: start, force: force)
+    }
+
+    /// Runs `command` after this process ends, then quits. The dev update swaps the app there.
+    @discardableResult
+    func relaunch(command start: String, force: Bool = false) -> Bool {
+        guard startRestartHelper(start: start) else { return false }
         let recording: Bool = LiveApp.model?.session.isRecording ?? false
         if force, !recording { Self.exitIfQuitHangs(after: 2) }
         NSApp.terminate(nil)
@@ -429,11 +439,7 @@ final class PermissionCenter {
 
     /// Starts the helper that opens the new copy when this process ends.
     /// One helper for each start command: a second "Restart Now" must not start a second copy.
-    private func startRestartHelper(for bundle: URL) -> Bool {
-        guard let start = Self.startCommand(for: bundle) else {
-            log.error("Restart failed: no app to start")
-            return false
-        }
+    private func startRestartHelper(start: String) -> Bool {
         if let helper = restartHelper, helper.isRunning {
             if restartCommand == start {
                 log.notice("Restarting. Helper \(helper.processIdentifier) waits already")
