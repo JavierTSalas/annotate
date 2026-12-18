@@ -273,7 +273,7 @@ These commands are designed and not built. The names can change.
 | `annotate pen on\|off` | Switch the pen |
 | `annotate tool pencil\|eraser` | Choose the tool |
 | `annotate draw` | Draw a stroke through the mouse code path |
-| `annotate undo`, `redo`, `clear` | Edit the ink |
+| `annotate undo`, `redo`, `clear` | Edit the ink. `clear` also switches the pen off when the canvas is the screen; on a whiteboard or in the playground the pen stays on. |
 | `annotate mode screen\|whiteboard\|playground` | Change the mode |
 | `annotate bench` | Measure the performance budget. Fails when a target is missed. |
 | `annotate selftest` | 10 s recording with scripted strokes, then verify |
