@@ -43,11 +43,11 @@ fi
 trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
 
 # Another build or test run on this Mac goes first: two at once give its timing tests wrong
-# numbers. The LaunchAgent tries again at its next interval. ANNOTATE_DEV_IGNORE_BUSY=1 skips this.
+# numbers. Annotate tries again 2 minutes later. ANNOTATE_DEV_IGNORE_BUSY=1 skips this.
 if [[ "${ANNOTATE_DEV_IGNORE_BUSY:-0}" != 1 ]]; then
     busy="$(pgrep -fl 'swift-build|swift-test|xctest' 2>/dev/null | grep -v "$SRC" | head -1 || true)"
     if [[ -n "$busy" ]]; then
-        say "$(date '+%H:%M:%S') Another build or test runs (${busy%% *}). Skipped; next try at the next interval."
+        say "$(date '+%H:%M:%S') Another build or test runs (${busy%% *}). Skipped; next try in 2 minutes."
         exit 0
     fi
 fi
