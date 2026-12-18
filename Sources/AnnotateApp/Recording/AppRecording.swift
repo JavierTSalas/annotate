@@ -24,6 +24,8 @@ protocol SessionCapture: AnyObject {
 /// - With no recording, a moment frame is a one-shot screenshot when Screen
 ///   Recording is granted, and the ink alone when it is not.
 /// - The floating bar and the wheel are left out of the video and the frames.
+/// - Every other window of Annotate is in the video, also one that opens while
+///   the recording runs: `CaptureWindowKeeper`.
 ///
 /// `ANNOTATE_CAPTURE_SOURCE=synthetic` swaps the screen for
 /// `SyntheticCaptureSource`, for tests and for CI with no permission.
@@ -33,6 +35,7 @@ final class AppRecording: SessionCapture {
     let frames: AppFrameProvider
     private let useSynthetic: Bool
     private var recorder: ScreenRecorder?
+    private var keeper: CaptureWindowKeeper?
     private(set) var lastResult: ScreenRecorder.Result?
 
     init(model: AppModel, environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -101,11 +104,20 @@ final class AppRecording: SessionCapture {
         }
         self.recorder = recorder
         frames.attach(recorder)
+        if let screen = source as? ScreenCaptureSource {
+            keeper = CaptureWindowKeeper(kept: screen.keptWindowIDs, hooks: .init(
+                visible: { CaptureWindowKeeper.visibleWindows() },
+                chrome: { [weak model] in model.map { Set(Self.excludedWindows($0)) } ?? [] },
+                rebuild: { chrome in await screen.refreshFilter(excluding: Array(chrome)) }))
+            keeper?.start()
+        }
     }
 
     func stop() async -> Int64? {
         guard let recorder else { return nil }
         self.recorder = nil
+        keeper?.stop()
+        keeper = nil
         frames.attach(nil)
         do {
             let result = try await recorder.stop()
