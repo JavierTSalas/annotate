@@ -35,7 +35,14 @@ final class CaptureWindowKeeper {
 
     /// The windows of this app that show, by their window number.
     static func visibleWindows() -> Set<CGWindowID> {
-        Set(NSApp.windows.filter { $0.isVisible && $0.windowNumber > 0 }.map { CGWindowID($0.windowNumber) })
+        windowIDs(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
+    }
+
+    /// The window numbers that are window server windows. On macOS 26 the window of a menu bar
+    /// item gives 0x1_0000_0000, past `CGWindowID`: a plain `CGWindowID(_:)` stopped the app in
+    /// the middle of a recording (build 467). Such a window is no window of the capture; it is left out.
+    static func windowIDs(_ numbers: [Int]) -> Set<CGWindowID> {
+        Set(numbers.compactMap { $0 > 0 ? CGWindowID(exactly: $0) : nil })
     }
 
     func start(every interval: TimeInterval = 0.2) {
