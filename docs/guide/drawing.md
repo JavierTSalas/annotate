@@ -38,7 +38,7 @@ Hold the hotkey. The wheel opens at the cursor in 120 ms.
 ```
 
 Clockwise from the top: Pencil, Redo, Clear all, Eraser, Undo. Move toward a segment and release the key.
-A fast flick selects before the wheel draws. Release in the center to cancel.
+A fast flick selects before the wheel draws, when the pen is already on. When the key switches the pen on, a move is just a move to where you write: it never undoes or clears. Release in the center to cancel.
 
 ## The floating bar
 

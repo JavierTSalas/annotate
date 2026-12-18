@@ -48,7 +48,7 @@ The layers do not import each other. They meet in `Sources/AnnotateCore/Seams.sw
 - Pencil with a contrast halo. Eraser that removes whole strokes. Undo, redo and clear all. Drive all of them through `AnnotationEngine`.
 - Expiry: 1 s fade on `inkExpired`. Call `engine.tick` at `engine.nextWakeMs`.
 - Pen-live signals: pen cursor, screen-edge glow, filled menu bar icon.
-- Hotkey, default Control-Option-A: key-down arms the pen. A 180 ms hold opens the wheel at the cursor. A flick selects before the wheel draws. Esc switches the pen off.
+- Hotkey, default Control-Option-A: key-down arms the pen. A 180 ms hold opens the wheel at the cursor. A flick selects before the wheel draws, only while the pen is already live. Esc switches the pen off.
 - Wheel: Pencil, Eraser, Undo, Redo, Clear all. The center cancels.
 - Floating bar: Pencil, Eraser, Undo, Redo, Clear all, Record. It slides in from the bottom-left corner when the pen goes live.
 - Whiteboard mode and playground mode.

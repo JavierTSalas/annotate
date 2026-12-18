@@ -70,7 +70,10 @@ public struct WheelLayout: Sendable, Equatable {
 ///   segment selects it. Release in the center closes the wheel and keeps
 ///   the pen live, so a slow tap still works.
 /// - Flick: a fast move past `flickDistance` before the wheel opens selects
-///   that segment at once. The wheel never draws.
+///   that segment at once. The wheel never draws. Only while the pen was
+///   already live at key-down: a key-down that switches the pen on is often
+///   followed by a move to where the person wants to write. That move ends
+///   the gesture with the pen on, and never undoes, redoes or clears.
 /// - A tool item (Pencil, Eraser) leaves the pen live. An action item (Undo,
 ///   Redo, Clear all) restores the pen state from before the key-down. Clear
 ///   all on the screen also switches the pen off: that rule is in
@@ -156,8 +159,14 @@ public struct HotkeyGesture: Sendable, Equatable {
                 actions += pointer(at: now, x: px, y: py)
                 return actions
             }
-            guard (dx * dx + dy * dy).squareRoot() >= config.flickDistance,
-                  let item = config.layout.item(at: dx, dy) else { return [] }
+            guard (dx * dx + dy * dy).squareRoot() >= config.flickDistance else { return [] }
+            // The pen was off: this is a move to where the person writes. The pen stays
+            // on, and neither a flick nor a wheel that opens late selects anything.
+            guard was else {
+                state = .consumed
+                return []
+            }
+            guard let item = config.layout.item(at: dx, dy) else { return [] }
             state = .consumed
             return finish(item, penWasOn: was)
         }

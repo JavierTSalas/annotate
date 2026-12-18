@@ -78,6 +78,25 @@ final class HotkeyGestureTests: XCTestCase {
         XCTAssertEqual(g.keyUp(at: 520, x: 140, y: 108), [])
     }
 
+    /// Opening the pen and moving to where you write is not a flick: in a recording
+    /// a move to the left right after pen-on undid a clear and the marks came back.
+    func testMoveAfterAPenOnIsNotAFlick() {
+        var g = HotkeyGesture()
+        XCTAssertEqual(g.keyDown(at: 0, penOn: false, x: 100, y: 100), [.penOn])
+        XCTAssertEqual(g.pointer(at: 60, x: -125, y: 112), [], "a fast move left is not Undo")
+        XCTAssertNil(g.nextWakeMs, "the wheel does not open after the move")
+        XCTAssertEqual(g.tick(at: 400), [])
+        XCTAssertEqual(g.keyUp(at: 450, x: -200, y: 110), [], "the pen stays on, nothing selected")
+        XCTAssertFalse(g.isKeyDown)
+    }
+
+    func testMoveAfterAPenOnToTheLowerRightDoesNotClear() {
+        var g = HotkeyGesture()
+        _ = g.keyDown(at: 0, penOn: false, x: 100, y: 100)
+        XCTAssertEqual(g.pointer(at: 90, x: 135, y: 50), [])
+        XCTAssertEqual(g.keyUp(at: 300, x: 300, y: -100), [])
+    }
+
     func testLateTickIsCaughtByPointer() {
         var g = HotkeyGesture()
         _ = g.keyDown(at: 0, penOn: true, x: 0, y: 0)
