@@ -24,7 +24,8 @@ final class SessionCombinerTests: XCTestCase {
         try Data("video".utf8).write(to: url)
         try store.screenChanged(ScreenContext(app: "Safari"), atMonotonicMs: 5_000)
         try Data("png".utf8).write(to: store.pendingFrameURL(token: 1))
-        try store.commit(MomentDraft(startedAtMs: 30_000, endedAtMs: 31_000, frameToken: 1, mode: .screen, strokes: []))
+        try store.commit(MomentDraft(startedAtMs: 30_000, endedAtMs: 31_000, frameToken: 1, mode: .screen,
+                                         strokes: [Stroke(id: 1, points: [InkPoint(x: 0.5, y: 0.1), InkPoint(x: 0.51, y: 0.6)])]))
         try store.finish(atMonotonicMs: 61_000)
         let line = TranscriptSegment(speaker: .me, startedAt: start.advanced(byMilliseconds: 11_000),
                                      endedAt: start.advanced(byMilliseconds: 13_000), offsetMs: 10_000, text: said)
