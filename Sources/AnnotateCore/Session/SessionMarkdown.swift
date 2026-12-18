@@ -18,12 +18,24 @@ public enum SessionMarkdown {
         for r in m.recordings {
             let length = r.durationMs.map { ", length \(clock($0))" } ?? ", not finished"
             out.append("- Recording: `\(r.file)` (starts \(r.startedAt.rfc3339)\(length))")
+            for (i, p) in (r.parts ?? []).enumerated() {
+                out.append("  - Part \(i + 1): video \(clock(p.offsetMs)) to \(clock(p.offsetMs + p.durationMs)), "
+                           + "recorded \(p.startedAt.rfc3339) in session `\(p.session)`")
+            }
+        }
+        if let from = m.combinedFrom, !from.isEmpty {
+            out.append("- Combined from \(from.count) sessions: " + from.map { "`\($0.id)`" }.joined(separator: ", "))
         }
         if let meeting = m.meeting { out.append(contentsOf: meetingLines(meeting)) }
         out.append("- Moments: \(m.moments.count)")
         out.append("- Transcript: \(m.transcript.map { "`\($0)`" } ?? "not available")")
         out.append("")
-        out.append("All times are UTC. The video offset of a moment equals its time minus the start of the recording.")
+        if m.recordings.contains(where: { $0.parts != nil }) {
+            out.append("All times are UTC. The recording joins several parts with no gap between them. "
+                       + "The video offset of a moment equals the offset of its part plus its time minus the start of the part.")
+        } else {
+            out.append("All times are UTC. The video offset of a moment equals its time minus the start of the recording.")
+        }
         out.append("")
         out.append("## Moments")
         out.append("")

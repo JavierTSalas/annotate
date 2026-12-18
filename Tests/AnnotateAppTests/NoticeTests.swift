@@ -210,7 +210,10 @@ final class NoticeAppTests: XCTestCase {
         let ids = Set(NoticeCenter.categories.map(\.identifier))
         for notice in [BannerPreview.started, BannerPreview.saved, Notices.transcriptReady(newWords: 2, session: "s"),
                        Notices.transcriptReady(newWords: 0, session: "s"), Notices.newWords(["x"]),
-                       Notices.syncFailed(reason: "x", session: "s"), Notices.syncDone(sessions: 1)] {
+                       Notices.syncFailed(reason: "x", session: "s"), Notices.syncDone(sessions: 1),
+                       Notices.recovered(durationMs: 1_000, moments: 0, session: "s"),
+                       Notices.recordingStarted(title: nil, session: "s", afterCrash: true),
+                       Notices.recordingEnded(durationMs: 1_000, moments: 0, session: "s", afterCrash: true)] {
             XCTAssertTrue(ids.contains(NoticeCenter.category(notice.actions)), notice.line)
         }
         XCTAssertEqual(NoticeCenter.category([.open, .showInFinder]), "annotate.open+show_in_finder")

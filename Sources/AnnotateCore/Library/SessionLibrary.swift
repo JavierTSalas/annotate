@@ -604,7 +604,6 @@ public final class SessionLibrary: @unchecked Sendable {
                 }
             }
         let screens = manifest.screens ?? []
-        let base = manifest.recordings.first?.startedAt ?? manifest.startedAt
         // A session that a crash cut off has no end. Its last sign of life stands in.
         let lastSign = (manifest.moments.map(\.endedAt) + screens.map(\.at) + transcript.map(\.endedAt)).max()
         let recordingMs = manifest.recordings.compactMap(\.durationMs).reduce(Int64(0), +)
@@ -641,11 +640,11 @@ public final class SessionLibrary: @unchecked Sendable {
 
         var lines = transcript.map { SearchDocument.Line(kind: .transcript, offsetMs: $0.offsetMs, text: $0.text) }
         lines += manifest.moments.map {
-            SearchDocument.Line(kind: .moment, offsetMs: $0.videoOffsetMs ?? $0.endedAt.milliseconds(since: base),
+            SearchDocument.Line(kind: .moment, offsetMs: $0.videoOffsetMs ?? manifest.timelineMs(at: $0.endedAt),
                                 text: SessionMarkdown.describeInk($0.strokes))
         }
         lines += seenOn.map {
-            SearchDocument.Line(kind: .screen, offsetMs: max(0, $0.at.milliseconds(since: base)),
+            SearchDocument.Line(kind: .screen, offsetMs: max(0, manifest.timelineMs(at: $0.at)),
                                 text: [$0.app, $0.window, $0.url].compactMap { $0 }.joined(separator: " · "))
         }
         lines += (work?.items ?? []).map {

@@ -59,7 +59,8 @@ public struct SessionReview: Sendable {
         let base = recording?.startedAt ?? manifest.startedAt
         timeBase = base
 
-        func position(_ stamp: UTCStamp) -> Int64 { stamp.milliseconds(since: base) }
+        let playing = recording
+        func position(_ stamp: UTCStamp) -> Int64 { playing?.offsetMs(at: stamp) ?? stamp.milliseconds(since: base) }
 
         var markers: [Marker] = []
         for (i, m) in manifest.moments.enumerated() {

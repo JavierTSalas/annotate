@@ -86,7 +86,9 @@ final class NoticeCenter: NSObject {
     func recordingStarted(_ folder: URL?) {
         guard let folder else { return }
         let title = (try? SessionStore.load(folder: folder))?.title
-        announce(Notices.recordingStarted(title: title, session: folder.lastPathComponent), folder: folder)
+        let afterCrash = SessionCombiner.crashedBefore(folder) != nil
+        announce(Notices.recordingStarted(title: title, session: folder.lastPathComponent, afterCrash: afterCrash),
+                 folder: folder)
     }
 
     /// A session ended. Only a session with a recording gets "Saved · 32 min, 4 moments".
@@ -94,8 +96,19 @@ final class NoticeCenter: NSObject {
         guard let m = try? SessionStore.load(folder: folder), !m.recordings.isEmpty else { return }
         let recorded = m.recordings.compactMap(\.durationMs).reduce(0, +)
         let ms = recorded > 0 ? recorded : (m.endedAt?.milliseconds(since: m.startedAt) ?? 0)
-        announce(Notices.recordingEnded(durationMs: ms, moments: m.moments.count, session: folder.lastPathComponent),
+        // A session that recovery closed is the crashed one itself: no offer.
+        let afterCrash = m.combinedFrom == nil && SessionCombiner.crashedBefore(folder) != nil
+        announce(Notices.recordingEnded(durationMs: ms, moments: m.moments.count, session: folder.lastPathComponent,
+                                        afterCrash: afterCrash),
                  folder: folder)
+    }
+
+    /// Annotate repaired a session that a crash cut off: "Recovered after a crash · 12 min saved".
+    func recovered(_ folder: URL) {
+        guard let m = try? SessionStore.load(folder: folder) else { return }
+        let recorded = m.recordings.compactMap(\.durationMs).reduce(0, +)
+        let ms = recorded > 0 ? recorded : (m.endedAt?.milliseconds(since: m.startedAt) ?? 0)
+        announce(Notices.recovered(durationMs: ms, moments: m.moments.count, session: folder.lastPathComponent), folder: folder)
     }
 
     /// The transcript and the sync of one session are done, or they failed.
@@ -215,7 +228,7 @@ final class NoticeCenter: NSObject {
     // MARK: Buttons
 
     /// Each set of buttons that a notice can have.
-    static let actionSets: [[NoticeAction]] = [[], [.open], [.open, .showInFinder], [.review]]
+    static let actionSets: [[NoticeAction]] = [[], [.open], [.open, .showInFinder], [.review], [.combine, .open], [.open, .learnMore], [.learnMore]]
 
     static func category(_ actions: [NoticeAction]) -> String {
         "annotate." + (actions.isEmpty ? "plain" : actions.map(\.id).joined(separator: "+"))
@@ -240,6 +253,10 @@ final class NoticeCenter: NSObject {
         let root = folder?.deletingLastPathComponent() ?? SettingsStore.shared.settings.sessionsRootURL
         SessionsWindow.show(root: root)
         guard let state = SessionsWindow.shared?.state else { return }
+        if action == NoticeAction.learnMore.id {
+            state.sheet = .crashHelp(folder)
+            return
+        }
         if action == NoticeAction.review.id, folder == nil {
             state.show(.dictionary)
             return
@@ -247,6 +264,11 @@ final class NoticeCenter: NSObject {
         guard let folder else { return }
         Task { @MainActor in
             await state.library.refresh()
+            if action == NoticeAction.combine.id, let crashed = SessionCombiner.crashedBefore(folder),
+               let a = state.library.entry(crashed.lastPathComponent), let b = state.library.entry(folder.lastPathComponent) {
+                state.combine([a, b])
+                return
+            }
             await state.open(id: folder.lastPathComponent)
         }
     }

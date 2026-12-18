@@ -96,8 +96,10 @@ public enum SessionVerifier {
                     error("moment \(m.id): the recording \(file) is not in the manifest")
                     break
                 }
-                let expected = m.endedAt.milliseconds(since: r.startedAt)
-                if offset != expected {
+                let expected = r.offsetMs(at: m.endedAt)
+                // A joined file is measured: a moment at the very end of a part can land at its edge.
+                let slack: Int64 = r.parts == nil ? 0 : 1_000
+                if abs(offset - expected) > slack {
                     error("moment \(m.id): video_offset_ms is \(offset), but ended_at minus the recording start is \(expected)")
                 }
                 if offset < 0 { error("moment \(m.id): the moment is before the recording") }

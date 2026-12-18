@@ -130,9 +130,13 @@ public struct Recording: Codable, Sendable, Equatable {
     public var heightPx: Int?
     public var codec: String?
     public var audioTracks: [AudioTrack]
+    /// Set when the file joins the recordings of several sessions: the
+    /// stretches of the file, in file order. The time between two parts is
+    /// not in the file. Nil for a recording made in one piece.
+    public var parts: [RecordingPart]?
 
     enum CodingKeys: String, CodingKey {
-        case file, startedAt, endedAt, widthPx, heightPx, codec, audioTracks
+        case file, startedAt, endedAt, widthPx, heightPx, codec, audioTracks, parts
     }
 
     /// A reader must not fail on an audio track that it does not know. A
@@ -148,6 +152,7 @@ public struct Recording: Codable, Sendable, Equatable {
         codec = try c.decodeIfPresent(String.self, forKey: .codec)
         let tracks = try c.decodeIfPresent([LossyAudioTrack].self, forKey: .audioTracks) ?? []
         audioTracks = tracks.compactMap(\.track)
+        parts = try c.decodeIfPresent([RecordingPart].self, forKey: .parts)
     }
 
     private struct LossyAudioTrack: Decodable {
@@ -161,7 +166,9 @@ public struct Recording: Codable, Sendable, Equatable {
     }
 
     public init(file: String, startedAt: UTCStamp, endedAt: UTCStamp? = nil, widthPx: Int? = nil,
-                heightPx: Int? = nil, codec: String? = nil, audioTracks: [AudioTrack] = []) {
+                heightPx: Int? = nil, codec: String? = nil, audioTracks: [AudioTrack] = [],
+                parts: [RecordingPart]? = nil) {
+        self.parts = parts
         self.file = file
         self.startedAt = startedAt
         self.endedAt = endedAt
@@ -171,11 +178,63 @@ public struct Recording: Codable, Sendable, Equatable {
         self.audioTracks = audioTracks
     }
 
-    public var durationMs: Int64? { endedAt.map { $0.milliseconds(since: startedAt) } }
+    /// The length of the file. A joined file has no gaps, so it is the sum of its parts.
+    public var durationMs: Int64? {
+        if let last = parts?.last { return last.offsetMs + last.durationMs }
+        return endedAt.map { $0.milliseconds(since: startedAt) }
+    }
+
+    /// The position in the file of a moment in time.
+    ///
+    /// A recording in one piece gives the time since its start. A joined
+    /// recording maps the time into its part. A time between two parts
+    /// goes to the start of the next part: that is where playback resumes.
+    public func offsetMs(at stamp: UTCStamp) -> Int64 {
+        guard let parts, let first = parts.first else { return stamp.milliseconds(since: startedAt) }
+        if stamp < first.startedAt { return first.offsetMs + stamp.milliseconds(since: first.startedAt) }
+        for (i, part) in parts.enumerated() {
+            let into = stamp.milliseconds(since: part.startedAt)
+            if into <= part.durationMs { return part.offsetMs + into }
+            if i + 1 < parts.count, stamp < parts[i + 1].startedAt { return parts[i + 1].offsetMs }
+        }
+        let last = parts[parts.count - 1]
+        return last.offsetMs + stamp.milliseconds(since: last.startedAt)
+    }
+
+    /// The moment in time that plays at a position in the file. The inverse of `offsetMs(at:)`.
+    public func stamp(atOffsetMs ms: Int64) -> UTCStamp {
+        guard let parts, !parts.isEmpty else { return startedAt.advanced(byMilliseconds: ms) }
+        let part = parts.last { $0.offsetMs <= ms } ?? parts[0]
+        return part.startedAt.advanced(byMilliseconds: ms - part.offsetMs)
+    }
 
     public static func fileName(startedAt: UTCStamp, ext: String = "mp4") -> String {
         "recording_\(startedAt.fileName).\(ext)"
     }
+}
+
+/// One stretch of a joined recording: a recording of an earlier session.
+public struct RecordingPart: Codable, Sendable, Equatable {
+    /// The session that recorded it.
+    public var session: String
+    /// Its file name in that session.
+    public var file: String
+    /// UTC time of its first frame.
+    public var startedAt: UTCStamp
+    /// Where it starts in the joined file.
+    public var offsetMs: Int64
+    /// Its length in the joined file.
+    public var durationMs: Int64
+
+    public init(session: String, file: String, startedAt: UTCStamp, offsetMs: Int64, durationMs: Int64) {
+        self.session = session
+        self.file = file
+        self.startedAt = startedAt
+        self.offsetMs = offsetMs
+        self.durationMs = durationMs
+    }
+
+    public var endedAt: UTCStamp { startedAt.advanced(byMilliseconds: durationMs) }
 }
 
 public struct Moment: Codable, Sendable, Equatable, Identifiable {
@@ -265,6 +324,9 @@ public struct SessionManifest: Codable, Sendable, Equatable {
     /// True for the agent demo. A demo never syncs, never counts in storage and
     /// teaches the dictionary only through its agent. Absent in every real session.
     public var demo: Bool?
+    /// The sessions that were combined into this one, oldest first. Absent
+    /// in a session that was recorded in one piece.
+    public var combinedFrom: [CombinedSession]?
 
     public init(schemaVersion: Int = AnnotateVersion.schema, id: String, title: String? = nil,
                 startedAt: UTCStamp, endedAt: UTCStamp? = nil, app: AppInfo = .current,
@@ -285,6 +347,12 @@ public struct SessionManifest: Codable, Sendable, Equatable {
         self.transcript = transcript
     }
 
+    /// The position on the playback timeline of a moment in time: in the
+    /// first recording, else since the start of the session.
+    public func timelineMs(at stamp: UTCStamp) -> Int64 {
+        recordings.first.map { $0.offsetMs(at: stamp) } ?? stamp.milliseconds(since: startedAt)
+    }
+
     /// `2026-12-17T04-48-59Z weekly-sync`
     public static func folderName(startedAt: UTCStamp, title: String?) -> String {
         let slug = (title ?? "").lowercased()
@@ -295,5 +363,21 @@ public struct SessionManifest: Codable, Sendable, Equatable {
             }
             .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
         return slug.isEmpty ? startedAt.folderName : "\(startedAt.folderName) \(slug.prefix(48))"
+    }
+}
+
+/// A session that was combined into another one.
+public struct CombinedSession: Codable, Sendable, Equatable {
+    /// Its folder name before the combine.
+    public var id: String
+    public var title: String?
+    public var startedAt: UTCStamp
+    public var endedAt: UTCStamp?
+
+    public init(id: String, title: String? = nil, startedAt: UTCStamp, endedAt: UTCStamp? = nil) {
+        self.id = id
+        self.title = title
+        self.startedAt = startedAt
+        self.endedAt = endedAt
     }
 }

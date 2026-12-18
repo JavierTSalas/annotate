@@ -102,7 +102,7 @@ final class PostSession {
                 let steps = report.recordings.map { "\($0.key): \($0.value.steps.joined(separator: ", "))" }
                 PostSession.log("recovered \(report.folder.lastPathComponent) after a crash. \(steps.joined(separator: "; "))")
                 guard report.folder != open() else { continue }
-                NoticeCenter.shared.recordingEnded(report.folder)
+                NoticeCenter.shared.recovered(report.folder)
                 self?.sessionEnded(report.folder)
             }
         }

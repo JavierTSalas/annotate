@@ -416,7 +416,12 @@ struct SessionsRootView: View {
         .tint(Palette.coral)
         .foregroundStyle(Palette.text)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: state.search.isOpen)
-        .sheet(item: $state.sheet) { _ in AgentsSheet(state: state) { state.sheet = nil } }
+        .sheet(item: $state.sheet) { sheet in
+            switch sheet {
+            case .agents: AgentsSheet(state: state) { state.sheet = nil }
+            case .crashHelp(let folder): CrashHelpSheet(state: state, folder: folder) { state.sheet = nil }
+            }
+        }
         .sheet(item: $state.consent) { ConsentSheet(request: $0, state: state) }
         .confirmationDialog("Remove the demo?", isPresented: $state.confirmRemoveDemo) {
             Button("Move to Trash", role: .destructive) { state.removeDemo() }
@@ -442,7 +447,7 @@ struct ToastView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.others)
                     Text(toast.text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
-                    if !toast.undo.isEmpty { Button("Undo") { state.putBack(toast.undo) }.buttonStyle(QuietButton()) }
+                    if !toast.undo.isEmpty { Button("Undo") { state.putBack(toast.undo, removing: toast.combined) }.buttonStyle(QuietButton()) }
                 }
                 .padding(.leading, 14).padding(.trailing, toast.undo.isEmpty ? 16 : 8).frame(height: 44)
                 .floating(radius: 12, line: Palette.stroke, shadow: 0.2, blur: 16)
