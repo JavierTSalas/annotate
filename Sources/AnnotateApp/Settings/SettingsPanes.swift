@@ -377,6 +377,8 @@ private struct SessionsPane: View {
             drive
             StorageSection(store: store)
         }
+        // Four cards, each with a note: the notes are behind a "?" beside each title.
+        .environment(\.sectionNotes, .behindHelp)
     }
 
     private var shortest: Binding<Int> {
@@ -399,24 +401,29 @@ private struct SessionsPane: View {
 
     private var place: some View {
         Section {
+            // The folder and what the person can do with it, on one row: a button that stands
+            // alone on a row of its own does not say what it opens.
             LabeledContent("Folder") {
                 HStack(spacing: 8) {
                     Text(Self.abbreviated(store.settings.sessionsRootURL.path))
                         .font(.system(.body, design: .monospaced))
                         .lineLimit(1).truncationMode(.middle)
                         .help(store.settings.sessionsRootURL.path)
-                    Button("Choose…", action: chooseFolder)
+                        .place("sessions folder")
+                    Button("Open in Finder", action: reveal).help("See your sessions as folders in Finder").place("open in Finder")
+                    Button("Choose…", action: chooseFolder).help("Keep your sessions in another folder")
                 }
             }
-            HStack {
-                Spacer()
-                if store.settings.sessionsRoot != nil {
-                    Button("Use default") { store.update { $0.sessionsRoot = nil } }
+            if store.settings.sessionsRoot != nil {
+                LabeledContent {
+                    Button("Use the default folder") { store.update { $0.sessionsRoot = nil } }
+                } label: {
+                    Text("Folder of your choice")
+                    Text("The default is \(Self.abbreviated(AnnotateSettings().sessionsRootURL.path)).")
                 }
-                Button("Show in Finder", action: reveal)
             }
         } header: { Text("Where sessions live") } footer: {
-            Text("Each session is one folder: the recording, a screenshot for each moment, the transcript, and SESSION.md.")
+            Text("Each session is one folder in it: the recording, a screenshot for each moment, the transcript, and SESSION.md. Open in Finder shows them.")
         }
     }
 
@@ -462,10 +469,11 @@ private struct SessionsPane: View {
         store.update { $0.sessionsRoot = url.path }
     }
 
+    /// Opens the sessions folder in Finder, so that the person sees their sessions.
     private func reveal() {
         let url = store.settings.sessionsRootURL
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        NSWorkspace.shared.open(url)
     }
 
     static func abbreviated(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }

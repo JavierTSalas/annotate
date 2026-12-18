@@ -29,7 +29,14 @@ final class SettingsMenuTests: XCTestCase {
         var choices: [Item] { items.filter { !$0.separator } }
     }
 
-    @MainActor final class Places { var frames: [String: CGRect] = [:] }
+    @MainActor final class PlacesBox {
+        var frames: [String: CGRect] = [:]
+        /// The places whose name starts with a prefix, from the top of the page down, without the prefix.
+        func named(_ prefix: String) -> [(name: String, frame: CGRect)] {
+            frames.filter { $0.key.hasPrefix(prefix) }.sorted { $0.value.minY < $1.value.minY }
+                .map { (String($0.key.dropFirst(prefix.count)), $0.value) }
+        }
+    }
 
     @MainActor private final class Tracking {
         var menu: NSMenu?
@@ -38,6 +45,7 @@ final class SettingsMenuTests: XCTestCase {
     }
 
     private var root: URL!
+    private var shown: [NSWindow] = []
 
     override func setUp() async throws {
         _ = NSApplication.shared
@@ -45,7 +53,46 @@ final class SettingsMenuTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        for window in shown { window.orderOut(nil) }
+        shown = []
         try? FileManager.default.removeItem(at: root)
+    }
+
+    /// One settings page in a window, whole, with the places of its named parts.
+    private func show(_ pane: SettingsWindow.Pane, _ state: SessionsState) async throws -> (window: NSWindow, places: PlacesBox) {
+        let places = PlacesBox()
+        // The whole page without its scroll view, so that every row is in the window.
+        let page = SettingsPaneView(pane: pane, store: state.settings, state: state)
+            .frame(width: 640).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        let host = SessionsWindowTests.host(Self.tracked(page, into: places), size: CGSize(width: 704, height: Self.pageHeight), appearance: .aqua)
+        let window = try XCTUnwrap(host.window)
+        // On the screen, since a menu opens only from a window that is there, but not to be seen.
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        shown.append(window)
+        try await Task.sleep(for: .milliseconds(150))
+        return (window, places)
+    }
+
+    static let pageHeight: CGFloat = 1900
+
+    /// A click at a point of the window's content, from its top left, as events of that window.
+    static func click(_ window: NSWindow, at point: CGPoint) throws {
+        let height = window.contentView?.bounds.height ?? 0
+        let place = NSPoint(x: point.x, y: height - point.y)
+        for (n, type) in [NSEvent.EventType.leftMouseDown, .leftMouseUp].enumerated() {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: place, modifierFlags: [],
+                                                         timestamp: ProcessInfo.processInfo.systemUptime,
+                                                         windowNumber: window.windowNumber, context: nil, eventNumber: 7000 + n,
+                                                         clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+            window.sendEvent(event)
+        }
+    }
+
+    private func wait(_ what: String, until done: () -> Bool) async throws {
+        let limit = Date().addingTimeInterval(4)
+        while !done(), Date() < limit { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertTrue(done(), what)
     }
 
     private func makeState() -> SessionsState {
@@ -56,9 +103,9 @@ final class SettingsMenuTests: XCTestCase {
                              background: false, dictionaryStore: nil)
     }
 
-    /// A view that writes down where its choice menus are, from the top left of the window's content.
-    static func tracked<V: View>(_ view: V, into places: Places) -> some View {
-        view.overlayPreferenceValue(ChoiceMenuPlaces.self) { anchors in
+    /// A view that writes down where its named parts are, from the top left of the window's content.
+    static func tracked<V: View>(_ view: V, into places: PlacesBox) -> some View {
+        view.overlayPreferenceValue(Places.self) { anchors in
             GeometryReader { proxy in
                 let frames = anchors.mapValues { proxy[$0] }
                 Color.clear.onChange(of: frames, initial: true) { _, now in places.frames = now }
@@ -100,15 +147,7 @@ final class SettingsMenuTests: XCTestCase {
         }
         defer { center.removeObserver(begin); center.removeObserver(end) }
 
-        let height = window.contentView?.bounds.height ?? 0
-        let place = NSPoint(x: point.x, y: height - point.y)
-        for (n, type) in [NSEvent.EventType.leftMouseDown, .leftMouseUp].enumerated() {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: place, modifierFlags: [],
-                                                         timestamp: ProcessInfo.processInfo.systemUptime,
-                                                         windowNumber: window.windowNumber, context: nil, eventNumber: 7000 + n,
-                                                         clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-            window.sendEvent(event)
-        }
+        try click(window, at: point)
         let limit = Date().addingTimeInterval(6 + hold)
         while !tracking.ended, Date() < limit { try await Task.sleep(for: .milliseconds(20)) }
         tracking.menu?.cancelTrackingWithoutAnimation()
@@ -135,21 +174,10 @@ final class SettingsMenuTests: XCTestCase {
             let state = makeState()
             // With no copy in Drive the storage rows are off, and a menu that is off does not open.
             if pane == .sync { state.settings.update { $0.syncMode = .driveFolder } }
-            let places = Places()
-            // The whole page without its scroll view, so that every row is in the window.
-            let page = SettingsPaneView(pane: pane, store: state.settings, state: state)
-                .frame(width: 640).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            let host = SessionsWindowTests.host(Self.tracked(page, into: places), size: CGSize(width: 704, height: 1900), appearance: .aqua)
-            let window = try XCTUnwrap(host.window)
-            // On the screen, since a menu opens only from a window that is there, but not to be seen.
-            window.alphaValue = 0
-            window.orderFrontRegardless()
-            defer { window.orderOut(nil) }
-            try await Task.sleep(for: .milliseconds(150))
-
-            for (title, frame) in places.frames.sorted(by: { $0.value.minY < $1.value.minY }) {
+            let (window, places) = try await show(pane, state)
+            for (title, frame) in places.named("menu:") {
                 let name = "\(pane.title) > \(title)"
-                XCTAssertLessThan(frame.maxY, 1900, "\(name) is in the window")
+                XCTAssertLessThan(frame.maxY, Self.pageHeight, "\(name) is in the window")
                 let opened = try await Self.openMenu(in: window, at: CGPoint(x: frame.midX, y: frame.midY))
                 let menu = try XCTUnwrap(opened, "\(name): no menu opened")
                 XCTAssertGreaterThan(menu.choices.count, 1, name)
@@ -162,6 +190,53 @@ final class SettingsMenuTests: XCTestCase {
         XCTAssertEqual(seen["Ink fades after"], ["15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes", "Never"])
         XCTAssertEqual(seen["Hold for the wheel"], ["Short (140 ms)", "Normal (180 ms)", "Long (260 ms)"])
         XCTAssertGreaterThanOrEqual(seen.count, 9, "the menus of the settings pages: \(seen.keys.sorted())")
+    }
+
+    /// The review of build 433 at Sessions & Drive: "This information is important, but maybe
+    /// we should put like a little question mark bubble here if you want to see this info,
+    /// because right now it's too much info on the screen." The four notes of that page are
+    /// behind a "?" beside the title of their card, and a click shows the note. The other
+    /// pages keep their notes under the cards.
+    func testTheNotesOfSessionsAndDriveAreBehindAQuestionMark() async throws {
+        func notes() -> [NSWindow] { NSApp.windows.filter { $0.isVisible && String(describing: type(of: $0)).contains("Popover") } }
+        for pane in SettingsWindow.Pane.allCases where pane != .sync {
+            let (_, places) = try await show(pane, makeState())
+            XCTAssertEqual(places.named("help:").count, 0, "\(pane.title) keeps its notes under the cards")
+        }
+        let (window, places) = try await show(.sync, makeState())
+        let helps = places.named("help:")
+        XCTAssertEqual(helps.count, 4, "Library, Where sessions live, Google Drive, Storage on this Mac")
+        for help in helps {
+            XCTAssertLessThanOrEqual(help.frame.width, 24, "a small mark")
+            XCTAssertLessThan(help.frame.minX, 32 + 200, "beside the title of the card")
+        }
+        // The page is shorter by its four lines of small print: nothing stands under the last card.
+        let menus = places.named("menu:")
+        let last = try XCTUnwrap(menus.last)
+        XCTAssertEqual(last.name, "Keep sessions on this Mac for")
+
+        XCTAssertTrue(notes().isEmpty)
+        let mark = CGPoint(x: helps[1].frame.midX, y: helps[1].frame.midY)
+        try Self.click(window, at: mark)
+        try await wait("a click on the ? shows the note") { !notes().isEmpty }
+        let note = try XCTUnwrap(notes().first)
+        XCTAssertGreaterThanOrEqual(note.frame.width, 264, "the note has room for its lines")
+        XCTAssertGreaterThan(note.frame.height, 60)
+        try Self.click(window, at: mark)
+        try await wait("a second click closes it") { notes().isEmpty }
+    }
+
+    /// The review of build 433: "No idea what the show in Finder button is. Like what is this
+    /// for? Make it clear to the user." The button stood alone on a row of its own. It now
+    /// stands beside the folder that it opens, on the row "Folder".
+    func testOpenInFinderStandsBesideTheFolderThatItOpens() async throws {
+        let (_, places) = try await show(.sync, makeState())
+        let folder = try XCTUnwrap(places.frames["sessions folder"])
+        let button = try XCTUnwrap(places.frames["open in Finder"])
+        XCTAssertEqual(button.midY, folder.midY, accuracy: 2, "on the row of the folder")
+        XCTAssertGreaterThanOrEqual(button.minX, folder.maxX, "right after the path")
+        XCTAssertLessThan(button.minX - folder.maxX, 16)
+        XCTAssertGreaterThan(folder.width, 60, "the path has room: \(folder)")
     }
 
     /// At the window's first size the General page fits, so it does not scroll by a few points.
