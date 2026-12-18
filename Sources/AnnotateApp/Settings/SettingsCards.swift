@@ -135,6 +135,15 @@ struct ChoiceRow<Value: Hashable, Content: View>: View {
     }
 }
 
+/// Where the choice menus of a view are, by title. Nothing reads it in the app: a test
+/// reads it to open each menu.
+struct ChoiceMenuPlaces: PreferenceKey {
+    static let defaultValue: [String: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
 /// A pop-up menu that SwiftUI draws. The system pop-up button costs 7 to 20 ms each,
 /// and a settings page has up to four of them.
 struct ChoiceMenu<Value: Hashable, Content: View>: View {
@@ -151,7 +160,11 @@ struct ChoiceMenu<Value: Hashable, Content: View>: View {
 
     var body: some View {
         Menu {
+            // The items are the system's. A settings form sets its own switch for every toggle,
+            // and a choice of a menu is a toggle too: with that style each choice became two
+            // items, its name and an empty one, and the menu was twice as high.
             Picker(title, selection: $selection) { content }.pickerStyle(.inline).labelsHidden()
+                .toggleStyle(.automatic).labeledContentStyle(.automatic)
         } label: {
             HStack(spacing: 8) {
                 current.lineLimit(1)
@@ -166,6 +179,7 @@ struct ChoiceMenu<Value: Hashable, Content: View>: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .onHover { hovering = $0 }
         .accessibilityHint(title)
+        .anchorPreference(key: ChoiceMenuPlaces.self, value: .bounds) { [title: $0] }
     }
 
     /// The words of the choice that is set.

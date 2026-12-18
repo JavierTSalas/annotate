@@ -165,6 +165,24 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(s.contains("needle"))
     }
 
+    /// A hit of the search shows whole words around the match, never "…a O…".
+    func testSnippetCutsBetweenWords() {
+        let text = "We looked at the hosting costs for October and the Ops budget, then the plan for the next quarter of work."
+        let s = SessionLibrary.snippet(text, around: "budget", radius: 20)
+        XCTAssertTrue(s.contains("budget"))
+        let inner = s.trimmingCharacters(in: CharacterSet(charactersIn: "…"))
+        for word in inner.split(separator: " ") {
+            XCTAssertTrue(text.split(separator: " ").contains(word), "“\(word)” is a cut word in “\(s)”")
+        }
+        // The match is near the start: a row of one line shows it.
+        let at = s.distance(from: s.startIndex, to: s.range(of: "budget")!.lowerBound)
+        XCTAssertLessThanOrEqual(at, 12)
+        // Line breaks of the screen text become spaces.
+        XCTAssertEqual(SessionLibrary.snippet("Ops\nbudget", around: "budget"), "Ops budget")
+        // No match: the start of the text, cut between words.
+        XCTAssertEqual(SessionLibrary.snippet("alpha beta gamma delta", around: "", radius: 4), "alpha…")
+    }
+
     func testLibraryOfManySessionsIsFast() throws {
         for i in 0..<200 {
             _ = try SessionSimulator.run(root: root, startedAt: start.advanced(byMilliseconds: Int64(i) * 3_600_000),

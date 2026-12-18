@@ -9,10 +9,10 @@ import SwiftUI
 final class SessionsState {
     enum Focus: Hashable { case search, transcript }
     enum Page: Hashable {
-        case library, calendar, dictionary, storage
+        case library, calendar, dictionary, storage, search
         case settings(SettingsWindow.Pane)
 
-        static let all: [Page] = [.library, .calendar, .dictionary, .storage] + SettingsWindow.Pane.allCases.map(Page.settings)
+        static let all: [Page] = [.library, .calendar, .dictionary, .storage, .search] + SettingsWindow.Pane.allCases.map(Page.settings)
     }
     enum Sheet: Identifiable { case agents; var id: Int { hashValue } }
 
@@ -23,6 +23,8 @@ final class SessionsState {
     let dictionary: DictionaryModel
     let settings: SettingsStore
     let search: GlobalSearch
+    /// The search page: the same search with every result. Return in the panel opens it.
+    let searchPage: GlobalSearch
     /// The agent demo and its guide.
     let demo: DemoCenter
     /// The agents on this Mac and their connection: Settings › Agents and the guide.
@@ -77,12 +79,14 @@ final class SessionsState {
         // Without a store of its own, only the app reads the real dictionary: a test reads nothing.
         dictionary = DictionaryModel(store: dictionaryStore ?? (background ? DictionaryStore() : nil))
         search = GlobalSearch(library: library)
+        searchPage = GlobalSearch(library: library, limit: 50, isPage: true)
         demo = DemoCenter(library: library, dictionary: dictionaryStore ?? (background ? DictionaryStore() : nil))
         agentsModel = AgentsModel()
         library.hideShorterThanMs = Int64(settings.settings.hideShorterThanSeconds) * 1000
         storage.onChange = { [weak self] in self?.filesMoved() }
         library.onRefresh = { [weak self] in self?.refreshed() }
         search.run = { [weak self] in self?.perform($0) }
+        searchPage.run = { [weak self] in self?.perform($0) }
         demo.open = { [weak self] id in await self?.open(id: id) }
         demo.refreshLibrary = { [weak self] in await self?.library.refresh() }
         agentsModel.onChange = { [weak self] connected in self?.demo.setConnected(connected) }
@@ -322,6 +326,9 @@ final class SessionsState {
             library.query = query
         case .settings(let pane): show(.settings(pane))
         case .action(let action): perform(action)
+        case .page(let words):
+            searchPage.open(with: words)
+            show(.search)
         }
     }
 

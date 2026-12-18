@@ -163,6 +163,7 @@ private struct PageContent: View, @MainActor Equatable {
         case .calendar: CalendarWeekView(state: state)
         case .storage: StorageView(model: state.storage) { state.openFromCalendar($0) }
         case .dictionary: DictionaryView(model: state.dictionary) { state.openFromCalendar($0) }
+        case .search: SearchPage(state: state, model: state.searchPage)
         case .settings(let pane): SettingsPage(pane: pane, state: state)
         }
     }

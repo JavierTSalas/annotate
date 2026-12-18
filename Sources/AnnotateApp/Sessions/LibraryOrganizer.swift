@@ -37,7 +37,11 @@ struct LibraryOrganizer: Equatable {
             }
         }
 
+        /// The scopes that the library counts.
         static let smart: [Scope] = [.all, .pinned, .today, .week, .moments, .openItems, .notSynced]
+        /// The rows at the top of the sidebar. "Today" is in "Last 7 days", and "With moments"
+        /// is a filter under the search, so neither is a row of its own.
+        static let sidebar: [Scope] = [.all, .pinned, .week, .openItems, .notSynced]
     }
 
     enum Sort: String, CaseIterable, Hashable {
@@ -86,14 +90,15 @@ struct LibraryOrganizer: Equatable {
         }
     }
 
-    /// People by the number of sessions with them, then by name.
+    /// People by the number of sessions with them, then by name. The made-up people of the
+    /// agent demo are not the person's people, so the demo counts for none.
     static func people(_ entries: [LibraryEntry], limit: Int = 8) -> [(name: String, count: Int)] {
-        ranked(entries.flatMap { Set($0.people.map(\.shortLabel)) }, limit: limit)
+        ranked(entries.filter { $0.isDemo != true }.flatMap { Set($0.people.map(\.shortLabel)) }, limit: limit)
     }
 
-    /// Topics and tags by the number of sessions, then by name.
+    /// Topics and tags by the number of sessions, then by name. Not those of the agent demo.
     static func topics(_ entries: [LibraryEntry], limit: Int = 8) -> [(name: String, count: Int)] {
-        ranked(entries.flatMap { Set(($0.insights?.topics ?? []) + ($0.insights?.tags ?? [])) }, limit: limit)
+        ranked(entries.filter { $0.isDemo != true }.flatMap { Set(($0.insights?.topics ?? []) + ($0.insights?.tags ?? [])) }, limit: limit)
     }
 
     private static func ranked(_ names: [String], limit: Int) -> [(name: String, count: Int)] {
@@ -106,11 +111,14 @@ struct LibraryOrganizer: Equatable {
     }
 }
 
-/// Pinned sessions, kept in the app's defaults by session id.
+/// Pinned sessions, kept in the app's defaults by session id. With the key of the
+/// topics, the topics that the person pinned to the sidebar.
 struct PinStore {
     let defaults: UserDefaults
+    var key = PinStore.key
     static let key = "SessionsPinned"
+    static let topicsKey = "SessionsPinnedTopics"
 
-    func load() -> Set<String> { Set(defaults.stringArray(forKey: Self.key) ?? []) }
-    func save(_ ids: Set<String>) { defaults.set(ids.sorted(), forKey: Self.key) }
+    func load() -> Set<String> { Set(defaults.stringArray(forKey: key) ?? []) }
+    func save(_ ids: Set<String>) { defaults.set(ids.sorted(), forKey: key) }
 }

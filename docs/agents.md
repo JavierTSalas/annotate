@@ -186,7 +186,19 @@ The CLI does the same: `annotate work set SESSION F1 --status done --note "…" 
 
 ### Connect a client
 
-The app does it for you: **Settings › Agents**, then **Connect** beside your agent (Claude Code, Codex, Claude desktop, Cursor or VS Code). **Connect read-only** gives the read tools alone. Annotate writes to an agent config only when you press Connect, and Disconnect removes exactly that entry. **Help › Connect Your AI Agent…** opens the same list.
+The app does it for you: **Agents** under Settings in the sidebar, then **Connect** beside your agent (Claude Code, Codex, Claude desktop, Cursor or VS Code). The first click shows the exact change; the second makes it. **Connect read-only** gives the read tools alone. Annotate writes to an agent config only when you press Connect, and Disconnect removes exactly that entry. **Help › Connect Your AI Agent…** opens the same list. An agent that is not on the Mac has **Copy config**; **Use another agent** copies the entry as JSON, TOML or a command.
+
+What Connect writes. The tool is the `annotate` inside the app: `/Applications/Annotate.app/Contents/Helpers/annotate`. Read-only adds `--read-only` after `mcp`.
+
+| Agent | Change |
+| --- | --- |
+| Claude Code | `claude mcp add --scope user annotate -- <tool> mcp`, an entry in `~/.claude.json`. Without the `claude` command: the `mcpServers` entry in `~/.claude.json`. |
+| Codex | `codex mcp add annotate -- <tool> mcp`. Without the `codex` command: `[mcp_servers.annotate]` in `~/.codex/config.toml`. |
+| Claude desktop | `mcpServers.annotate` in `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Cursor | `mcpServers.annotate` in `~/.cursor/mcp.json` |
+| VS Code | `servers.annotate` (`"type": "stdio"`) in `~/Library/Application Support/Code/User/mcp.json` |
+
+After Connect, Annotate starts the server once and counts its tools.
 
 By hand:
 

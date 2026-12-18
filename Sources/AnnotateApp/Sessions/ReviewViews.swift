@@ -26,14 +26,14 @@ struct ReviewView: View {
                             stage(g.size.height)
                             VDivider()
                             VStack(spacing: 0) {
+                                panel
                                 if showsGuide {
-                                    // As tall as the card, up to a share of the height.
+                                    // Below the tabs, not over them: as tall as the card, up to a share of the height.
+                                    Rectangle().fill(Palette.hairline).frame(height: 1)
                                     CappedHeight(cap: g.size.height * Self.guideShare) {
                                         guide.padding(AgentGuideCard.gap)
                                     }
-                                    Rectangle().fill(Palette.hairline).frame(height: 1)
                                 }
-                                panel
                             }
                             .frame(width: SessionsMetrics.panelWidth)
                         } else {

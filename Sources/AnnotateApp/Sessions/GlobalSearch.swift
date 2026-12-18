@@ -65,6 +65,8 @@ final class GlobalSearch {
         case settings(SettingsWindow.Pane)
         case action(Action)
         case showAll(String)
+        /// The page of the search, with every result of these words.
+        case page(String)
     }
 
     struct Row: Identifiable, Equatable {
@@ -88,6 +90,8 @@ final class GlobalSearch {
 
     private(set) var isOpen = false
     private(set) var groups: [Group] = []
+    /// "All results for …": the first row while there are results. Return opens the search page.
+    private(set) var pageRow: Row?
     /// The words that were searched instead, after a typing error.
     private(set) var corrected: String?
     var selected: String?
@@ -99,10 +103,18 @@ final class GlobalSearch {
     @ObservationIgnored private let library: LibraryModel
     @ObservationIgnored private var generation = 0
     static let limit = 5
+    /// The rows of each group: a few in the panel, many on the search page.
+    let limit: Int
+    /// True for the search page: it has no row that opens itself.
+    let isPage: Bool
 
-    init(library: LibraryModel) { self.library = library }
+    init(library: LibraryModel, limit: Int = GlobalSearch.limit, isPage: Bool = false) {
+        self.library = library
+        self.limit = limit
+        self.isPage = isPage
+    }
 
-    var rows: [Row] { groups.flatMap(\.rows) }
+    var rows: [Row] { (pageRow.map { [$0] } ?? []) + groups.flatMap(\.rows) }
     var query: SearchQuery { SearchQuery(corrected ?? text) }
     /// What VoiceOver says after each change.
     var announcement: String {
@@ -116,8 +128,15 @@ final class GlobalSearch {
         isOpen = true
         text = ""
         corrected = nil
+        pageRow = nil
         groups = suggestions()
         selected = rows.first?.id
+    }
+
+    /// The search page: opens with the words of the panel.
+    func open(with words: String) {
+        isOpen = true
+        if text == words { pending = Task { await update() } } else { text = words }
     }
 
     func close() {
@@ -156,12 +175,13 @@ final class GlobalSearch {
         let mine = generation, text = self.text
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
             corrected = nil
-            groups = suggestions()
+            pageRow = nil
+            groups = isPage ? [] : suggestions()
             selected = rows.first?.id
             return
         }
         let store = library.library, invites = library.upcoming + library.missed, people = library.people
-        let limit = Self.limit
+        let limit = self.limit, peopleLimit = limit == Self.limit ? 3 : limit
         let found = await Task.detached(priority: .userInitiated) { () -> ([Group], String?) in
             let result = store.find(text, best: limit)
             let words = result.corrected ?? text
@@ -171,7 +191,7 @@ final class GlobalSearch {
             // People first: "who was that with" is the most common question.
             let names = query.terms.isEmpty ? [] : people.filter { query.matches(allIn: $0.name) }
             if !names.isEmpty {
-                groups.append(Group(title: "People", rows: names.prefix(3).map {
+                groups.append(Group(title: "People", rows: names.prefix(peopleLimit).map {
                     Row(id: "person:" + $0.name, title: $0.name, detail: "\($0.count) session\($0.count == 1 ? "" : "s")",
                         symbol: "person", person: LibraryPerson(name: $0.name), target: .person($0.name))
                 }, total: names.count))
@@ -192,18 +212,21 @@ final class GlobalSearch {
                         time: $0.start.date.formatted(.dateTime.month(.abbreviated).day().hour().minute()), symbol: "calendar", target: .invite($0.id))
                 }, total: meetings.count))
             }
-            func lines(_ title: String, _ symbol: String, _ kinds: [SearchDocument.Kind], picture: Bool = false) {
+            /// `place` says where the words were, before the name of the session: "On screen in Weekly sync".
+            func lines(_ title: String, _ symbol: String, _ kinds: [SearchDocument.Kind], picture: Bool = false, place: String? = nil) {
                 let found = store.findLines(words, kinds: kinds, limit: limit)
                 guard !found.hits.isEmpty else { return }
                 groups.append(Group(title: title, rows: found.hits.enumerated().map { i, hit in
-                    Row(id: "\(title):\(hit.entry.id):\(hit.offsetMs ?? -1):\(i)", title: hit.snippet ?? "", detail: hit.entry.displayTitle,
+                    Row(id: "\(title):\(hit.entry.id):\(hit.offsetMs ?? -1):\(i)", title: hit.snippet ?? "",
+                        detail: place.map { "\($0) “\(hit.entry.displayTitle)”" } ?? hit.entry.displayTitle,
                         time: hit.offsetMs.map(SessionsStyle.clock), symbol: symbol, entry: hit.entry, picture: picture,
                         target: .session(hit.entry.id, hit.offsetMs))
                 }, total: found.total))
             }
             lines("Said", "quote.opening", [.transcript])
             lines("Moments and to-dos", "scribble.variable", [.moment, .action], picture: true)
-            lines("On screen", "macwindow", [.screen, .onScreen])
+            // A window, a page or text that was on the screen: the row says so, and in which session.
+            lines("On screen", "macwindow", [.screen, .onScreen], place: "On screen in")
             return (groups, result.corrected)
         }.value
         guard mine == generation, isOpen else { return }
@@ -211,15 +234,33 @@ final class GlobalSearch {
         let query = SearchQuery(text)
         let panes = SettingsIndex.entries.filter { query.matches(allIn: $0.title + " " + $0.pane.title + " " + $0.words) }
         if !panes.isEmpty {
-            all.append(Group(title: "Settings", rows: panes.prefix(Self.limit).map {
+            all.append(Group(title: "Settings", rows: panes.prefix(limit).map {
                 Row(id: "setting:" + $0.title, title: $0.title, detail: "Settings › " + $0.pane.title, symbol: $0.pane.symbol, target: .settings($0.pane))
             }, total: panes.count))
         }
         let actions = Action.allCases.filter { query.matches(allIn: $0.title + " " + $0.words) }
         if !actions.isEmpty { all.append(Group(title: "Actions", rows: actions.map(Self.row), total: actions.count)) }
         corrected = found.1
+        let page = isPage || all.isEmpty ? nil
+            : Row(id: "page", title: "All results for “\(text.trimmingCharacters(in: .whitespaces))”", detail: "Open the search page",
+                  symbol: "magnifyingglass", target: .page(text))
+        if page != pageRow { pageRow = page }
         if all != groups { groups = all }
         if selected == nil || !rows.contains(where: { $0.id == selected }) { selected = rows.first?.id }
+    }
+
+    /// The filters under the field: one click adds the words, a second click takes them away.
+    nonisolated static let filters: [(title: String, words: String)] = [("Meetings", "is:meeting"), ("With moments", "has:moments"), ("Last 7 days", "after:7d")]
+
+    /// The text with the filter added, or without it when it is there.
+    nonisolated static func toggle(_ filter: String, in text: String) -> String {
+        var parts = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        if let i = parts.firstIndex(where: { $0.lowercased() == filter }) { parts.remove(at: i) } else { parts.append(filter) }
+        return parts.joined(separator: " ") + (parts.isEmpty ? "" : " ")
+    }
+
+    nonisolated static func has(_ filter: String, in text: String) -> Bool {
+        text.split(separator: " ").contains { $0.lowercased() == filter }
     }
 
     private static func row(_ a: Action) -> Row {
@@ -346,6 +387,14 @@ struct SearchPanel: View {
                             Text("Showing results for “\(c)”").font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
                                 .padding(.horizontal, 12).padding(.top, 8)
                         }
+                        if let row = model.pageRow {
+                            SearchRow(row: row, words: [], selected: row.id == model.selected)
+                                .id(row.id)
+                                .padding(.top, 8)
+                                .onTapGesture { model.choose(row) }
+                                .onHover { if $0 { model.selected = row.id } }
+                                .accessibilityAction { model.choose(row) }
+                        }
                         ForEach(model.groups) { group in
                             HStack {
                                 SectionTitle(group.title)
@@ -376,14 +425,16 @@ struct SearchPanel: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
-            hint("↑↓", "Move")
-            hint("↩", "Open")
-            hint("esc", "Close")
+            HStack(spacing: 14) {
+                hint("↑↓", "Move")
+                hint("↩", model.selected == model.pageRow?.id && model.pageRow != nil ? "All results" : "Open")
+                hint("esc", "Close")
+            }
+            .accessibilityHidden(true)
             Spacer()
-            Text("Tip: with:dana   is:meeting   after:monday").font(.system(size: 11)).foregroundStyle(Palette.textTertiary)
+            SearchFilters(text: $model.text)
         }
-        .padding(.horizontal, 16).frame(height: 36)
-        .accessibilityHidden(true)
+        .padding(.horizontal, 16).frame(height: 40)
     }
 
     private func hint(_ keys: String, _ text: String) -> some View {
@@ -401,12 +452,14 @@ struct SearchRow: View {
             icon
             VStack(alignment: .leading, spacing: 2) {
                 Text(Highlighter.mark(row.title, words: words)).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Palette.text).lineLimit(1)
+                    .truncationMode(.tail)
                 if let detail = row.detail {
                     Text(Highlighter.mark(detail, words: words)).font(.system(size: 12)).foregroundStyle(Palette.textSecondary).lineLimit(1)
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 8)
-            if let time = row.time { Text(time).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Palette.textTertiary) }
+            if let time = row.time { Text(time).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Palette.textTertiary).fixedSize() }
         }
         .padding(.horizontal, 10).frame(height: row.detail == nil ? 38 : 48)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? Palette.selection : .clear))
@@ -423,9 +476,126 @@ struct SearchRow: View {
         } else if row.picture, let entry = row.entry {
             Poster(entry: entry, radius: 5).frame(width: 46, height: 29)
         } else {
-            Image(systemName: row.symbol).font(.system(size: 14, weight: .medium))
+            // A tile as wide as a picture: the icon and the text start where they do in every other row.
+            Image(systemName: row.symbol).font(.system(size: 13, weight: .medium))
                 .foregroundStyle(selected ? Palette.coralText : Palette.textSecondary)
-                .frame(width: 46)
+                .frame(width: 46, height: 29)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.raised))
+        }
+    }
+}
+
+/// "Meetings", "With moments", "Last 7 days": filters that write their words into the field.
+struct SearchFilters: View {
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(GlobalSearch.filters, id: \.words) { f in
+                let on = GlobalSearch.has(f.words, in: text)
+                Button { text = GlobalSearch.toggle(f.words, in: text) } label: {
+                    HStack(spacing: 4) {
+                        if on { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)) }
+                        Text(f.title).font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(on ? Palette.coralText : Palette.textSecondary)
+                    .padding(.horizontal, 9).frame(height: 24)
+                    .background(Capsule().fill(on ? Palette.selection : Palette.raised))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Adds “\(f.words)” to the search")
+                .accessibilityLabel("Filter: \(f.title)")
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+    }
+}
+
+/// The search as a page: every result of the words, in groups, with the filters. Return in the panel opens it.
+struct SearchPage: View {
+    let state: SessionsState
+    @Bindable var model: GlobalSearch
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HeaderRow(line: false, inColumn: true) {
+                Text("Search").font(BrandTokens.title).tracking(-22 * 0.015).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+                Spacer()
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                field
+                SearchFilters(text: $model.text)
+            }
+            .padding(.bottom, 8)
+            .pageColumn()
+            Rectangle().fill(Palette.hairline).frame(height: 1)
+            results
+        }
+        .background(Palette.ground, ignoresSafeAreaEdges: [])
+        .whileShown { focused = true }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Search")
+    }
+
+    private var field: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.textSecondary)
+            TextField("Search words, people, screens, settings", text: $model.text)
+                .textFieldStyle(.plain).font(.system(size: 15)).foregroundStyle(Palette.text)
+                .focused($focused)
+                .onSubmit { model.choose() }
+            if !model.text.isEmpty {
+                Button { model.text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 13)) }
+                    .buttonStyle(.plain).foregroundStyle(Palette.textTertiary)
+                    .help("Clear").accessibilityLabel("Clear the search")
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.field))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.stroke))
+    }
+
+    @ViewBuilder private var results: some View {
+        if model.text.trimmingCharacters(in: .whitespaces).isEmpty {
+            EmptyMessage(symbol: "magnifyingglass", title: "Search everything",
+                         detail: "Words that someone said, a name, a drawing, or a word that was on the screen.")
+                .frame(maxWidth: .infinity).padding(.top, 60)
+            Spacer(minLength: 0)
+        } else if model.groups.isEmpty {
+            EmptyMessage(symbol: "magnifyingglass", title: "Nothing matches “\(model.text)”",
+                         detail: "Try one word that someone said, a name, or a word that was on the screen.")
+                .frame(maxWidth: .infinity).padding(.top, 60)
+            Spacer(minLength: 0)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    if let c = model.corrected {
+                        Text("Showing results for “\(c)”").font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
+                            .padding(.horizontal, 12).padding(.top, 8)
+                    }
+                    ForEach(model.groups) { group in
+                        HStack {
+                            SectionTitle(group.title)
+                            Spacer()
+                            Text(group.total > group.rows.count ? "\(group.rows.count) of \(group.total)" : "\(group.total)")
+                                .font(.system(size: 11)).foregroundStyle(Palette.textTertiary)
+                        }
+                        .padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 3)
+                        ForEach(group.rows) { row in
+                            SearchRow(row: row, words: model.query.highlights, selected: row.id == model.selected)
+                                .id(row.id)
+                                .onTapGesture { model.choose(row) }
+                                .onHover { if $0 { model.selected = row.id } }
+                                .accessibilityAction { model.choose(row) }
+                        }
+                    }
+                }
+                .padding(.top, 4).padding(.bottom, 40)
+                .pageColumn(innerPadding: 12)
+            }
+            .fills()
         }
     }
 }

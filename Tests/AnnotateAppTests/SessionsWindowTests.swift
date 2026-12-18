@@ -258,6 +258,27 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertTrue(again.isPinned(id))
         library.organizer.scope = .pinned
         XCTAssertEqual(library.visible.map(\.entry.id), [id])
+
+        // The made-up people and topics of the agent demo are not the person's own.
+        let demo = library.allEntries.map { e -> LibraryEntry in
+            var e = e
+            e.isDemo = true
+            return e
+        }
+        XCTAssertTrue(LibraryOrganizer.people(demo).isEmpty, "the sidebar leaves out the people of the demo")
+        XCTAssertTrue(LibraryOrganizer.topics(demo).isEmpty, "the sidebar leaves out the topics of the demo")
+
+        // "Today" is in "Last 7 days", and "With moments" is a filter under the search: neither is a row.
+        XCTAssertFalse(LibraryOrganizer.Scope.sidebar.contains(.today))
+        XCTAssertFalse(LibraryOrganizer.Scope.sidebar.contains(.moments))
+        XCTAssertTrue(LibraryOrganizer.Scope.smart.contains(.moments), "the filter still has its count")
+
+        // A pinned topic stays pinned for a new model on the same defaults.
+        XCTAssertFalse(library.isPinned(topic: "Budget"))
+        library.togglePin(topic: "Budget")
+        XCTAssertTrue(LibraryModel(library: SessionLibrary(root: root, syncQueueURL: nil), defaults: defaults).isPinned(topic: "Budget"))
+        library.togglePin(topic: "Budget")
+        XCTAssertFalse(library.isPinned(topic: "Budget"))
     }
 
     func testMeetingsSwitchShowsCallsAndInvites() async throws {
@@ -340,6 +361,40 @@ final class SessionsWindowTests: XCTestCase {
         let review = try XCTUnwrap(state.review)
         XCTAssertFalse(search.isOpen)
         XCTAssertEqual(review.activeLine.map { review.review.transcript[$0].text }, "Hosting costs doubled since October.")
+    }
+
+    /// Return in the panel opens the search page with every result; the filters write their words.
+    func testReturnOpensTheSearchPage() async throws {
+        let state = await libraryState()
+        let search = state.search
+        state.openSearch()
+        search.text = "hosting costs doubled"
+        await search.pending?.value
+        XCTAssertEqual(search.pageRow?.id, "page")
+        XCTAssertEqual(search.selected, "page", "Return opens the search page unless the person picks a row")
+        XCTAssertEqual(search.groups.first { $0.title == "Said" }?.rows.first?.title, "Hosting costs doubled since October.")
+        try snap(state, "search-page-row")
+
+        search.choose()
+        XCTAssertFalse(search.isOpen)
+        XCTAssertEqual(state.page, .search)
+        await state.searchPage.pending?.value
+        XCTAssertEqual(state.searchPage.text, "hosting costs doubled")
+        XCTAssertNil(state.searchPage.pageRow, "the page has no row that opens itself")
+        XCTAssertTrue(state.searchPage.groups.contains { $0.title == "Said" })
+        try snap(state, "search-page")
+
+        // A hit on the screen says where it was.
+        state.searchPage.text = "docs"
+        await state.searchPage.pending?.value
+        if let screen = state.searchPage.groups.first(where: { $0.title == "On screen" }) {
+            XCTAssertTrue(screen.rows.allSatisfy { $0.detail?.hasPrefix("On screen in “") == true })
+        }
+
+        XCTAssertEqual(GlobalSearch.toggle("is:meeting", in: "budget"), "budget is:meeting ")
+        XCTAssertEqual(GlobalSearch.toggle("is:meeting", in: "budget is:meeting "), "budget ")
+        XCTAssertTrue(GlobalSearch.has("has:moments", in: "has:moments "))
+        XCTAssertEqual(GlobalSearch.toggle("after:7d", in: ""), "after:7d ")
     }
 
     // Every settings pane as a page of the window, in both looks. The panes are in two
@@ -756,11 +811,13 @@ final class SessionsWindowTests: XCTestCase {
         XCTAssertEqual(state.storage.notice, "Synced 2 sessions.")
         XCTAssertEqual(state.storage.signIn, .ok)
 
-        // With the OK given, "Sync now" asks nothing.
+        // With the OK given, "Sync now" asks nothing. The session of before is in Drive now,
+        // so the run has no folder to send.
+        XCTAssertTrue(state.storage.unsynced.isEmpty)
         state.storage.syncAll()
         try await settled()
         calls = await fake.calls.value
-        XCTAssertEqual(calls, ["allow", "allow", "sync 1", "sync 1"])
+        XCTAssertEqual(calls, ["allow", "allow", "sync 1", "sync 0"])
     }
 
     /// The pages took their narrow form from their own width, one update later. A wide page is
@@ -802,7 +859,9 @@ final class SessionsWindowTests: XCTestCase {
         for _ in 0..<200 where state.storage.busy["sync"] != nil { try await Task.sleep(for: .milliseconds(10)) }
         let calls = await fake.calls.value
         XCTAssertEqual(calls, ["allow", "sync 0"])
-        XCTAssertEqual(state.storage.notice, "Synced 1 session.")
+        // Allow sends what waited. One session was never sent: the line says so, and the button reads "Sync 1 now".
+        XCTAssertEqual(state.storage.notice, "Synced 1 session. 1 more is not in Drive yet.")
+        XCTAssertEqual(state.storage.unsynced.map(\.sessionId), ["c"])
         XCTAssertEqual(state.storage.signIn, .ok)
         XCTAssertEqual(state.storage.report?.sessions.first { $0.sessionId == "d" }?.syncState, .done)
     }
@@ -1446,6 +1505,8 @@ struct FakeStorage: StorageBackend {
     func stream(session: URL, path: String) -> RangeCache? { cache }
 
     func report() async throws -> StorageReport {
+        // After "Sync now" took the session that was never sent, it is in Drive.
+        let sent = await calls.value.contains { $0.hasPrefix("sync ") && $0 != "sync 0" } ? #""sync_state":"done","# : ""
         var waits = ""
         if let lock {
             let state = await lock.locked ? "waiting_for_keychain" : "done"
@@ -1468,7 +1529,7 @@ struct FakeStorage: StorageBackend {
            "files":[{"path":"recording.mp4","size":1200000000,"kind":"recording","location":"local","reclaimable":true},
                     {"path":"session.json","size":50000000,"kind":"text","location":"local","reclaimable":false}]},
           {"session_id":"c","folder":"/tmp/c","title":"Old planning","started_at":"2026-09-01T16:00:00.000Z","age_days":107,
-           "is_old":true,"local_bytes":50000000,"offloaded_bytes":800000000,"reclaimable_bytes":0,
+           "is_old":true,"local_bytes":50000000,"offloaded_bytes":800000000,"reclaimable_bytes":0,\(sent)
            "files":[{"path":"recording.mp4","size":800000000,"kind":"recording","location":"offloaded","reclaimable":false}]}
          ]}
         """
