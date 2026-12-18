@@ -111,15 +111,16 @@ public struct DevSwap: Equatable, Sendable {
         let q = RestartScript.quoted
         let new = q(staged), app = q(installed), old = q(previous)
         let sign = q(tools.codesign), open = q(tools.open)
-        func team(_ path: String) -> String { "$(\(sign) -dv \(path) 2>&1 | sed -n 's/^TeamIdentifier=//p')" }
         return [
             "log() { \(q(tools.logger)) -t annotate-update \"$*\"; }",
             "back() { log \"$1\"; \(open) -n \(app); exit 1; }",
             "[ -d \(new) ] || back 'no staged app'",
             "\(sign) --verify --deep --strict \(new) >/dev/null 2>&1 || back 'the staged app has no valid signature'",
-            "T_NEW=\(team(new))",
-            "T_OLD=\(team(app))",
-            "[ -n \"$T_NEW\" ] && [ \"$T_NEW\" = \"$T_OLD\" ] || back \"team $T_NEW is not $T_OLD\"",
+            // macOS keeps Screen Recording, Accessibility and the Keychain item for code that meets
+            // the designated requirement of the installed copy. A new build must meet it too.
+            "REQ=$(\(sign) -d -r- \(app) 2>&1 | sed -n 's/^designated => //p')",
+            "[ -n \"$REQ\" ] || back 'the installed app has no designated requirement'",
+            "\(sign) --verify -R=\"=$REQ\" \(new) >/dev/null 2>&1 || back 'the staged app does not meet the requirement of the installed app'",
             "rm -rf \(old)",
             "mkdir -p \"$(dirname \(old))\"",
             "mv \(app) \(old) || back 'cannot move the installed app'",

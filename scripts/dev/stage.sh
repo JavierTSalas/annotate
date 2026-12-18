@@ -11,8 +11,8 @@
 #
 # The build is incremental in its own worktree (Dev Builds/src), so agents'
 # worktrees are never touched. No tests run here: only merged, gated code is on the main line.
-# Signs with ANNOTATE_SIGN_IDENTITY, else with the first Developer ID or Apple Development
-# identity of the keychain. Grants (Screen Recording, Microphone) stay with one team.
+# Signs with ANNOTATE_SIGN_IDENTITY, else with the Developer ID Application identity of the
+# keychain. Grants (Screen Recording, Microphone) stay with one team.
 set -euo pipefail
 
 BRANCH="${ANNOTATE_DEV_BRANCH:-claude/project-thread-6q9s1f}"
@@ -56,6 +56,7 @@ else
         || TARGET="$(git -C "$SRC" rev-parse "$REF")"
 fi
 SHORT="${TARGET:0:7}"
+LABEL="${REF:-$BRANCH}"
 
 if [[ "$FORCE" == 0 && -f "$DEV/latest.json" ]] && grep -q "\"commit\": \"$SHORT\"" "$DEV/latest.json" \
     && [[ -d "$DEV/staged/Annotate.app" ]]; then
@@ -69,10 +70,11 @@ git -C "$SRC" checkout -q --detach "$TARGET"
 
 # 2. The signing identity.
 if [[ -z "${ANNOTATE_SIGN_IDENTITY:-}" ]]; then
+    # The identity of the installed copy keeps the grants: Developer ID first, never Apple Development.
     ANNOTATE_SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
-        | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p; s/.*"\(Apple Development:.*\)"/\1/p' | head -1)"
+        | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
 fi
-[[ -n "$ANNOTATE_SIGN_IDENTITY" ]] || die "no signing identity. An ad hoc build would reset Screen Recording and Microphone."
+[[ -n "$ANNOTATE_SIGN_IDENTITY" ]] || die "no Developer ID identity. An ad hoc build would reset Screen Recording and Microphone."
 export ANNOTATE_SIGN_IDENTITY
 
 # 3. Build, native release, into a fresh folder. The .build folder of $SRC stays: the build is incremental.
@@ -83,6 +85,13 @@ nice -n 5 "$SRC/scripts/release/build-app.sh" --release --native --out "$OUT"
 APP="$OUT/Annotate.app"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+
+# The app only swaps a build that meets the designated requirement of the installed copy. Check it here too.
+if [[ -d "$INSTALLED" ]]; then
+    REQ="$(codesign -d -r- "$INSTALLED" 2>&1 | sed -n 's/^designated => //p')"
+    [[ -z "$REQ" ]] || codesign --verify -R="=$REQ" "$APP" \
+        || die "the build does not meet the signing requirement of $INSTALLED: the swap would refuse it"
+fi
 
 # 4. What changed since the installed build, newest first, at most 30 lines.
 CHANGES=()
@@ -96,7 +105,7 @@ rm -rf "$DEV/staged"
 mkdir -p "$DEV/staged"
 mv "$APP" "$DEV/staged/Annotate.app"
 rm -rf "$OUT"
-python3 - "$DEV" "$VERSION" "$BUILD" "$SHORT" "$BRANCH" "${CHANGES[@]+"${CHANGES[@]}"}" <<'PY'
+python3 - "$DEV" "$VERSION" "$BUILD" "$SHORT" "$LABEL" "${CHANGES[@]+"${CHANGES[@]}"}" <<'PY'
 import json, os, sys, datetime
 dev, version, build, commit, branch, *changes = sys.argv[1:]
 doc = {"version": version, "build": int(build), "commit": commit, "branch": branch,

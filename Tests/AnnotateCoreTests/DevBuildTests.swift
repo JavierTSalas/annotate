@@ -55,7 +55,7 @@ final class DevBuildTests: XCTestCase {
     // MARK: Swap
 
     func testTheSwapInstallsTheStagedBuildAndKeepsTheOldOne() throws {
-        let s = try setUpSwap(newTeam: "A2LAPWN3B9", oldTeam: "A2LAPWN3B9")
+        let s = try setUpSwap(newTeam: "DevID A2LAPWN3B9", oldTeam: "DevID A2LAPWN3B9")
         XCTAssertEqual(try run(s.command), 0)
         XCTAssertEqual(try version(s.installed), "new")
         XCTAssertEqual(try version(s.previous), "old")
@@ -64,8 +64,9 @@ final class DevBuildTests: XCTestCase {
         XCTAssertEqual(Set(try opened()), [s.installed])
     }
 
-    func testAnotherTeamChangesNothingAndStartsTheOldCopy() throws {
-        let s = try setUpSwap(newTeam: "OTHERTEAM1", oldTeam: "A2LAPWN3B9")
+    func testAnotherCertificateOfTheSameTeamChangesNothingAndStartsTheOldCopy() throws {
+        // An Apple Development build of the same team would lose the grants of the person.
+        let s = try setUpSwap(newTeam: "AppleDev A2LAPWN3B9", oldTeam: "DevID A2LAPWN3B9")
         XCTAssertEqual(try run(s.command), 1)
         XCTAssertEqual(try version(s.installed), "old")
         XCTAssertEqual(try version(s.staged), "new")
@@ -111,9 +112,17 @@ final class DevBuildTests: XCTestCase {
         }
         var swap = DevSwap(staged: staged.path, installed: installed.path,
                            previous: dev.appendingPathComponent("previous/Annotate.app").path)
+        // --verify --deep --strict APP: signed when `team` is not empty.
+        // -d -r- APP: prints the requirement. --verify -R==REQ APP: APP's requirement is REQ.
         swap.tools.codesign = try tool("codesign", """
-        if [ "$1" = "--verify" ]; then shift 3; [ -s "$1/team" ]; exit $?; fi
-        printf 'Identifier=app.annotate.Annotate\\nTeamIdentifier=%s\\n' "$(cat "$2/team")" >&2
+        case "$1" in
+        -d) [ -s "$3/team" ] && printf 'Executable=x\\ndesignated => leaf %s\\n' "$(cat "$3/team")"; exit 0 ;;
+        --verify) case "$2" in
+            -R=*) want="${2#-R==}"; [ -s "$3/team" ] && [ "leaf $(cat "$3/team")" = "$want" ]; exit $? ;;
+            *) [ -s "$4/team" ]; exit $? ;;
+            esac ;;
+        esac
+        exit 2
         """)
         swap.tools.open = try tool("open", "[ \"$1\" = -n ] && shift; printf '%s\\n' \"$1\" >> \(RestartScript.quoted(folder.appendingPathComponent("opened").path))")
         swap.tools.logger = try tool("logger", "exit 0")
