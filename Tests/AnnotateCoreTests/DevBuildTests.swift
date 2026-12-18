@@ -92,6 +92,37 @@ final class DevBuildTests: XCTestCase {
         XCTAssertEqual(try version(s.installed), "new")
     }
 
+    #if os(macOS)
+    /// The real codesign: the requirement check must parse, pass for the same code and refuse other code.
+    func testTheRealCodesignAcceptsTheSameCodeAndRefusesOtherCode() throws {
+        let files = FileManager.default
+        func bundle(_ path: String, _ source: String) throws -> URL {
+            let app = folder.appendingPathComponent(path)
+            let macOS = app.appendingPathComponent("Contents/MacOS")
+            try files.createDirectory(at: macOS, withIntermediateDirectories: true)
+            try files.copyItem(atPath: source, toPath: macOS.appendingPathComponent("Fake").path)
+            let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>"
+                + "<key>CFBundleExecutable</key><string>Fake</string><key>CFBundleIdentifier</key><string>test.devswap</string></dict></plist>"
+            try Data(plist.utf8).write(to: app.appendingPathComponent("Contents/Info.plist"))
+            XCTAssertEqual(try run("/usr/bin/codesign --force --sign - \(RestartScript.quoted(app.path)) 2>/dev/null"), 0)
+            return app
+        }
+        let installed = try bundle("Applications/Annotate.app", "/usr/bin/true")
+        let same = try bundle("Dev Builds/staged/Annotate.app", "/usr/bin/true")
+        var swap = DevSwap(staged: same.path, installed: installed.path,
+                           previous: folder.appendingPathComponent("Dev Builds/previous/Annotate.app").path)
+        swap.tools.open = try tool("open", "exit 0")
+        swap.tools.logger = try tool("logger", "exit 0")
+        XCTAssertEqual(try run(swap.command), 0, "The same ad hoc code meets its own requirement")
+        XCTAssertTrue(files.fileExists(atPath: folder.appendingPathComponent("Dev Builds/previous/Annotate.app").path))
+
+        let other = try bundle("Dev Builds/staged2/Annotate.app", "/usr/bin/false")
+        swap.staged = other.path
+        XCTAssertEqual(try run(swap.command), 1, "Other ad hoc code does not meet the requirement")
+        XCTAssertTrue(files.fileExists(atPath: other.path), "Nothing moved")
+    }
+    #endif
+
     // MARK: Helpers
 
     private func build(_ n: Int, changes: [String]) -> DevBuild {
@@ -113,12 +144,12 @@ final class DevBuildTests: XCTestCase {
         var swap = DevSwap(staged: staged.path, installed: installed.path,
                            previous: dev.appendingPathComponent("previous/Annotate.app").path)
         // --verify --deep --strict APP: signed when `team` is not empty.
-        // -d -r- APP: prints the requirement. --verify -R==REQ APP: APP's requirement is REQ.
+        // -d -r- APP: prints the requirement. --verify -R =REQ APP: APP's requirement is REQ.
         swap.tools.codesign = try tool("codesign", """
         case "$1" in
         -d) [ -s "$3/team" ] && printf 'Executable=x\\ndesignated => leaf %s\\n' "$(cat "$3/team")"; exit 0 ;;
         --verify) case "$2" in
-            -R=*) want="${2#-R==}"; [ -s "$3/team" ] && [ "leaf $(cat "$3/team")" = "$want" ]; exit $? ;;
+            -R) want="${3#=}"; [ -s "$4/team" ] && [ "leaf $(cat "$4/team")" = "$want" ]; exit $? ;;
             *) [ -s "$4/team" ]; exit $? ;;
             esac ;;
         esac
