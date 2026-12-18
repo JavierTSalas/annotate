@@ -764,7 +764,10 @@ struct SummaryPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 summary
-                if let items = e.insights?.actionItems, !items.isEmpty { FollowUps(items: items) }
+                let followUps = model.work.followUps(of: e.insights)
+                if !followUps.isEmpty {
+                    FollowUps(items: followUps, fresh: model.work.fresh) { model.work.setFollowUp($0, to: $0.isSettled ? .open : .done) }
+                }
                 if let chapters = e.insights?.chapters, !chapters.isEmpty { ChapterList(model: model, chapters: chapters) }
                 if !e.people.isEmpty { PeopleCard(entry: e) }
                 if let screens = e.screens, !screens.isEmpty { OnScreen(screens: screens) }
@@ -845,28 +848,6 @@ struct SummaryPanel: View {
             Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(Palette.textTertiary).frame(width: 16)
             Text(value).font(.system(size: 12.5)).foregroundStyle(Palette.text).lineLimit(1).truncationMode(.middle)
                 .textSelection(.enabled).help(value)
-        }
-    }
-}
-
-struct FollowUps: View {
-    let items: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionTitle("Follow-ups")
-            Card(padding: 12) {
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(items, id: \.self) { item in
-                        HStack(alignment: .firstTextBaseline, spacing: 9) {
-                            Circle().strokeBorder(Palette.coralText, lineWidth: 1.5).frame(width: 10, height: 10).frame(width: 16)
-                                .accessibilityHidden(true)
-                            Text(item).font(.system(size: 13)).foregroundStyle(Palette.text).textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
         }
     }
 }

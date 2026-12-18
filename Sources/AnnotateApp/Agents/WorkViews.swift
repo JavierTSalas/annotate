@@ -110,6 +110,38 @@ final class WorkModel {
         change { try WorkBoard.setStatus(status, item: id, in: $0, now: now) }
     }
     func rename(_ id: String, _ title: String) { change { try WorkBoard.rename(item: id, to: title, in: $0) } }
+
+    // MARK: Follow-ups of the summary
+
+    /// Lines that the person just settled or opened again, by their text. They show at once,
+    /// before the save ends.
+    private(set) var settling: [String: SessionWork.Status] = [:]
+
+    /// The follow-ups of the summary with what `work.json` says of each, and the person's own
+    /// click on top while its save runs.
+    func followUps(of insights: SessionInsights?) -> [FollowUp] {
+        let ups = (work ?? SessionWork(session: folder.lastPathComponent)).followUps(of: insights)
+        guard !settling.isEmpty else { return ups }
+        return ups.map { up in
+            guard let status = settling[up.text], status != up.status else { return up }
+            var next = up
+            next.status = status
+            next.by = WorkBoard.me
+            return next
+        }
+    }
+
+    /// The person settles a line of the summary, or opens it again. The line gets its action
+    /// item at the first click, so that an agent sees the same state.
+    func setFollowUp(_ up: FollowUp, to status: SessionWork.Status) {
+        settling[up.text] = status
+        let text = up.text
+        change { folder in
+            let session = try AgentSession(folder: folder)
+            let item = try WorkStore.adopt(followUp: text, by: WorkBoard.me, in: session)
+            return try WorkStore.change(item.id, WorkBoard.statusChange(status), in: session)
+        }
+    }
     func addNote(_ id: String, _ text: String) { change { try WorkBoard.addNote(text, item: id, in: $0) } }
 
     /// Waits until every change of the person is in the file.
@@ -138,6 +170,7 @@ final class WorkModel {
             // Only after the last save: an earlier file lacks the later changes, and they would go back for a moment.
             guard pending == 0 else { return }
             if next != work { withAnimation(.easeOut(duration: 0.15)) { work = next } }
+            if !settling.isEmpty { settling = [:] }
         }
     }
 }
@@ -435,12 +468,16 @@ private struct WorkLog: View {
                         Circle().fill(e.kind == .fix ? Palette.others : Palette.coral).frame(width: 7, height: 7).padding(.top, 5)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(e.text).font(.system(size: 12.5)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
-                            Text(Self.byline(e)).font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.text).font(.system(size: 12.5)).foregroundStyle(Palette.text).fixedSize(horizontal: false, vertical: true)
+                                Text(Self.byline(e)).font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
+                            }
+                            .accessibilityElement(children: .combine)
+                            // The link of a fix: a commit, a pull request or a ticket.
+                            if let link = e.link, !link.isEmpty { FixLinkChip(link: link).padding(.top, 2) }
                         }
                     }
                     .padding(.vertical, 5)
-                    .accessibilityElement(children: .combine)
                 }
             }
         }
