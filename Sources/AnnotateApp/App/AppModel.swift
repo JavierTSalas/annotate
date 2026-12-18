@@ -81,6 +81,8 @@ final class AppModel {
     /// Loads what the first pen-on would load, so the first hotkey press is
     /// as fast as the next ones. Nothing shows on screen.
     private func prewarm() {
+        // The pen cursor shows while the meeting app stays active.
+        if !BackgroundCursor.enable() { NSLog("Annotate: the pen cursor cannot show while another app is active.") }
         let height = NSScreen.main?.frame.height ?? 900
         _ = PenCursor.cursor(tool: .pencil, eraserDiameter: 0)
         _ = PenCursor.cursor(tool: .eraser, eraserDiameter: controller.engine.config.eraserRadius * 2 * height)
