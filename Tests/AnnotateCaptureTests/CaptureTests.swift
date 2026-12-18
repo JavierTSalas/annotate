@@ -434,8 +434,17 @@ final class RecorderTests: XCTestCase {
         let media = try await MediaInspector.inspect(outcome.file)
         XCTAssertEqual(media.videoTracks.count, 0)
         XCTAssertGreaterThan(media.audioTracks.count, 0)
-        XCTAssertEqual(report.manifest.recordings.map(\.file), [outcome.file.lastPathComponent])
-        XCTAssertTrue(FileManager.default.fileExists(atPath: live.path), "the cut video stays")
+        XCTAssertEqual(media.audioTracks.count, 3, "mix, system, microphone")
+        let recording = try XCTUnwrap(report.manifest.recordings.first)
+        XCTAssertEqual(recording.file, outcome.file.lastPathComponent)
+        XCTAssertEqual(recording.audioTracks.map(\.source), [.mix, .system, .microphone])
+        XCTAssertEqual(recording.audioTracks.map(\.index), [1, 2, 3])
+        XCTAssertNil(recording.codec)
+        XCTAssertEqual(recording.durationMs, outcome.durationMs)
+        let stem = live.deletingPathExtension().lastPathComponent
+        XCTAssertTrue(FileManager.default.fileExists(atPath: live.deletingLastPathComponent()
+            .appendingPathComponent("raw/\(stem).crashed.mp4").path), "the cut video is kept in raw/")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: raws[1].path), "the sidecars stay for the transcript")
     }
 
     func testExtractEachAudioTrack() async throws {

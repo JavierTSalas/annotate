@@ -17,7 +17,7 @@ import Foundation
 ///
 /// The original file is never deleted. When the repair replaces it, the
 /// original moves to `raw/<name>.crashed.mp4`, which goes with the other raw
-/// files after 7 days.
+/// files after 7 days. The sidecars stay in `raw/` for the transcript.
 public enum RecordingSalvage {
     public struct Outcome: Sendable, Equatable {
         /// The file to keep in the session. It differs from the input when
@@ -27,6 +27,9 @@ public enum RecordingSalvage {
         public var durationMs: Int64?
         /// What was done, for the log.
         public var steps: [String]
+        /// The tracks of `file` when only audio was saved; nil when the
+        /// recording keeps its own layout.
+        public var audioTracks: [AudioTrack]? = nil
     }
 
     /// Repairs `url` in place. Never throws: a step that fails is logged in
@@ -91,9 +94,13 @@ public enum RecordingSalvage {
         // 3. Audio from the raw sidecars.
         let audio = folder.appendingPathComponent("\(stem).m4a")
         do {
-            if let ms = try await audioFromRaw(recording: url, to: audio) {
+            if let saved = try await audioFromRaw(recording: url, to: audio) {
+                let (ms, tracks) = saved
                 steps.append("audio from raw sidecars, \(ms) ms")
-                return Outcome(file: audio, durationMs: ms, steps: steps)
+                if fm.fileExists(atPath: url.path) {
+                    do { try keepBackup(of: url) } catch { steps.append("cannot move the cut video: \(error)") }
+                }
+                return Outcome(file: audio, durationMs: ms, steps: steps, audioTracks: tracks)
             }
             steps.append("no raw audio")
         } catch {
@@ -164,34 +171,93 @@ public enum RecordingSalvage {
 
     // MARK: - Audio fallback
 
-    /// Mixes the raw sidecars of a recording into one AAC file. Returns its
-    /// length, or nil when there are no sidecars.
-    static func audioFromRaw(recording: URL, to destination: URL) async throws -> Int64? {
-        let sources: [AudioTrack.Source] = [.system, .microphone, .meeting]
-        let files = sources.map { RawAudioFiles.url(recording: recording, source: $0) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-        guard !files.isEmpty else { return nil }
-
+    /// Builds an AAC file from the raw sidecars of a recording, with the
+    /// same layout as a recording: track 1 is the mix, then one track for
+    /// each source that holds audio, in source order. Returns its length and
+    /// its track list, or nil when no sidecar holds audio.
+    static func audioFromRaw(recording: URL, to destination: URL) async throws -> (Int64, [AudioTrack])? {
         let composition = AVMutableComposition()
+        var parts: [(source: AudioTrack.Source, track: AVMutableCompositionTrack, channels: Int)] = []
         var longest = CMTime.zero
-        for file in files {
+        for source in [AudioTrack.Source.system, .microphone, .meeting] {
+            let file = RawAudioFiles.url(recording: recording, source: source)
+            guard FileManager.default.fileExists(atPath: file.path) else { continue }
             let asset = AVURLAsset(url: file)
-            guard let track = try await asset.loadTracks(withMediaType: .audio).first else { continue }
-            let range = try await track.load(.timeRange)
+            guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
+                  let loaded = try? await track.load(.timeRange, .formatDescriptions) else { continue }
+            let (range, descriptions) = loaded
             guard range.duration.isNumeric, range.duration > .zero,
                   let out = composition.addMutableTrack(withMediaType: .audio,
                                                         preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
             try out.insertTimeRange(range, of: track, at: .zero)
+            let channels = descriptions.first
+                .flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame }
+                .map(Int.init) ?? (source == .microphone ? 1 : 2)
+            parts.append((source, out, max(1, min(2, channels))))
             if range.duration > longest { longest = range.duration }
         }
-        guard longest > .zero else { return nil }
-        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
-            throw CaptureError.writer("no AAC export")
-        }
+        guard !parts.isEmpty else { return nil }
+
         try? FileManager.default.removeItem(at: destination)
-        try await export.export(to: destination, as: .m4a)
+        let reader = try AVAssetReader(asset: composition)
+        let writer = try AVAssetWriter(outputURL: destination, fileType: .m4a)
+        func pcm(_ channels: Int) -> [String: Any] {
+            [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: channels,
+             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false,
+             AVLinearPCMIsBigEndianKey: false]
+        }
+        func aac(_ channels: Int) -> [String: Any] {
+            [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: channels,
+             AVEncoderBitRateKey: channels == 1 ? 64_000 : 128_000]
+        }
+        var pumps: [TrackPump] = []
+        var tracks: [AudioTrack] = []
+        func add(_ output: AVAssetReaderOutput, channels: Int, source: AudioTrack.Source) throws {
+            output.alwaysCopiesSampleData = false
+            let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aac(channels))
+            input.expectsMediaDataInRealTime = false
+            guard reader.canAdd(output), writer.canAdd(input) else {
+                throw CaptureError.writer("cannot add the \(source.rawValue) audio")
+            }
+            reader.add(output)
+            writer.add(input)
+            tracks.append(AudioTrack(index: tracks.count + 1, source: source))
+            pumps.append(TrackPump(reader: reader, output: output, input: input, trackID: Int32(tracks.count)))
+        }
+        // Track 1: the mix, for players that play only the first track.
+        let mix = AVAssetReaderAudioMixOutput(audioTracks: parts.map(\.track), audioSettings: pcm(2))
+        try add(mix, channels: 2, source: .mix)
+        for part in parts {
+            try add(AVAssetReaderTrackOutput(track: part.track, outputSettings: pcm(part.channels)),
+                    channels: part.channels, source: part.source)
+        }
+
+        guard reader.startReading() else { throw reader.error ?? CaptureError.writer("cannot read raw audio") }
+        guard writer.startWriting() else {
+            reader.cancelReading()
+            throw writer.error ?? CaptureError.writer("cannot write \(destination.lastPathComponent)")
+        }
+        writer.startSession(atSourceTime: .zero)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let group = DispatchGroup()
+            for pump in pumps {
+                group.enter()
+                pump.start { group.leave() }
+            }
+            group.notify(queue: .global()) { continuation.resume() }
+        }
+        if let failure = pumps.compactMap(\.failure).first ?? (reader.status == .failed ? reader.error.map { "\($0)" } : nil) {
+            if writer.status == .writing { writer.cancelWriting() }
+            throw CaptureError.writer(failure)
+        }
+        writer.endSession(atSourceTime: longest)
+        await writer.finishWriting()
+        guard writer.status == .completed else {
+            throw writer.error ?? CaptureError.writer("cannot finish \(destination.lastPathComponent)")
+        }
         let duration = try await AVURLAsset(url: destination).load(.duration)
-        return duration.isNumeric ? Int64((duration.seconds * 1000).rounded()) : nil
+        guard duration.isNumeric, duration > .zero else { return nil }
+        return (Int64((duration.seconds * 1000).rounded()), tracks)
     }
 }
 
@@ -223,7 +289,8 @@ public enum CrashSalvage {
             let outcome = await RecordingSalvage.repair(open.folder.appendingPathComponent(recording.file))
             outcomes[recording.file] = outcome
             measured[recording.file] = CrashRecovery.Measured(file: outcome.file.lastPathComponent,
-                                                              durationMs: outcome.durationMs)
+                                                              durationMs: outcome.durationMs,
+                                                              audioTracks: outcome.audioTracks)
         }
         let manifest = try CrashRecovery.close(open, measured: measured)
         return Report(folder: open.folder, recordings: outcomes, manifest: manifest)

@@ -183,16 +183,16 @@ public enum Remuxer {
 /// AVFoundation calls the block on the pump's own serial queue. All mutable
 /// state is touched only on that queue, and `failure` is read only after
 /// `done` runs. That is why the class is `@unchecked Sendable`.
-private final class TrackPump: @unchecked Sendable {
+final class TrackPump: @unchecked Sendable {
     private let reader: AVAssetReader
-    private let output: AVAssetReaderTrackOutput
+    private let output: AVAssetReaderOutput
     private let input: AVAssetWriterInput
     private let trackID: CMPersistentTrackID
     private let queue: DispatchQueue
     private var finished = false
     private(set) var failure: String?
 
-    init(reader: AVAssetReader, output: AVAssetReaderTrackOutput, input: AVAssetWriterInput,
+    init(reader: AVAssetReader, output: AVAssetReaderOutput, input: AVAssetWriterInput,
          trackID: CMPersistentTrackID) {
         self.reader = reader
         self.output = output

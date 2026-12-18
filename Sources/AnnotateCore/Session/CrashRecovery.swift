@@ -80,10 +80,14 @@ public enum CrashRecovery {
         public var file: String
         /// Length of the repaired file. Nil when nothing in it plays.
         public var durationMs: Int64?
+        /// Set when only audio was saved: the tracks of the new file. The
+        /// recording then loses its video facts (size, codec).
+        public var audioTracks: [AudioTrack]?
 
-        public init(file: String, durationMs: Int64?) {
+        public init(file: String, durationMs: Int64?, audioTracks: [AudioTrack]? = nil) {
             self.file = file
             self.durationMs = durationMs
+            self.audioTracks = audioTracks
         }
     }
 
@@ -102,6 +106,12 @@ public enum CrashRecovery {
             if let m, m.file != recording.file {
                 replaces = recording.file
                 recording.file = m.file
+            }
+            if let tracks = m?.audioTracks {
+                recording.audioTracks = tracks
+                recording.widthPx = nil
+                recording.heightPx = nil
+                recording.codec = nil
             }
             let end: UTCStamp
             if let ms = m?.durationMs, ms > 0 {
