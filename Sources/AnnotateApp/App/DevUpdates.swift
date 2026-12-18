@@ -21,7 +21,7 @@ final class DevUpdates {
     /// The commit of this copy, from Info.plist.
     let installedCommit: String = (Bundle.main.object(forInfoDictionaryKey: "ANNGitCommit") as? String) ?? ""
 
-    /// The LaunchAgent that stages new builds by itself is loaded.
+    /// Annotate checks for new main line builds every 2 minutes while it runs.
     private(set) var automatic = false
     /// The `stage.sh` the switch and "Check now" run. Nil when no build was ever staged on this Mac.
     private(set) var stageScript: String?
@@ -32,6 +32,7 @@ final class DevUpdates {
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var checkTask: Process?
+    @ObservationIgnored private var lastAutomaticRun: Date?
     @ObservationIgnored private let log = Logger(subsystem: "app.annotate.Annotate", category: "dev-updates")
 
     /// "Build 430 · cda0abe", for the footer.
@@ -42,10 +43,15 @@ final class DevUpdates {
 
     /// Reads `latest.json` now and every 15 s. Reading one small file costs nothing.
     func start() {
-        guard timer == nil else { return }
+        guard timer == nil, AppLocation.isBundled else { return }
+        removeOldAgent()
         refresh()
+        tickAutomatic()
         let t = Timer(timeInterval: 15, repeats: true) { _ in
-            MainActor.assumeIsolated { DevUpdates.shared.refresh() }
+            MainActor.assumeIsolated {
+                DevUpdates.shared.refresh()
+                DevUpdates.shared.tickAutomatic()
+            }
         }
         t.tolerance = 3
         RunLoop.main.add(t, forMode: .common)
@@ -63,50 +69,32 @@ final class DevUpdates {
 
     // MARK: Automatic builds
 
+    /// The switch "Build updates automatically". Annotate itself runs `stage.sh` every 2 minutes while it
+    /// is open: no LaunchAgent, nothing in Login Items, and the work shows under Annotate's name.
+    static let automaticKey = "devBuildsAutomatic"
+    static let automaticInterval: TimeInterval = 120
+
     private func refreshAutomatic(manifest: DevBuild?) {
-        let plist = try? Data(contentsOf: DevAgent.plistURL())
-        let script = plist.flatMap(DevAgent.stageScript(inPlist:)) ?? manifest?.stage
-        let usable = script.flatMap { FileManager.default.isExecutableFile(atPath: $0) || FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+        let script = manifest?.stage ?? UserDefaults.standard.string(forKey: "devBuildsStageScript")
+        let usable = script.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
         if usable != stageScript { stageScript = usable }
-        // The file is the switch: auto.sh and this switch both write it on "on" and remove it on "off".
-        let on = plist != nil
+        let on = UserDefaults.standard.bool(forKey: Self.automaticKey)
         if on != automatic { automatic = on }
         let line = (try? String(contentsOf: DevAgent.logURL(), encoding: .utf8)).flatMap { DevAgent.lastLine(ofLog: String($0.suffix(4000))) }
         if line != lastLog { lastLog = line }
     }
 
-    /// Turns the LaunchAgent on or off. On writes its file and loads it; off unloads it and removes the file.
     func setAutomatic(_ on: Bool) {
-        let url = DevAgent.plistURL()
-        let target = "gui/\(getuid())"
-        _ = Self.launchctl(["bootout", "\(target)/\(DevAgent.label)"])
-        if on {
-            guard let stageScript else { problem = "No build script on this Mac yet."; return }
-            do {
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try FileManager.default.createDirectory(at: DevBuild.folder(), withIntermediateDirectories: true)
-                try DevAgent(stage: stageScript, log: DevAgent.logURL().path).plist().write(to: url, options: .atomic)
-            } catch {
-                problem = "Could not write the LaunchAgent: \(error.localizedDescription)"
-                return
-            }
-            if Self.launchctl(["bootstrap", target, url.path]) != 0 { problem = "launchctl did not load the LaunchAgent." }
-            log.notice("Automatic dev builds on: \(stageScript, privacy: .public)")
-        } else {
-            try? FileManager.default.removeItem(at: url)
-            log.notice("Automatic dev builds off")
-        }
+        UserDefaults.standard.set(on, forKey: Self.automaticKey)
+        problem = nil
+        log.notice("Automatic dev builds \(on ? "on" : "off", privacy: .public)")
         refresh()
+        if on { checkNow() }
     }
 
-    /// Builds the newest main line now: the LaunchAgent at once when it is on, else one run of stage.sh.
+    /// Runs one check now: `stage.sh` builds the newest main line if it is new. Quiet when nothing changed.
     func checkNow() {
-        guard !checking else { return }
-        if automatic {
-            _ = Self.launchctl(["kickstart", "gui/\(getuid())/\(DevAgent.label)"])
-            return
-        }
-        guard let stageScript else { return }
+        guard !checking, let stageScript else { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [stageScript]
@@ -119,10 +107,32 @@ final class DevUpdates {
         p.terminationHandler = { _ in
             Task { @MainActor in
                 DevUpdates.shared.checking = false
+                DevUpdates.shared.checkTask = nil
                 DevUpdates.shared.refresh()
             }
         }
         do { try p.run(); checking = true; checkTask = p } catch { problem = "The build did not start." }
+    }
+
+    /// Called by the 15 s timer: a check every 2 minutes while the switch is on.
+    private func tickAutomatic() {
+        guard automatic, !checking else { return }
+        if let last = lastAutomaticRun, Date().timeIntervalSince(last) < Self.automaticInterval { return }
+        lastAutomaticRun = Date()
+        checkNow()
+    }
+
+    /// Removes the LaunchAgent of an earlier version. It showed as "bash" in Login Items.
+    /// Its script path is kept, so the switch keeps working.
+    func removeOldAgent() {
+        let url = DevAgent.plistURL()
+        guard let data = try? Data(contentsOf: url) else { return }
+        if let script = DevAgent.stageScript(inPlist: data) {
+            UserDefaults.standard.set(script, forKey: "devBuildsStageScript")
+        }
+        Self.launchctl(["bootout", "gui/\(getuid())/\(DevAgent.label)"])
+        try? FileManager.default.removeItem(at: url)
+        log.notice("Removed the old dev builds LaunchAgent")
     }
 
     private static func ensuredLog() -> URL {

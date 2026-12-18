@@ -743,7 +743,7 @@ private struct UpdatesSection: View {
             }
             Toggle(isOn: Binding(get: { updates.automatic }, set: { updates.setAutomatic($0) })) {
                 Text("Build updates automatically")
-                Text("Checks the main line every 2 minutes and builds new versions in the background. Nothing installs without your click.")
+                Text("While Annotate is open, it checks the main line every 2 minutes and builds new versions. Nothing installs without your click.")
             }
             .disabled(updates.stageScript == nil)
             if let offer = updates.offer {

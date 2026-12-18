@@ -138,22 +138,10 @@ public struct DevSwap: Equatable, Sendable {
     }
 }
 
-/// The LaunchAgent that stages each new main line build: the switch "Build updates automatically".
-/// `scripts/dev/auto.sh` writes the same file.
-public struct DevAgent: Equatable, Sendable {
+/// The LaunchAgent of an earlier version, which the app now removes, and the stage log.
+/// Annotate runs `stage.sh` itself while it is open; nothing runs in the background without it.
+public enum DevAgent {
     public static let label = "app.annotate.devbuilds"
-    /// Seconds between two checks. A check with nothing new is one `git fetch`.
-    public static let interval = 120
-
-    /// The `stage.sh` the agent runs.
-    public var stage: String
-    /// Where its output goes.
-    public var log: String
-
-    public init(stage: String, log: String) {
-        self.stage = stage
-        self.log = log
-    }
 
     public static func plistURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         home.appendingPathComponent("Library/LaunchAgents/\(label).plist")
@@ -161,22 +149,6 @@ public struct DevAgent: Equatable, Sendable {
 
     public static func logURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         DevBuild.folder(home: home).appendingPathComponent("stage.log")
-    }
-
-    /// The property list of the agent.
-    public func plist() throws -> Data {
-        let doc: [String: Any] = [
-            "Label": Self.label,
-            "ProgramArguments": ["/bin/bash", stage],
-            "StartInterval": Self.interval,
-            "RunAtLoad": true,
-            "ProcessType": "Background",
-            "LowPriorityIO": true,
-            "EnvironmentVariables": ["PATH": "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"],
-            "StandardOutPath": log,
-            "StandardErrorPath": log,
-        ]
-        return try PropertyListSerialization.data(fromPropertyList: doc, format: .xml, options: 0)
     }
 
     /// The `stage.sh` of an agent file. Nil when the file is missing or names no script.

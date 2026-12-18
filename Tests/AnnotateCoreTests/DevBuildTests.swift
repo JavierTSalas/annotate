@@ -60,15 +60,12 @@ final class DevBuildTests: XCTestCase {
         XCTAssertEqual(try DevBuild.decode(Data(json.utf8)).stage, "/src/scripts/dev/stage.sh")
     }
 
-    // MARK: Agent
+    // MARK: Old agent and log
 
-    func testTheAgentFileRunsStageEveryTwoMinutesAndNamesItsScript() throws {
-        let agent = DevAgent(stage: "/Users/me/annotate/scripts/dev/stage.sh", log: "/tmp/stage.log")
-        let data = try agent.plist()
-        let doc = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
-        XCTAssertEqual(doc["Label"] as? String, "app.annotate.devbuilds")
-        XCTAssertEqual(doc["StartInterval"] as? Int, 120)
-        XCTAssertEqual(doc["ProgramArguments"] as? [String], ["/bin/bash", "/Users/me/annotate/scripts/dev/stage.sh"])
+    func testTheOldAgentFileNamesItsScript() throws {
+        let doc: [String: Any] = ["Label": "app.annotate.devbuilds",
+                                  "ProgramArguments": ["/bin/bash", "/Users/me/annotate/scripts/dev/stage.sh"]]
+        let data = try PropertyListSerialization.data(fromPropertyList: doc, format: .xml, options: 0)
         XCTAssertEqual(DevAgent.stageScript(inPlist: data), "/Users/me/annotate/scripts/dev/stage.sh")
         XCTAssertNil(DevAgent.stageScript(inPlist: Data("nope".utf8)))
         XCTAssertEqual(DevAgent.plistURL(home: URL(fileURLWithPath: "/Users/me")).path,
