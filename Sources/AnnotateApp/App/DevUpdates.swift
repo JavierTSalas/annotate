@@ -58,6 +58,10 @@ final class DevUpdates {
             problem = "Stop the recording first."
             return
         }
+        if SessionsWindow.shared?.state.demo.running != nil {
+            problem = "An agent runs. Try again when it is done."
+            return
+        }
         problem = nil
         let installed = Bundle.main.bundleURL.path
         let previous = DevBuild.folder().appendingPathComponent("previous/Annotate.app").path
