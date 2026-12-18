@@ -146,6 +146,23 @@ Then open the app again. Onboarding starts from the permission steps.
 
 macOS 15 and later ask again for Screen Recording about once a month. This is system behavior.
 
+## Dev builds on this Mac (one click)
+
+The main line reaches the Mac without an agent, a Terminal window or a `.command` file.
+
+1. `scripts/dev/stage.sh` fetches the main line head, builds it (native, release, incremental in
+   `~/Library/Application Support/Annotate/Dev Builds/src`), signs it with the team identity
+   and writes `Dev Builds/latest.json`. A commit that is staged or installed already is skipped.
+2. `scripts/dev/auto.sh on` runs step 1 every 2 minutes with a LaunchAgent. `off` removes it.
+3. Annotate reads `latest.json` every 15 s. A newer build shows as **Update ready** in the menu bar
+   panel and the sidebar, with the changes since the installed build. **Restart** quits, swaps the
+   app and starts the new build. Not during a recording.
+4. The swap checks the signature and that the team is the same as the installed copy's. The old
+   copy goes to `Dev Builds/previous/Annotate.app`. On any failure the old copy starts again;
+   the reason is in the log (`log show --predicate 'senderImagePath CONTAINS "logger"' | grep annotate-update`).
+
+The panel footer shows the running build and commit.
+
 ## Updates (planned)
 
 Not built yet. Start after Developer ID signing works, because Sparkle needs a stable signature.

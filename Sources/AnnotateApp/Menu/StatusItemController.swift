@@ -111,6 +111,11 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         if model.mode != controller.mode { model.mode = controller.mode }
         if model.since != session.recordingSince { model.since = session.recordingSince }
         if model.moments != session.momentCount { model.moments = session.momentCount }
+        let updates = DevUpdates.shared
+        updates.refresh()
+        if model.update != updates.offer { model.update = updates.offer }
+        if model.updateProblem != updates.problem { model.updateProblem = updates.problem }
+        if model.build != updates.installedText { model.build = updates.installedText }
     }
 
     /// The pen actions of the panel. A pen that goes live closes the panel: the ink covers the
@@ -145,6 +150,10 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
                 AppHooks.openSettings?()
             },
             quit: { [weak self] in self?.onQuit() },
+            installUpdate: { [weak self] in
+                DevUpdates.shared.install()
+                self?.syncModel()
+            },
             close: { [weak self] in self?.closePanel() })
     }
 

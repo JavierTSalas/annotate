@@ -32,6 +32,10 @@ struct Sidebar: View {
                     // A page that opens from the search, the menu or a key is in view here too.
                     .onChange(of: selected) { _, now in list.scrollTo(now) }
             }
+            if let update = DevUpdates.shared.offer {
+                UpdateRow(update: update, problem: DevUpdates.shared.problem) { DevUpdates.shared.install() }
+                    .padding(.horizontal, 10).padding(.bottom, 10)
+            }
             Rectangle().fill(Palette.hairline).frame(height: 1)
             NamesFooter(state: state)
         }
