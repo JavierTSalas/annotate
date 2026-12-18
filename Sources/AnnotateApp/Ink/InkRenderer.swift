@@ -58,11 +58,11 @@ enum InkRenderer {
         ctx.setLineJoin(.round)
         ctx.addPath(path)
         ctx.setStrokeColor(Theme.halo.cg)
-        ctx.setLineWidth(style.haloWidth)
+        ctx.setLineWidth(style.haloWidth(displayHeight: size.height))
         ctx.strokePath()
         ctx.addPath(path)
         ctx.setStrokeColor(style.cg)
-        ctx.setLineWidth(style.inkWidth)
+        ctx.setLineWidth(style.inkWidth(displayHeight: size.height))
         ctx.strokePath()
     }
 

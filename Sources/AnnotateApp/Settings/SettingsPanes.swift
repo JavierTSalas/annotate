@@ -37,6 +37,11 @@ private struct GeneralPane: View {
     let store: SettingsStore
     var state: SessionsState?
 
+    /// The width of a stroke on the main display, as far as the preview has room for it.
+    static func previewWidth(_ settings: AnnotateSettings, displayHeight: CGFloat? = NSScreen.main?.frame.height) -> Double {
+        min(22, Double(InkStyle(settings).inkWidth(displayHeight: displayHeight ?? 900)))
+    }
+
     static let expiryChoices: [(String, Int)] = [("15 seconds", 15), ("30 seconds", 30), ("1 minute", 60),
                                                  ("2 minutes", 120), ("5 minutes", 300), ("Never", 0)]
     static let holdChoices: [(String, Int)] = [("Short (140 ms)", 140), ("Normal (180 ms)", 180), ("Long (260 ms)", 260)]
@@ -65,7 +70,8 @@ private struct GeneralPane: View {
                 LabeledContent("Width") {
                     HStack(spacing: 12) {
                         Slider(value: store.binding(\.inkWidth), in: 2...12, step: 1).frame(width: 160)
-                        InkPreview(color: BrandTokens.ink(store.settings), width: store.settings.inkWidth)
+                        // The stroke as the pen draws it on this display, so the preview is the true width.
+                        InkPreview(color: BrandTokens.ink(store.settings), width: Self.previewWidth(store.settings))
                             .frame(width: 72, height: 28)
                     }
                 }

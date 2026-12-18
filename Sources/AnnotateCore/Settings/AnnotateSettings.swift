@@ -39,7 +39,8 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     public var wheelHoldMs: Int = 180
     /// Ink color as `#RRGGBB`.
     public var inkColor: String = "#FF5B45"
-    /// Ink width in points.
+    /// Ink width, 1 to 24. 4 is the standard stroke: its points grow with the height of the
+    /// display (about 4 pt on a laptop, 5 pt on a display 1107 pt high). 8 is twice as wide.
     public var inkWidth: Double = 4
     public var recordSystemAudio: Bool = true
     public var recordMicrophone: Bool = true

@@ -51,7 +51,7 @@ extension AnnotateSettings {
             case .hotkey: return "Hotkey chord, for example ctrl+opt+a."
             case .wheelHoldMs: return "Hold time that opens the wheel, 100 to 600 ms."
             case .inkColor: return "Ink color as #RRGGBB."
-            case .inkWidth: return "Ink width, 1 to 24 pt."
+            case .inkWidth: return "Ink width, 1 to 24. 4 is the standard stroke, which grows with the height of the display."
             case .recordSystemAudio: return "Record system audio (track 1): true or false."
             case .recordMicrophone: return "Record the microphone (track 2): true or false."
             case .recordScreenContext: return "Save the front app, window title and browser address: true or false."

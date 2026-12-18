@@ -123,8 +123,8 @@ final class InkCanvasView: NSView {
         glow.lineWidth = Theme.glowWidth
         glow.shadowPath = ring.copy(strokingWithWidth: Theme.glowWidth, lineCap: .butt, lineJoin: .miter,
                                     miterLimit: 10)
-        for shape in [committedHalo, dimmedHalo, liveHalo] { shape.lineWidth = style.haloWidth }
-        for shape in [committedInk, dimmedInk, liveInk] { shape.lineWidth = style.inkWidth }
+        for shape in [committedHalo, dimmedHalo, liveHalo] { shape.lineWidth = style.haloWidth(displayHeight: b.height) }
+        for shape in [committedInk, dimmedInk, liveInk] { shape.lineWidth = style.inkWidth(displayHeight: b.height) }
         CATransaction.commit()
     }
 
@@ -134,9 +134,10 @@ final class InkCanvasView: NSView {
         style = new
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for shape in [committedHalo, dimmedHalo, liveHalo] { shape.lineWidth = new.haloWidth }
+        let height = bounds.height
+        for shape in [committedHalo, dimmedHalo, liveHalo] { shape.lineWidth = new.haloWidth(displayHeight: height) }
         for shape in [committedInk, dimmedInk, liveInk] {
-            shape.lineWidth = new.inkWidth
+            shape.lineWidth = new.inkWidth(displayHeight: height)
             shape.strokeColor = new.cg
         }
         CATransaction.commit()
