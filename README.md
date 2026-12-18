@@ -41,6 +41,11 @@ Annotate puts all of them on one clock.
 
 You circle a bug and say "fix this one". Your agent fixes it, and marks it done with the commit.
 
+<p align="center">
+  <a href="docs/media/annotate-story.mp4"><img src="docs/media/annotate-story-poster.jpg" alt="A frame of the story film: the 20 tasks of a review in Annotate, all done, beside the agent that closed each one with its commit." width="820"></a><br>
+  <a href="docs/media/annotate-story.mp4"><b>Watch the story</b></a> · 42 seconds, with sound · <a href="docs/media/story/README.md">how it is made</a>
+</p>
+
 Annotate has a [Model Context Protocol](https://modelcontextprotocol.io) server inside. It gives your agent the screen with your ink on it, the words that were said, and the time of each. You upload no video. You copy no text.
 
 <p align="center">
