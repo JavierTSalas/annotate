@@ -71,7 +71,7 @@ final class AppRecording: SessionCapture {
     }
 
     static func excludedWindows(_ model: AppModel) -> [CGWindowID] {
-        model.status().windows.excludedFromCapture.map { CGWindowID($0) }
+        model.status().windows.excludedFromCapture.compactMap { CGWindowID(exactly: $0) }
     }
 
     private func makeSource(display: CGDirectDisplayID?, excluded: [CGWindowID]) -> CaptureSource {

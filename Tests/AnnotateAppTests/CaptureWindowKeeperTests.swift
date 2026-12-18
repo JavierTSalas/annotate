@@ -119,4 +119,10 @@ final class CaptureWindowKeeperTests: XCTestCase {
         XCTAssertFalse(CaptureWindowKeeper.visibleWindows().contains(CGWindowID(window.windowNumber)))
         window.close()
     }
+
+    /// A window number past `CGWindowID` (the menu bar item's window on macOS 26 gives
+    /// 0x1_0000_0000) is left out, and does not stop the app.
+    func testWindowNumbersPastTheWindowIDAreLeftOut() {
+        XCTAssertEqual(CaptureWindowKeeper.windowIDs([0x1_0000_0000, 42, -1, 0, Int(UInt32.max)]), [42, UInt32.max])
+    }
 }
