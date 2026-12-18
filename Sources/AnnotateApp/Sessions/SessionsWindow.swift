@@ -390,7 +390,12 @@ struct SessionsRootView: View {
         .tint(Palette.coral)
         .foregroundStyle(Palette.text)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: state.search.isOpen)
-        .sheet(item: $state.sheet) { _ in AgentsSheet(state: state) { state.sheet = nil } }
+        .sheet(item: $state.sheet) { sheet in
+            switch sheet {
+            case .agents: AgentsSheet(state: state) { state.sheet = nil }
+            case .crashHelp(let folder): CrashHelpSheet(state: state, folder: folder) { state.sheet = nil }
+            }
+        }
         .sheet(item: $state.consent) { ConsentSheet(request: $0, state: state) }
         .confirmationDialog("Remove the demo?", isPresented: $state.confirmRemoveDemo) {
             Button("Move to Trash", role: .destructive) { state.removeDemo() }

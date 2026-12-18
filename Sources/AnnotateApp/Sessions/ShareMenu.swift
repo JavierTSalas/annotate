@@ -174,6 +174,8 @@ struct SessionMenu: View {
                 ForEach(others) { other in
                     Button("\(other.displayTitle) · \(Self.when(other.startedAt))") { state.combine([entry, other]) }
                 }
+                Divider()
+                Button("How Combining Works…") { state.sheet = .crashHelp(entry.folder) }
             }
             .disabled(state.isCombining)
             .help("Join two sessions into one that plays with no gap. The two go to the Trash, and Undo brings them back.")

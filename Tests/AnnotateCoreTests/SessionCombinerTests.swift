@@ -177,4 +177,56 @@ final class SessionCombinerTests: XCTestCase {
             XCTAssertEqual($0 as? SessionCombiner.Failure, .recordingNotHere(session: b.lastPathComponent, file: file))
         }
     }
+
+    // MARK: After a crash
+
+    /// A session that recovery closed after a crash, from `start` to 61 s.
+    private func crashed(at start: UTCStamp) throws -> URL {
+        let store = try SessionStore(root: root, anchor: ClockAnchor(utc: start, monotonicMs: 0), title: "Crashed")
+        let url = try store.recordingStarted(atMonotonicMs: 1_000, audioTracks: AudioTrack.standard)
+        try Data("video".utf8).write(to: url)
+        let open = try XCTUnwrap(CrashRecovery.openSession(folder: store.folder))
+        try CrashRecovery.close(open, measured: [url.lastPathComponent: .init(file: url.lastPathComponent, durationMs: 60_000)])
+        return store.folder
+    }
+
+    func testTheSessionAfterACrashFindsIt() throws {
+        let gone = try crashed(at: first)
+        let next = try session(at: second, title: nil, said: "two", item: "Two")
+        XCTAssertEqual(SessionCombiner.crashedBefore(next)?.lastPathComponent, gone.lastPathComponent)
+        XCTAssertNil(SessionCombiner.crashedBefore(gone))
+        XCTAssertEqual(SessionCombiner.crashPair(gone).map { [$0.crashed, $0.after].map(\.lastPathComponent) },
+                       [gone, next].map(\.lastPathComponent))
+        XCTAssertEqual(SessionCombiner.crashPair(next)?.crashed.lastPathComponent, gone.lastPathComponent)
+
+        // A session that ended normally, or a crash long ago, gives no offer.
+        let later = try session(at: second.advanced(byMilliseconds: 600_000), title: "Later", said: "three", item: "Three")
+        XCTAssertNil(SessionCombiner.crashedBefore(later))
+        // A crash, then a new recording 20 min later: not a re-open of the same meeting.
+        let gone2 = try crashed(at: first.advanced(byMilliseconds: 3_600_000))
+        let tooLate = try session(at: first.advanced(byMilliseconds: 3_600_000 + 61_000 + 20 * 60_000),
+                                  title: "Next", said: "x", item: "X")
+        XCTAssertNil(SessionCombiner.crashedBefore(tooLate), "\(gone2.lastPathComponent) ended 20 min before")
+    }
+
+    func testAnOpenSessionCountsAsCrashed() throws {
+        let open = try SessionStore(root: root, anchor: ClockAnchor(utc: first, monotonicMs: 0), title: "Open")
+        try open.screenChanged(ScreenContext(app: "Safari"), atMonotonicMs: 5_000)
+        let next = try session(at: second, title: nil, said: "two", item: "Two")
+        XCTAssertEqual(SessionCombiner.crashedBefore(next)?.lastPathComponent, open.folder.lastPathComponent)
+    }
+
+    func testTheNoticesNudgeAfterACrash() {
+        let start = Notices.recordingStarted(title: "Sync", session: "s", afterCrash: true)
+        XCTAssertEqual(start.line, "Recording · Sync. The last session crashed: you can combine the two when you stop.")
+        XCTAssertEqual(start.actions, [.learnMore])
+        let stop = Notices.recordingEnded(durationMs: 120_000, moments: 1, session: "s", afterCrash: true)
+        XCTAssertEqual(stop.line, "Saved · 2 min, 1 moment. Combine with the session that crashed?")
+        XCTAssertEqual(stop.actions, [.combine, .open])
+        let back = Notices.recovered(durationMs: 720_000, moments: 2, session: "s")
+        XCTAssertEqual(back.line, "Recovered after a crash · 12 min, 2 moments saved")
+        XCTAssertEqual(back.actions, [.open, .learnMore])
+        // Without a crash the words are as before.
+        XCTAssertEqual(Notices.recordingEnded(durationMs: 120_000, moments: 0, session: "s").actions, [.open, .showInFinder])
+    }
 }

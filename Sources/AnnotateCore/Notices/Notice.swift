@@ -28,6 +28,10 @@ public struct NoticeAction: Codable, Sendable, Equatable {
     public static let showInFinder = NoticeAction(id: "show_in_finder", title: "Show in Finder")
     /// Review the new words of the dictionary.
     public static let review = NoticeAction(id: "review", title: "Review")
+    /// Combine the session with the one that a crash ended just before it.
+    public static let combine = NoticeAction(id: "combine", title: "Combine")
+    /// Explain crash recovery and Combine With, in a window.
+    public static let learnMore = NoticeAction(id: "learn_crash", title: "Learn More")
 }
 
 /// One notification: its words, its buttons and its cue. The app posts it as it is.
@@ -67,20 +71,39 @@ public struct Notice: Sendable, Equatable {
 /// The makers of the notices. All the words of a notification are here.
 public enum Notices {
     /// "Recording · Q4 forecast review". A session with no title gives "Recording · New session".
-    public static func recordingStarted(title: String?, session: String) -> Notice {
+    ///
+    /// `afterCrash` is true when a crash ended the session just before. The
+    /// body then says that the two can be combined at the stop.
+    public static func recordingStarted(title: String?, session: String, afterCrash: Bool = false) -> Notice {
         let name = clean(title ?? "")
+        var body = name.isEmpty ? "New session" : name
+        if afterCrash { body += ". The last session crashed: you can combine the two when you stop." }
         return Notice(kind: .recordingStarted, eventID: eventID(.recordingStarted, session),
-                      title: "Recording", body: name.isEmpty ? "New session" : name,
-                      cue: .start, session: session)
+                      title: "Recording", body: body, actions: afterCrash ? [.learnMore] : [], cue: .start, session: session)
     }
 
-    /// "Saved · 32 min, 4 moments". A recording with no moment gives "Saved · 32 min".
-    public static func recordingEnded(durationMs: Int64, moments: Int, session: String) -> Notice {
+    /// "Recovered after a crash · 12 min, 2 moments saved" with Open and Learn More.
+    /// Annotate repaired the session at launch. It takes the place of "Saved".
+    public static func recovered(durationMs: Int64, moments: Int, session: String) -> Notice {
         var parts = [duration(durationMs)]
         if moments > 0 { parts.append(count(moments, "moment")) }
         return Notice(kind: .recordingEnded, eventID: eventID(.recordingEnded, session),
-                      title: "Saved", body: parts.joined(separator: ", "),
-                      actions: [.open, .showInFinder], cue: .stop, session: session)
+                      title: "Recovered after a crash", body: parts.joined(separator: ", ") + " saved",
+                      actions: [.open, .learnMore], cue: .stop, session: session)
+    }
+
+    /// "Saved · 32 min, 4 moments". A recording with no moment gives "Saved · 32 min".
+    ///
+    /// `afterCrash` is true when a crash ended the session just before. The
+    /// notice then offers Combine: "Saved · 32 min. Combine with the session that crashed?"
+    public static func recordingEnded(durationMs: Int64, moments: Int, session: String, afterCrash: Bool = false) -> Notice {
+        var parts = [duration(durationMs)]
+        if moments > 0 { parts.append(count(moments, "moment")) }
+        var body = parts.joined(separator: ", ")
+        if afterCrash { body += ". Combine with the session that crashed?" }
+        return Notice(kind: .recordingEnded, eventID: eventID(.recordingEnded, session),
+                      title: "Saved", body: body,
+                      actions: afterCrash ? [.combine, .open] : [.open, .showInFinder], cue: .stop, session: session)
     }
 
     /// "Transcript ready · 3 new words" with the action Review and the cue for new words.

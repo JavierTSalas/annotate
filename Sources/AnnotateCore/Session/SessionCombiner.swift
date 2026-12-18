@@ -89,6 +89,59 @@ public enum SessionCombiner {
         public var needsTranscript: Bool
     }
 
+    // MARK: After a crash
+
+    /// How soon after a crash a new recording must start to be its sequel:
+    /// the person opened Annotate again to go on with the same meeting.
+    public static let reopenWindowMs: Int64 = 15 * 60_000
+
+    /// The session just before `folder`, when a crash ended it a short time
+    /// before `folder` started: the one to offer to combine with.
+    ///
+    /// Only a sure crash counts: a session with no end event (recovery has
+    /// not run yet), or one that recovery closed. A session that the person
+    /// stopped or quit has an end event with another reason, so it never
+    /// counts. Nil too when the session before is the demo, or when its last
+    /// event is more than `withinMs` before `folder` started.
+    public static func crashedBefore(_ folder: URL, withinMs: Int64 = reopenWindowMs) -> URL? {
+        let fm = FileManager.default
+        let root = folder.deletingLastPathComponent()
+        let name = folder.lastPathComponent
+        guard let here = try? SessionStore.load(folder: folder),
+              let names = try? fm.contentsOfDirectory(atPath: root.path) else { return nil }
+        // Folder names begin with the UTC start, so the name order is the time order.
+        let earlier = names.filter { !$0.hasPrefix(".") && $0 < name }.sorted()
+        for candidate in earlier.reversed().prefix(3) {
+            let url = root.appendingPathComponent(candidate, isDirectory: true)
+            guard let events = try? SessionStore.readEvents(folder: url), let first = events.first,
+                  first.type == .sessionStarted, let header = first.session else { continue }
+            if header.demo == true { continue }
+            guard header.startedAt < here.startedAt else { continue }
+            let ended = events.last { $0.type == .sessionEnded }
+            let crashed = ended == nil || ended?.reason == CrashRecovery.reason
+            let lastAt = events.last?.at ?? first.at
+            guard crashed, here.startedAt.milliseconds(since: lastAt) <= withinMs else { return nil }
+            return url
+        }
+        return nil
+    }
+
+    /// The two sessions around a crash, oldest first, when `folder` is one
+    /// of them: the session that crashed and the one recorded just after it.
+    public static func crashPair(_ folder: URL) -> (crashed: URL, after: URL)? {
+        if let before = crashedBefore(folder) { return (before, folder) }
+        let root = folder.deletingLastPathComponent()
+        let name = folder.lastPathComponent
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return nil }
+        for next in names.filter({ !$0.hasPrefix(".") && $0 > name }).sorted().prefix(3) {
+            let url = root.appendingPathComponent(next, isDirectory: true)
+            guard (try? SessionStore.load(folder: url))?.demo != true else { continue }
+            if crashedBefore(url)?.lastPathComponent == name { return (folder, url) }
+            return nil
+        }
+        return nil
+    }
+
     // MARK: Plan
 
     /// Loads and checks the sessions. Every one must have ended, and every

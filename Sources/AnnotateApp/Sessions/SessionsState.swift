@@ -15,7 +15,12 @@ final class SessionsState {
 
         static let all: [Page] = [.library, .calendar, .dictionary, .storage, .search] + SettingsWindow.Pane.allCases.map(Page.settings)
     }
-    enum Sheet: Identifiable { case agents; var id: Int { hashValue } }
+    enum Sheet: Identifiable, Hashable {
+        case agents
+        /// How crash recovery and Combine With work. The folder is a session around a crash, if any.
+        case crashHelp(URL?)
+        var id: Int { hashValue }
+    }
 
     let library: LibraryModel
     let insights: InsightsWorker
