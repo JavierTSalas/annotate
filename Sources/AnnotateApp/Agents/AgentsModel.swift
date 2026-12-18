@@ -215,14 +215,14 @@ struct AgentList: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(visibleRows) { row in AgentRow(model: model, row: row, compact: compact) }
             if !compact {
-                Toggle(isOn: Binding(get: { model.readOnly }, set: { model.readOnly = $0 })) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Connect read-only").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
+                // A card like the rows above, so its switch stands in the line of their buttons.
+                Card(padding: AgentRow.padding) {
+                    Toggle(isOn: Binding(get: { model.readOnly }, set: { model.readOnly = $0 })) {
+                        Text("Connect read-only")
                         Text("The agent can read sessions but cannot write action items or a summary.")
-                            .font(.system(size: 12)).foregroundStyle(Palette.textSecondary)
                     }
+                    .toggleStyle(CardToggleStyle())
                 }
-                .toggleStyle(.switch).controlSize(.small).padding(.top, 4)
             }
         }
     }
@@ -242,8 +242,11 @@ struct AgentRow: View {
 
     private var pending: AgentConfigChange? { model.pending?.client == row.client ? model.pending : nil }
 
+    /// The inset of a row in Settings. The read-only switch below the rows has the same one.
+    static let padding: CGFloat = 14
+
     var body: some View {
-        Card(padding: compact ? 10 : 14) {
+        Card(padding: compact ? 10 : Self.padding) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     Image(systemName: symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(color).frame(width: 24)
@@ -253,7 +256,7 @@ struct AgentRow: View {
                         Text(line).font(.system(size: 12)).foregroundStyle(Palette.textSecondary).lineLimit(2)
                     }
                     Spacer(minLength: 8)
-                    button
+                    button.place("agent button")
                 }
                 if let pending { confirm(pending) }
                 if let failure = model.failures[row.client] {

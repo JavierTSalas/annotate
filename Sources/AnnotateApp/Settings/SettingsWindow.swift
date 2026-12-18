@@ -71,18 +71,25 @@ struct SettingsPage: View {
     /// cut at that edge reads as a page that scrolls and not as a fault.
     @State private var scrolled = false
 
+    /// The width of the cards.
+    static let column: CGFloat = 640
+
     var body: some View {
         VStack(spacing: 0) {
-            HeaderRow(line: scrolled) { WindowButtonsSpace(); Spacer() }
+            // The title stays in the top row, as on the other pages. The cards scroll below it.
+            HeaderRow(line: scrolled, inColumn: true, column: Self.column + 2 * SessionsMetrics.inset) {
+                PageHeading(pane.title)
+                Spacer()
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    PageTitle(pane.title, detail: pane.detail)
+                    PageDetail(pane.detail)
                     SettingsPaneView(pane: pane, store: state.settings, state: state)
                 }
-                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: Self.column, alignment: .leading)
                 // The room under the last card: with 48 the General page was 21 points too high
                 // for the window at its first size, and scrolled by that little.
-                .padding(.horizontal, 32).padding(.top, 8).padding(.bottom, 24)
+                .padding(.horizontal, SessionsMetrics.inset).padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
             }
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0.5 } action: { _, now in scrolled = now }

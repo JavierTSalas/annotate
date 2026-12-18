@@ -22,7 +22,7 @@ struct SystemAudioStep: View {
 
     private func layout(note: SystemAudioCopy.Note?) -> some View {
         StepLayout(title: "Allow System Audio", text: SystemAudioCopy.text(state),
-                   note: note?.text, noteIsQuiet: note?.isHint ?? false, model: model) {
+                   note: note?.text, noteTone: note?.tone ?? .plain, model: model) {
             SystemAudioPicture(state: state, level: model.permissions.systemAudioLevel)
         } buttons: {
             SystemAudioButtons(model: model, state: state)
@@ -52,6 +52,8 @@ enum SystemAudioCopy {
     struct Note: Equatable {
         var text: String
         var isHint: Bool
+        /// A hint is quiet. "Access works." is plain text: it is no fault.
+        var tone: StepNoteTone { isHint ? .quiet : .plain }
     }
 
     /// After this many seconds without a sound, the hint names System Settings.

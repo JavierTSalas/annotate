@@ -8,7 +8,7 @@ struct NoticesStep: View {
     @State private var notifier = NoticeCenter.shared
 
     var body: some View {
-        StepLayout(title: title, text: text, note: note, model: model) {
+        StepLayout(title: title, text: text, note: note, noteTone: notifier.permission == .denied ? .fault : .plain, model: model) {
             NoticesPicture()
         } buttons: {
             NoticesButtons(model: model, permission: notifier.permission)

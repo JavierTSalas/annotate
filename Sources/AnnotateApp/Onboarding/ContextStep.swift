@@ -41,7 +41,7 @@ struct ContextStep: View {
         if browsers.asking != nil { return "Answer macOS…" }
         if browsers.anyDenied { return "Open System Settings" }
         let targets = browsers.primaryTargets
-        return targets.count == 1 ? "Allow \(targets[0].name)" : "Allow Browsers"
+        return targets.count == 1 ? "Allow \(targets[0].name)" : "Allow browsers"
     }
 
     private var note: String? {
@@ -95,7 +95,9 @@ private struct MomentContextSample: View {
 /// One chip for each installed browser. A click asks macOS about that browser.
 private struct BrowserGrid: View {
     let browsers: BrowserAutomation
-    private let columns: [GridItem] = [GridItem(.adaptive(minimum: 132), spacing: 8)]
+    /// Wide enough for a long name, "Microsoft Edge", with the icon and the mark: at 132 "Chrome" was cut.
+    static let chipWidth: CGFloat = 168
+    private let columns: [GridItem] = [GridItem(.adaptive(minimum: BrowserGrid.chipWidth), spacing: 8)]
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 8) {

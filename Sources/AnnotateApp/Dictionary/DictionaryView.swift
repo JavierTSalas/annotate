@@ -22,12 +22,12 @@ struct DictionaryView: View {
 
     private func page(_ narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HeaderRow(line: false) {
-                WindowButtonsSpace()
+            HeaderRow(line: false, inColumn: true) {
+                PageHeading("Dictionary")
                 Spacer()
             }
             VStack(alignment: .leading, spacing: 14) {
-                PageTitle("Dictionary", detail: detail)
+                PageDetail(detail)
                 let line = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
                 line {
                     SegmentedSwitch(options: DictionaryModel.Tab.allCases.map { (value: $0, title: $0.title, symbol: nil as String?, count: Optional(model.count($0))) },
@@ -56,7 +56,7 @@ struct DictionaryView: View {
                     .font(.system(size: 12.5))
                 }
             }
-            .padding(.top, 8).padding(.bottom, 14)
+            .padding(.bottom, 14)
             .pageColumn()
             Rectangle().fill(Palette.hairline).frame(height: 1)
             Group {
@@ -248,12 +248,15 @@ enum DictionaryRows {
     }
 
     /// The line under a word: where it came from, the strongest first, how often it was used, and the day.
-    /// The name line says which agent added it, so this line does not say it again.
+    /// A word of an agent names the agent here, in the place where a word of the person says "Added by you".
     static func facts(_ t: DictionaryTerm, day: String? = nil) -> String {
-        let named = t.addedBy.map { $0 != DictionaryActor.personName } ?? false
+        let agent: String? = t.addedBy.flatMap { $0 != DictionaryActor.personName ? $0 : nil }
         var parts = t.sources.sorted { $0.count != $1.count ? $0.count > $1.count : $0.source.rawValue < $1.source.rawValue }
-            .filter { !(named && $0.source == .agent) }
-            .map { origin($0.source, count: $0.count) }
+            .map { source -> String in
+                if source.source == .agent, let agent { return "Added by \(agent)" }
+                return origin(source.source, count: source.count)
+            }
+        if let agent, !t.sources.contains(where: { $0.source == .agent }) { parts.insert("Added by \(agent)", at: 0) }
         if t.uses > 0 { parts.append(t.uses == 1 ? "Used once" : "Used \(t.uses) times") }
         if let day { parts.append(day) }
         return parts.joined(separator: " · ")
@@ -329,9 +332,6 @@ private struct TermRow: View {
                 Image(systemName: "pin.fill").font(.system(size: 10.5)).foregroundStyle(Palette.coralText)
                     .accessibilityLabel("Pinned")
             }
-            if let by = term.addedBy, by != DictionaryActor.personName {
-                Text("Added by \(by)").font(.system(size: 11.5)).foregroundStyle(Palette.textTertiary)
-            }
         }
     }
 
@@ -403,7 +403,6 @@ private struct TermRow: View {
     private var accessibilityText: String {
         var parts = [term.text]
         if term.kind != .other { parts.append(DictionaryRows.kindTitle(term.kind)) }
-        if let by = term.addedBy, by != DictionaryActor.personName { parts.append("added by \(by)") }
         if term.pinned { parts.append("pinned") }
         if !term.soundsLike.isEmpty { parts.append("heard as " + term.soundsLike.joined(separator: ", ")) }
         let facts = DictionaryRows.facts(term)

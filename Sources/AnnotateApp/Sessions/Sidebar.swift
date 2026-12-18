@@ -7,6 +7,9 @@ struct Sidebar: View {
     @Bindable var state: SessionsState
     @State private var allPeople = false
     @State private var allTopics = false
+    /// True while the list is scrolled down. A line then parts it from the search and the filter
+    /// above it, so a row that goes under them does not read as a row of theirs.
+    @State private var scrolled = false
 
     private var library: LibraryModel { state.library }
 
@@ -25,6 +28,9 @@ struct Sidebar: View {
                 }
             }
             .padding(.horizontal, 14).padding(.bottom, 10)
+            Rectangle().fill(Palette.hairline).frame(height: 1).opacity(scrolled ? 1 : 0)
+                .accessibilityHidden(true)
+                .place(scrolled ? "sidebar line: on" : "sidebar line: off")
             ScrollViewReader { list in
                 places
                     .onAppear { list.scrollTo(selected) }
@@ -48,6 +54,10 @@ struct Sidebar: View {
         state.page == .library ? AnyHashable(library.organizer.scope) : AnyHashable(state.page)
     }
 
+    /// The air above the first row of the list. With it a row that is scrolled to the top
+    /// edge keeps a distance from the filter above the list.
+    static let listTop: CGFloat = 6
+
     private var places: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
@@ -70,8 +80,9 @@ struct Sidebar: View {
                         .id(SessionsState.Page.settings(p))
                 }
             }
-            .padding(.horizontal, 8).padding(.bottom, 12)
+            .padding(.horizontal, 8).padding(.top, Self.listTop).padding(.bottom, 12)
         }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0.5 } action: { _, now in scrolled = now }
         .scrollIndicators(.never)
         // A row that is scrolled into view keeps some air above the footer.
         .safeAreaPadding(.bottom, 6)
