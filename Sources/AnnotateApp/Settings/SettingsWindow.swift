@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum SettingsWindow {
     enum Pane: String, CaseIterable, Hashable, Sendable {
-        case general, recording, notices, meetings, sync, ai, agents, permissions
+        case general, recording, notices, meetings, sync, ai, agents, permissions, updates
 
         var title: String {
             switch self {
@@ -18,6 +18,7 @@ enum SettingsWindow {
             case .ai: return "Smart search"
             case .agents: return "Agents"
             case .permissions: return "Permissions"
+            case .updates: return "Updates"
             }
         }
 
@@ -32,6 +33,7 @@ enum SettingsWindow {
             case .ai: return "Find a session by what was said. On this Mac, or with the AI provider that you pick."
             case .agents: return "Let your own AI agent read your sessions and work on them."
             case .permissions: return "What macOS lets Annotate see and hear."
+            case .updates: return "New builds of the main line, ready on one click."
             }
         }
 
@@ -45,6 +47,7 @@ enum SettingsWindow {
             case .ai: return "sparkles"
             case .agents: return "person.wave.2"
             case .permissions: return "hand.raised"
+            case .updates: return "arrow.down.circle"
             }
         }
     }

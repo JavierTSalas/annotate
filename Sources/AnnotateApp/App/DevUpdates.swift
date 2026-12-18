@@ -76,7 +76,7 @@ final class DevUpdates {
 
     private func refreshAutomatic(manifest: DevBuild?) {
         let script = manifest?.stage ?? UserDefaults.standard.string(forKey: "devBuildsStageScript")
-        let usable = script.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+        let usable = script.flatMap { Self.isStageScript($0) ? $0 : nil }
         if usable != stageScript { stageScript = usable }
         let on = UserDefaults.standard.bool(forKey: Self.automaticKey)
         if on != automatic { automatic = on }
@@ -122,6 +122,17 @@ final class DevUpdates {
         checkNow()
     }
 
+    /// Only a `scripts/dev/stage.sh` in the home folder of the person, owned by them and not writable by others.
+    static func isStageScript(_ path: String) -> Bool {
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path + "/"
+        guard url.path.hasPrefix(home), url.path.hasSuffix("/scripts/dev/stage.sh"),
+              let a = try? FileManager.default.attributesOfItem(atPath: url.path),
+              (a[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              let mode = (a[.posixPermissions] as? NSNumber)?.intValue, mode & 0o022 == 0 else { return false }
+        return true
+    }
+
     /// Removes the LaunchAgent of an earlier version. It showed as "bash" in Login Items.
     /// Its script path is kept, so the switch keeps working.
     func removeOldAgent() {
@@ -130,8 +141,12 @@ final class DevUpdates {
         if let script = DevAgent.stageScript(inPlist: data) {
             UserDefaults.standard.set(script, forKey: "devBuildsStageScript")
         }
-        Self.launchctl(["bootout", "gui/\(getuid())/\(DevAgent.label)"])
-        try? FileManager.default.removeItem(at: url)
+        let label = "gui/\(getuid())/\(DevAgent.label)"
+        // launchctl waits: not on the main thread.
+        Task.detached(priority: .utility) {
+            Self.launchctl(["bootout", label])
+            try? FileManager.default.removeItem(at: url)
+        }
         log.notice("Removed the old dev builds LaunchAgent")
     }
 
@@ -145,7 +160,7 @@ final class DevUpdates {
     }
 
     @discardableResult
-    private static func launchctl(_ args: [String]) -> Int32 {
+    private nonisolated static func launchctl(_ args: [String]) -> Int32 {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
         p.arguments = args

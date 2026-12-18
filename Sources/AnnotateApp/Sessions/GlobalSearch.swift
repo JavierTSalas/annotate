@@ -310,6 +310,7 @@ enum SettingsIndex {
         .init(title: "Screen Recording", pane: .permissions, words: "allow access privacy"),
         .init(title: "Microphone permission", pane: .permissions, words: "allow access"),
         .init(title: "Browser access", pane: .permissions, words: "automation web page url allow"),
+        .init(title: "Updates", pane: .updates, words: "update build version restart automatic dev check"),
     ]
 }
 

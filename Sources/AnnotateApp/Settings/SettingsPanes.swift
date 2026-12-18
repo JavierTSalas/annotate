@@ -22,6 +22,7 @@ struct SettingsPaneView: View {
             case .ai: AIPane(store: store, state: state)
             case .agents: AgentsPane(store: store, state: state)
             case .permissions: PermissionsPane()
+            case .updates: Form { UpdatesSection(updates: DevUpdates.shared) }
             }
         }
         .settingsCards()
@@ -98,8 +99,6 @@ private struct GeneralPane: View {
                     Text(AnnotateVersion.current).foregroundStyle(Palette.textSecondary).textSelection(.enabled)
                 }
             }
-
-            UpdatesSection(updates: DevUpdates.shared)
         }
     }
 
