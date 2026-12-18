@@ -368,6 +368,85 @@ final class RecorderTests: XCTestCase {
         XCTAssertGreaterThan(frames, 10)
     }
 
+    /// A crash cut the file mid-fragment. Recovery cuts it after the last
+    /// whole fragment, rewrites it, and closes the session at its length.
+    func testCrashCutRecordingIsSalvaged() async throws {
+        var settings = RecordingSettings()
+        settings.fragmentIntervalSeconds = 0.5
+        let (recorder, box) = try makeRecorder(settings)
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(3))
+        let live = try XCTUnwrap(recorder.liveFileURL)
+        let snapshot = try Data(contentsOf: live)
+        let raws = [AudioTrack.Source.system, .microphone].map { RawAudioFiles.url(recording: live, source: $0) }
+        let rawCopies = try raws.map { try Data(contentsOf: $0) }
+        _ = try await recorder.stop()
+
+        // The process died here: the file as it was, plus half a fragment.
+        var cut = snapshot
+        cut.append(contentsOf: [0, 0, 0x40, 0, 0x6D, 0x6F, 0x6F, 0x66] + [UInt8](repeating: 7, count: 300))
+        try cut.write(to: live)
+        for (url, data) in zip(raws, rawCopies) { try data.write(to: url) }
+        XCTAssertNotNil(try RecordingSalvage.wholeFragmentsEnd(live))
+
+        let open = try XCTUnwrap(CrashRecovery.openSession(folder: box.store.folder))
+        let report = try await CrashSalvage.recover(open)
+        let outcome = try XCTUnwrap(report.recordings[live.lastPathComponent])
+        print("salvage: \(outcome.steps)")
+        XCTAssertEqual(outcome.file, live)
+        XCTAssertGreaterThan(try XCTUnwrap(outcome.durationMs), 1_500)
+        XCTAssertTrue(try Remuxer.isFastStart(live))
+        let media = try await MediaInspector.inspect(live)
+        XCTAssertTrue(media.playable)
+        XCTAssertEqual(media.audioTracks.count, 3)
+        let frames = try await MediaInspector.decodeVideo(live)
+        XCTAssertGreaterThan(frames, 10)
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: live.deletingLastPathComponent().appendingPathComponent("raw")
+                .appendingPathComponent(live.deletingPathExtension().lastPathComponent + ".crashed.mp4").path))
+
+        let recording = try XCTUnwrap(report.manifest.recordings.first)
+        XCTAssertEqual(recording.durationMs, outcome.durationMs)
+        XCTAssertEqual(SessionVerifier.verify(folder: box.store.folder).errors, [])
+        XCTAssertNil(CrashRecovery.openSession(folder: box.store.folder))
+    }
+
+    /// No video survives: the raw sidecars become an audio file.
+    func testCrashWithNoVideoKeepsTheAudio() async throws {
+        let (recorder, box) = try makeRecorder()
+        try await recorder.start()
+        try await Task.sleep(for: .seconds(2))
+        let live = try XCTUnwrap(recorder.liveFileURL)
+        let raws = [AudioTrack.Source.system, .microphone].map { RawAudioFiles.url(recording: live, source: $0) }
+        let rawCopies = try raws.map { try Data(contentsOf: $0) }
+        _ = try await recorder.stop()
+
+        // Only the first 100 bytes of the video reached the disk.
+        try Data(try Data(contentsOf: live).prefix(100)).write(to: live)
+        for (url, data) in zip(raws, rawCopies) { try data.write(to: url) }
+
+        let open = try XCTUnwrap(CrashRecovery.openSession(folder: box.store.folder))
+        let report = try await CrashSalvage.recover(open)
+        let outcome = try XCTUnwrap(report.recordings[live.lastPathComponent])
+        print("salvage: \(outcome.steps)")
+        XCTAssertEqual(outcome.file.pathExtension, "m4a")
+        XCTAssertGreaterThan(try XCTUnwrap(outcome.durationMs), 1_000)
+        let media = try await MediaInspector.inspect(outcome.file)
+        XCTAssertEqual(media.videoTracks.count, 0)
+        XCTAssertGreaterThan(media.audioTracks.count, 0)
+        XCTAssertEqual(media.audioTracks.count, 3, "mix, system, microphone")
+        let recording = try XCTUnwrap(report.manifest.recordings.first)
+        XCTAssertEqual(recording.file, outcome.file.lastPathComponent)
+        XCTAssertEqual(recording.audioTracks.map(\.source), [.mix, .system, .microphone])
+        XCTAssertEqual(recording.audioTracks.map(\.index), [1, 2, 3])
+        XCTAssertNil(recording.codec)
+        XCTAssertEqual(recording.durationMs, outcome.durationMs)
+        let stem = live.deletingPathExtension().lastPathComponent
+        XCTAssertTrue(FileManager.default.fileExists(atPath: live.deletingLastPathComponent()
+            .appendingPathComponent("raw/\(stem).crashed.mp4").path), "the cut video is kept in raw/")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: raws[1].path), "the sidecars stay for the transcript")
+    }
+
     func testExtractEachAudioTrack() async throws {
         let (recorder, box) = try makeRecorder()
         try await recorder.start()

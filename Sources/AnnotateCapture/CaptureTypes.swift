@@ -64,8 +64,11 @@ public struct RecordingSettings: Sendable, Equatable {
     /// The transcriber deletes `raw/` when it is done.
     public var keepRawAudio: Bool = true
     /// A killed recording plays up to the last fragment. Smaller is safer and
-    /// costs a few bytes per fragment.
-    public var fragmentIntervalSeconds: Double = 2
+    /// costs a few bytes per fragment. AVAssetWriter writes the first `moov`
+    /// only after one interval: a crash before then leaves no index, and only
+    /// the raw audio survives. A Mac test (18 Dec) showed the first `moov` at
+    /// about 2.5 s with 2 s and 1.7 s with 1 s; a crash at 2.6 s lost the video.
+    public var fragmentIntervalSeconds: Double = 1
     /// Record system audio (track 2, and in the mix on track 1).
     public var systemAudio: Bool = true
     /// Take system audio from a Core Audio process tap. Off: ScreenCaptureKit
