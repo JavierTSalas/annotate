@@ -80,7 +80,7 @@ public struct AgentSession: Sendable {
         let covering = manifest.recordings.last { r in
             r.startedAt <= stamp && (r.endedAt.map { stamp <= $0 } ?? true)
         }
-        return covering.map { ($0.file, stamp.milliseconds(since: $0.startedAt)) }
+        return covering.map { ($0.file, $0.offsetMs(at: stamp)) }
     }
 
     // MARK: Screen

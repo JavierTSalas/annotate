@@ -170,11 +170,10 @@ public enum InsightsPrompt {
 
     /// The words and the ink in time order: `[12000] Me: …`.
     public static func lines(manifest: SessionManifest, transcript: [TranscriptSegment]) -> [String] {
-        let base = manifest.recordings.first?.startedAt ?? manifest.startedAt
         let names = ["Me", "Others"]
         var out = transcript.map { "[\($0.offsetMs)] \($0.speaker == .me ? names[0] : names[1]): \($0.text)" }
         for m in manifest.moments {
-            let at = m.videoOffsetMs ?? m.endedAt.milliseconds(since: base)
+            let at = m.videoOffsetMs ?? manifest.timelineMs(at: m.endedAt)
             out.append("[\(at)] (ink) \(SessionMarkdown.describeInk(m.strokes))")
         }
         return out.sorted { offset($0) < offset($1) }

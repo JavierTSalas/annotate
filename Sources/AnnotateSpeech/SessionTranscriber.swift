@@ -301,6 +301,20 @@ public struct OnDeviceTranscriber: AudioTranscribing {
         dictionary.map { TranscriptFixer.apply($0.load(), to: segments, isKnownWord: { EnglishWords.contains($0) }, now: .now()) }
     }
 
+    /// The lines of a joined recording get the time at which they were
+    /// said: the file has no gaps, the day had them. Other recordings are
+    /// returned as they are.
+    static func placed(_ segments: [TranscriptSegment], in recording: Recording) -> [TranscriptSegment] {
+        guard recording.parts != nil else { return segments }
+        return segments.map { s in
+            var s = s
+            let length = s.endedAt.milliseconds(since: s.startedAt)
+            s.startedAt = recording.stamp(atOffsetMs: s.offsetMs)
+            s.endedAt = s.startedAt.advanced(byMilliseconds: length)
+            return s
+        }
+    }
+
     /// Transcribes every recording of a session, merges the tracks, and
     /// writes `transcript.json`, `transcript.md`, `session.json` and `SESSION.md`.
     @discardableResult
@@ -337,7 +351,8 @@ public struct OnDeviceTranscriber: AudioTranscribing {
                     // A silent track falls back to the next one of the same side.
                     if result.audio.isSilent, n < choice.tracks.count - 1 { continue }
                     unsure.formUnion(result.unsure)
-                    if choice.speaker == .me { mine += result.segments } else { theirs += result.segments }
+                    let lines = Self.placed(result.segments, in: recording)
+                    if choice.speaker == .me { mine += lines } else { theirs += lines }
                     break
                 }
             }

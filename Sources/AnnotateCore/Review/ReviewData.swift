@@ -106,7 +106,7 @@ public struct ReviewData: Codable, Sendable, Equatable {
     public static func build(manifest m: SessionManifest, transcript: [TranscriptSegment]) -> ReviewData {
         let recording = m.recordings.first
         let base = recording?.startedAt ?? m.startedAt
-        func ms(_ s: UTCStamp) -> Int64 { s.milliseconds(since: base) }
+        func ms(_ s: UTCStamp) -> Int64 { recording?.offsetMs(at: s) ?? s.milliseconds(since: base) }
 
         let segments = transcript
             .map { Segment(speaker: $0.speaker, atMs: ms($0.startedAt), endMs: ms($0.endedAt), text: $0.text) }

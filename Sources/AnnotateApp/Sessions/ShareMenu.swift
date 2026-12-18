@@ -167,7 +167,22 @@ struct SessionMenu: View {
         if !entry.isEmpty {
             Toggle("Keep Away from AI Services", isOn: Binding(get: { entry.keptFromAI == true }, set: { state.keepFromAI($0, entry) }))
         }
+        let others = state.combineCandidates(for: entry)
+        if !others.isEmpty {
+            Divider()
+            Menu("Combine With") {
+                ForEach(others) { other in
+                    Button("\(other.displayTitle) · \(Self.when(other.startedAt))") { state.combine([entry, other]) }
+                }
+            }
+            .disabled(state.isCombining)
+            .help("Join two sessions into one that plays with no gap. The two go to the Trash, and Undo brings them back.")
+        }
         Divider()
         Button("Move to Trash", role: .destructive) { state.moveToTrash([entry]) }
+    }
+
+    private static func when(_ stamp: UTCStamp) -> String {
+        stamp.date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
 }

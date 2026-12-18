@@ -73,16 +73,15 @@ public enum ScreenReader {
     public static func readNew(_ entry: LibraryEntry, library: SessionLibrary) async -> Bool {
         let files = library.unreadFiles(entry)
         guard !files.isEmpty, let manifest = try? SessionStore.load(folder: entry.folder) else { return false }
-        let base = manifest.recordings.first?.startedAt ?? manifest.startedAt
         for (file, stamp) in files {
             if Task.isCancelled { return false }
             let url = entry.folder.appendingPathComponent(file)
             var lines: [(offsetMs: Int64?, text: String)] = []
             if let moment = manifest.moments.first(where: { $0.screenshot == file }) {
-                let at = moment.videoOffsetMs ?? moment.endedAt.milliseconds(since: base)
+                let at = moment.videoOffsetMs ?? manifest.timelineMs(at: moment.endedAt)
                 if let text = text(ofImageAt: url), !text.isEmpty { lines = [(at, text)] }
             } else if let recording = manifest.recordings.first(where: { $0.file == file }) {
-                let changes = (manifest.screens ?? []).map { $0.at.milliseconds(since: recording.startedAt) }
+                let changes = (manifest.screens ?? []).map { recording.offsetMs(at: $0.at) }
                 lines = await text(ofRecordingAt: url, changesMs: changes)
             }
             if Task.isCancelled { return false }

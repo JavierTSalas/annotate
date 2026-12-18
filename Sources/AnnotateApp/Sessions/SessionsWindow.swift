@@ -416,7 +416,7 @@ struct ToastView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.others)
                     Text(toast.text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
-                    if !toast.undo.isEmpty { Button("Undo") { state.putBack(toast.undo) }.buttonStyle(QuietButton()) }
+                    if !toast.undo.isEmpty { Button("Undo") { state.putBack(toast.undo, removing: toast.combined) }.buttonStyle(QuietButton()) }
                 }
                 .padding(.leading, 14).padding(.trailing, toast.undo.isEmpty ? 16 : 8).frame(height: 44)
                 .floating(radius: 12, line: Palette.stroke, shadow: 0.2, blur: 16)

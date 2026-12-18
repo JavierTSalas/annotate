@@ -42,7 +42,7 @@ private func eprint(_ text: String) {
 struct Capture: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Record the screen with system audio and microphone. Take a screenshot. Inspect a recording.",
-        subcommands: [Record.self, Screenshot.self, Inspect.self, ExtractAudio.self, Recover.self]
+        subcommands: [Record.self, Screenshot.self, Inspect.self, ExtractAudio.self, Recover.self, Combine.self]
     )
 
     /// Repairs and closes sessions that a crash left open. The app does this at launch.
@@ -82,6 +82,65 @@ struct Capture: AsyncParsableCommand {
                     print("  \(file): \(steps.joined(separator: ", "))")
                 }
             }
+        }
+    }
+
+    /// Combines finished sessions into one that plays with no gap.
+    struct Combine: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Combine finished sessions into one. The recordings join with no gap; moments and the transcript keep their times.",
+            discussion: """
+            The sources move to the Trash once the combined session is whole, so they can be put back. \
+            Copies in Google Drive stay. The recordings are copied with no re-encode when they can share one track.
+            """)
+        @Argument(help: "Two or more session folders.") var folders: [String]
+        @Option(help: "Move the sources into this folder instead of the Trash.") var putAwayIn: String?
+        @Flag(help: "Check and print the plan. Change nothing.") var dryRun = false
+        @Flag(help: "Print JSON.") var json = false
+
+        struct Output: Encodable {
+            var session: String
+            var path: String
+            var sources: [String]
+            var recordingParts: Int
+            var moments: Int
+            var transcriptLines: Int?
+            var needsTranscript: Bool
+            var copied: Bool
+        }
+
+        func run() async throws {
+            let urls = folders.map(folderURL)
+            if dryRun {
+                let plan = try SessionCombiner.plan(urls)
+                print("Would combine \(plan.sources.count) sessions into \(plan.folderName):")
+                for s in plan.sources { print("  \(s.manifest.id): \(s.manifest.recordings.count) recordings, \(s.manifest.moments.count) moments") }
+                print("Recordings to join: \(plan.media.count)")
+                return
+            }
+            let root = urls[0].deletingLastPathComponent()
+            let away = putAwayIn.map(folderURL)
+            if let away { try FileManager.default.createDirectory(at: away, withIntermediateDirectories: true) }
+            let out = try await SessionCombine.run(urls, root: root) { folder in
+                if let away {
+                    let to = away.appendingPathComponent(folder.lastPathComponent, isDirectory: true)
+                    try FileManager.default.moveItem(at: folder, to: to)
+                    return to
+                }
+                var moved: NSURL?
+                try FileManager.default.trashItem(at: folder, resultingItemURL: &moved)
+                return (moved as URL?) ?? folder
+            }
+            let lines = (try? SessionStore.loadTranscript(folder: out.folder))?.count
+            let row = Output(session: out.manifest.id, path: out.folder.path, sources: out.putAway.map { $0.original.lastPathComponent },
+                             recordingParts: out.manifest.recordings.first?.parts?.count ?? 0, moments: out.manifest.moments.count,
+                             transcriptLines: lines, needsTranscript: out.needsTranscript, copied: out.copied)
+            if json { return try printJSON(row) }
+            print("Combined \(row.sources.count) sessions into \(row.session): \(row.recordingParts) parts, \(row.moments) moments, "
+                  + "\(lines ?? 0) transcript lines.")
+            if out.needsTranscript { print("A source had no transcript. Run: annotate transcribe \"\(out.folder.path)\"") }
+            if !out.copied { print("The recordings were encoded again: they could not share one track as they were.") }
+            for m in out.putAway { print("  \(m.original.lastPathComponent) -> \(m.now.path)") }
         }
     }
 

@@ -1,3 +1,4 @@
+import AnnotateCapture
 import AnnotateCore
 import AppKit
 import Observation
@@ -64,6 +65,8 @@ final class SessionsState {
     struct Toast: Equatable {
         var text: String
         var undo: [TrashedSession] = []
+        /// Set after a combine: the combined session, which an undo moves to the Trash first.
+        var combined: URL?
     }
 
     init(library: LibraryModel, settings: SettingsStore = .shared, calendarAccess: (any CalendarAccess)? = GoogleCalendarAccess(),
@@ -380,19 +383,76 @@ final class SessionsState {
         }
     }
 
-    func putBack(_ sessions: [TrashedSession]) {
+    func putBack(_ sessions: [TrashedSession], removing combined: URL? = nil) {
         toast = nil
+        if let combined, review?.entry.folder == combined { closeSession() }
         Task {
+            if let combined { try? FileManager.default.trashItem(at: combined, resultingItemURL: nil) }
             for s in sessions { try? FileManager.default.moveItem(at: s.inTrash, to: s.original) }
             await library.refresh()
         }
     }
 
-    func say(_ text: String, undo: [TrashedSession] = []) {
-        toast = Toast(text: text, undo: undo)
+    // MARK: Combine
+
+    /// Sessions that `entry` can be combined with, nearest in time first:
+    /// finished, on this Mac, not the demo and not the one that records now.
+    func combineCandidates(for entry: LibraryEntry, limit: Int = 6) -> [LibraryEntry] {
+        guard Self.canCombine(entry) else { return [] }
+        return library.allEntries
+            .filter { $0.id != entry.id && Self.canCombine($0) }
+            .sorted { abs($0.startedAt.milliseconds(since: entry.startedAt)) < abs($1.startedAt.milliseconds(since: entry.startedAt)) }
+            .prefix(limit)
+            .sorted { $0.startedAt < $1.startedAt }
+    }
+
+    private static func canCombine(_ e: LibraryEntry) -> Bool {
+        e.isDemo != true && e.endedAt != nil && e.recordingElsewhere != true && !e.isEmpty
+            && e.folder.lastPathComponent != RecordingStatus.shared.folder?.lastPathComponent
+    }
+
+    /// True while a combine runs. The menu offers no second one meanwhile.
+    private(set) var isCombining = false
+
+    /// Combines sessions into one that plays with no gap. The sources go to
+    /// the Trash once the combined session is whole. "Undo" brings them back.
+    func combine(_ entries: [LibraryEntry]) {
+        guard entries.count >= 2, !isCombining else { return }
+        let folders = entries.map(\.folder)
+        let root = library.library.root
+        if let open = review?.entry.folder, folders.contains(open) { closeSession() }
+        isCombining = true
+        say("Combining \(entries.count) sessions…", sticky: true)
+        Task {
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<SessionCombine.Outcome, Error> in
+                do {
+                    return .success(try await SessionCombine.run(folders, root: root) { folder in
+                        var out: NSURL?
+                        try FileManager.default.trashItem(at: folder, resultingItemURL: &out)
+                        return (out as URL?) ?? folder
+                    })
+                } catch { return .failure(error) }
+            }.value
+            isCombining = false
+            await library.refresh()
+            switch result {
+            case .success(let out):
+                let undo = out.putAway.map { TrashedSession(original: $0.original, inTrash: $0.now) }
+                say("Combined \(entries.count) sessions", undo: undo, combined: out.folder)
+                if out.needsTranscript { PostSession.shared?.sessionEnded(out.folder) }
+                await open(id: out.manifest.id)
+            case .failure(let error):
+                say("Could not combine: \(error)")
+            }
+        }
+    }
+
+    func say(_ text: String, undo: [TrashedSession] = [], combined: URL? = nil, sticky: Bool = false) {
+        toast = Toast(text: text, undo: undo, combined: combined)
         toastTask?.cancel()
         toastTask = Task {
-            try? await Task.sleep(for: .seconds(undo.isEmpty ? 2.2 : 8))
+            if sticky { return }
+            try? await Task.sleep(for: .seconds(undo.isEmpty ? (text.hasPrefix("Could not") ? 6 : 2.2) : 8))
             if !Task.isCancelled { toast = nil }
         }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
