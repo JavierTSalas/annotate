@@ -17,12 +17,7 @@ struct Sidebar: View {
                 SidebarToggle(state: state)
             }
             VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    AnnotateMark(lineWidth: 3.2).frame(width: 24, height: 24)
-                    Text("Annotate").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 4)
-                    RecordButton().guideTarget(.record, state)
-                }
+                SidebarTitleRow { RecordButton().guideTarget(.record, state) }
                 SearchButton { state.openSearch() }.guideTarget(.search, state)
             }
             .padding(.horizontal, 14).padding(.bottom, 10)
@@ -136,7 +131,27 @@ struct SidebarRail: View {
     }
 }
 
-/// "Record", or "Stop 12:04" while a recording runs.
+/// The mark and the name of the app, and the record button at the right.
+///
+/// The name stays whole in one line. While a recording runs the button is wider ("Stop 00:18"),
+/// and the row of the sidebar has no room for both: then the button gets shorter, not the name.
+struct SidebarTitleRow<Trailing: View>: View {
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 8) {
+            AnnotateMark(lineWidth: 3.2).frame(width: 24, height: 24)
+            Text("Annotate").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text)
+                .lineLimit(1).fixedSize()
+                .accessibilityAddTraits(.isHeader)
+            // The button takes the room that is left, and picks the label that fits in it.
+            trailing.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+}
+
+/// "Record", or "Stop 12:04" while a recording runs. In a short row it shows the time alone,
+/// with the stop square.
 struct RecordButton: View {
     private var status: RecordingStatus { .shared }
 
@@ -144,18 +159,27 @@ struct RecordButton: View {
         Button { status.toggle?() } label: {
             if let since = status.since {
                 TimelineView(.periodic(from: since, by: 1)) { _ in
-                    HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 2).frame(width: 8, height: 8)
-                        Text("Stop " + RecordingClock.text(since: since)).monospacedDigit()
+                    let time = RecordingClock.text(since: since)
+                    ViewThatFits(in: .horizontal) {
+                        running("Stop " + time)
+                        running(time)
                     }
                 }
             } else {
-                HStack(spacing: 6) { Circle().frame(width: 8, height: 8); Text("Record") }
+                HStack(spacing: 6) { Circle().frame(width: 8, height: 8); Text("Record") }.fixedSize()
             }
         }
-        .buttonStyle(CoralButton()).fixedSize()
+        .buttonStyle(CoralButton()).fixedSize(horizontal: false, vertical: true)
         .help(status.since == nil ? "Record the screen and the sound (⇧⌘R)" : "Stop the recording (⇧⌘R)")
         .accessibilityLabel(status.since == nil ? "Record" : "Stop recording")
+    }
+
+    private func running(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2).frame(width: 8, height: 8)
+            Text(text).monospacedDigit()
+        }
+        .fixedSize()
     }
 }
 
