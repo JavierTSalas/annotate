@@ -100,6 +100,29 @@ final class AppIntegrationTests: XCTestCase {
         }
     }
 
+    /// The switch of the menu bar panel puts the pen on. The ink then covers the screen and the
+    /// menu bar, so the panel closes: the next drag is a stroke, not a click on a panel under the ink.
+    func testThePanelClosesWhenItPutsThePenOn() throws {
+        let m = try model()
+        var closed = 0
+        let pen = StatusItemController.penActions(controller: m.controller, display: { NSScreen.main?.displayID },
+                                                  close: { closed += 1 })
+        pen.toggle()
+        XCTAssertTrue(m.controller.penOn)
+        XCTAssertEqual(closed, 1, "pen on: the panel closes")
+        pen.toggle()
+        XCTAssertFalse(m.controller.penOn)
+        XCTAssertEqual(closed, 1, "pen off: the panel stays")
+        pen.setMode(.whiteboard)
+        XCTAssertTrue(m.controller.penOn, "a whiteboard puts the pen on")
+        XCTAssertEqual(closed, 2)
+        m.controller.setMode(.screen)
+        m.controller.setPen(false)
+        pen.setMode(.screen)
+        XCTAssertFalse(m.controller.penOn)
+        XCTAssertEqual(closed, 2, "the same mode with the pen off changes nothing")
+    }
+
     /// Onboarding teaches the pen, so its window asks to stay above the ink and takes its clicks.
     func testAWindowThatAsksStaysAboveTheInk() async throws {
         let m = try model()
