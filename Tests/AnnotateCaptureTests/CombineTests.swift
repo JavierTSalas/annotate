@@ -56,8 +56,9 @@ final class CombineTests: XCTestCase {
         let out = try await SessionCombine.run([b, a], root: a.deletingLastPathComponent(), putAway: putAway)
         print("combine: copied \(out.copied), \(out.manifest.recordings.first?.parts ?? [])")
         XCTAssertEqual(out.putAway.map(\.original.lastPathComponent), [a, b].map(\.lastPathComponent))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: a.path), "the sources are put away")
-        XCTAssertEqual(out.folder.lastPathComponent, a.lastPathComponent, "the oldest name")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: b.path), "the sources are put away")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.putAway[0].now.path))
+        XCTAssertEqual(out.folder.lastPathComponent, a.lastPathComponent, "the combined session takes the oldest name")
         XCTAssertTrue(out.needsTranscript, "no source had a transcript")
 
         let report = SessionVerifier.verify(folder: out.folder)
