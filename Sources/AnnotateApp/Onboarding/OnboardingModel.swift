@@ -17,6 +17,8 @@ final class OnboardingModel {
     private(set) var connectingDrive = false
 
     @ObservationIgnored var onClose: (() -> Void)?
+    /// Called after each change of the step.
+    @ObservationIgnored var onStep: (() -> Void)?
     @ObservationIgnored private var shownAt = Date()
     @ObservationIgnored private var watching = false
     @ObservationIgnored private var finishing = false
@@ -114,6 +116,7 @@ final class OnboardingModel {
             permissions.stopSystemAudioCheck()
             PermissionGuide.close()
         }
+        onStep?()
     }
 
     private func persist() {

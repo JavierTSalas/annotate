@@ -227,6 +227,51 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertEqual(m.controller.style, style)
     }
 
+    /// The review of build 433: the pen did not write on the onboarding page. Onboarding is a
+    /// page of the main window now. Only its hotkey step keeps the window above the ink, since
+    /// the person presses the hotkey there and must still reach the buttons. On every other
+    /// step the pen writes over the page, as over any window.
+    func testThePenWritesOverOnboardingExceptOnItsHotkeyStep() async throws {
+        let m = try model()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let overlay = try XCTUnwrap(m.overlays.window(for: screen.displayID))
+        let page = NSWindow(contentRect: NSRect(x: screen.frame.midX - 90, y: screen.frame.midY - 60, width: 180, height: 120),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        page.isReleasedWhenClosed = false
+        page.orderFrontRegardless()
+        defer { WindowLift.untrack(page); page.close() }
+        let over = NSPoint(x: page.frame.midX, y: page.frame.midY)
+
+        for step in OnboardingStep.allCases {
+            Onboarding.lift(page, for: step)
+            m.controller.setPen(true, display: screen.displayID)
+            // In the app the pen tells `WindowLift`. A test has no app, so it passes the state.
+            WindowLift.apply(penOn: true)
+            let before = m.controller.strokes.count
+            drag(from: over, by: 40)
+            if step == .hotkey {
+                XCTAssertEqual(page.level, Levels.bar, "the hotkey step keeps its buttons in reach")
+                XCTAssertTrue(Self.windowUnder(over) === page)
+                XCTAssertEqual(m.controller.strokes.count, before, "a click on the hotkey step writes nothing")
+            } else {
+                XCTAssertEqual(page.level, .normal, "\(step.rawValue): the page stays under the ink")
+                XCTAssertTrue(Self.windowUnder(over) === overlay, "\(step.rawValue): the ink takes the mouse over the page")
+                XCTAssertEqual(m.controller.strokes.count, before + 1, "\(step.rawValue): a drag over the page writes a stroke")
+            }
+            m.controller.setPen(false)
+            WindowLift.apply(penOn: false)
+            m.controller.clearAll()
+            XCTAssertEqual(page.level, .normal)
+        }
+        // Onboarding is over: the window is a window like any other.
+        Onboarding.lift(page, for: .hotkey)
+        Onboarding.lift(page, for: nil)
+        m.controller.setPen(true, display: screen.displayID)
+        WindowLift.apply(penOn: true)
+        XCTAssertEqual(page.level, .normal)
+        XCTAssertTrue(Self.windowUnder(over) === overlay)
+    }
+
     /// The window of the app that a click at a screen point reaches. The window server gives a
     /// click to the window of the highest level that takes the mouse, and in one level to the
     /// one in front. The windows of a test process are not on the screen, so the test applies
