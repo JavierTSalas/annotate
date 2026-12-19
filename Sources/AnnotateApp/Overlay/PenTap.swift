@@ -41,7 +41,8 @@ final class PenTap {
 
     /// Shows the macOS prompt for Accessibility. The person allows it in System Settings.
     static func askForPermission() {
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        // The value of `kAXTrustedCheckOptionPrompt`. The global is not concurrency-safe in Swift 6.
+        let key = "AXTrustedCheckOptionPrompt"
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
