@@ -287,19 +287,16 @@ final class AppIntegrationTests: XCTestCase {
         let tap = PenTap.shared
         m.controller.setPen(true, display: screen.displayID)
         // Quartz points: the origin at the top left of the main display.
-        func event(_ type: CGEventType, _ x: CGFloat, _ y: CGFloat) -> CGEvent {
-            CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: .left)!
-        }
         let x = screen.frame.midX, y = screen.frame.height / 2
-        XCTAssertTrue(tap.handle(.mouseMoved, event(.mouseMoved, x, y)), "moves reach the app below")
-        XCTAssertFalse(tap.handle(.leftMouseDown, event(.leftMouseDown, x, y)), "the press is the pen's")
-        XCTAssertFalse(tap.handle(.leftMouseDragged, event(.leftMouseDragged, x + 40, y + 10)))
-        XCTAssertFalse(tap.handle(.leftMouseUp, event(.leftMouseUp, x + 40, y + 10)))
+        XCTAssertTrue(tap.handle(.mouseMoved, at: CGPoint(x: x, y: y)), "moves reach the app below")
+        XCTAssertFalse(tap.handle(.leftMouseDown, at: CGPoint(x: x, y: y)), "the press is the pen's")
+        XCTAssertFalse(tap.handle(.leftMouseDragged, at: CGPoint(x: x + 40, y: y + 10)))
+        XCTAssertFalse(tap.handle(.leftMouseUp, at: CGPoint(x: x + 40, y: y + 10)))
         XCTAssertEqual(m.controller.strokes.count, 1)
         let first = try XCTUnwrap(m.controller.strokes.first?.points.first)
         XCTAssertEqual(first.x, Double((x - screen.frame.minX) / screen.frame.width), accuracy: 0.001)
         XCTAssertEqual(first.y, 0.5, accuracy: 0.01)
-        XCTAssertTrue(tap.handle(.leftMouseUp, event(.leftMouseUp, x, y)), "a release with no stroke is not the pen's")
+        XCTAssertTrue(tap.handle(.leftMouseUp, at: CGPoint(x: x, y: y)), "a release with no stroke is not the pen's")
         // With the pen off the canvas refuses the stroke, and the tap is off.
         m.controller.setPen(false)
         XCTAssertFalse(overlay.capturesMouse)

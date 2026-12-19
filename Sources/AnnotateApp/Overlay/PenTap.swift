@@ -84,7 +84,8 @@ final class PenTap {
     }
 
     /// Decides for one event. Returns false to drop it.
-    func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+    /// - Parameter location: the event's location in Quartz points (origin at the top left).
+    func handle(_ type: CGEventType, at location: CGPoint) -> Bool {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // macOS switches a slow tap off. Switch it back on while the pen is live.
@@ -92,7 +93,7 @@ final class PenTap {
             return true
         default: break
         }
-        let point = Self.appKitPoint(event.location)
+        let point = Self.appKitPoint(location)
         switch type {
         case .mouseMoved:
             overlays?.canvas(at: point)?.updateCursor()
@@ -136,6 +137,8 @@ final class PenTap {
 private func penTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
                             userInfo: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
     // The source runs on the main run loop.
-    let keep = MainActor.assumeIsolated { PenTap.shared.handle(type, event) }
+    // Only values cross to the main actor: the event itself stays here.
+    let location = event.location
+    let keep = MainActor.assumeIsolated { PenTap.shared.handle(type, at: location) }
     return keep ? Unmanaged.passUnretained(event) : nil
 }
