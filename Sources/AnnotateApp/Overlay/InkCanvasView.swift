@@ -289,6 +289,30 @@ final class InkCanvasView: NSView {
         controller?.endStroke(normalized(event))
     }
 
+    // MARK: Input from the pen tap
+
+    /// A point in screen coordinates (AppKit, y up) as a sample of this display.
+    private func normalized(screen point: NSPoint) -> InkPoint {
+        let frame = window?.frame ?? NSRect(origin: .zero, size: bounds.size)
+        let w = max(frame.width, 1), h = max(frame.height, 1)
+        return InkPoint(x: min(max((point.x - frame.minX) / w, 0), 1), y: min(max(1 - (point.y - frame.minY) / h, 0), 1))
+    }
+
+    /// Pen-down that `PenTap` took before it reached the app below. Returns false when the pen is off.
+    func beginTappedStroke(at point: NSPoint) -> Bool {
+        guard let controller else { return false }
+        return controller.beginStroke(normalized(screen: point), display: displayID)
+    }
+
+    func continueTappedStroke(at point: NSPoint) {
+        controller?.continueStroke(normalized(screen: point))
+    }
+
+    /// Nil ends the stroke where it is, for example when the pen goes off mid-stroke.
+    func endTappedStroke(at point: NSPoint?) {
+        controller?.endStroke(point.map { normalized(screen: $0) })
+    }
+
     // MARK: Cursor
 
     override func updateTrackingAreas() {

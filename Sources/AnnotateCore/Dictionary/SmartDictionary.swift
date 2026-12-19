@@ -345,8 +345,43 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
         "which", "who", "why", "will", "with", "would", "yeah", "yes", "you", "your",
     ]
 
+    /// The word without a contraction: `can't` → `can`, `it's` → `it`.
+    static func stem(_ word: String) -> String {
+        guard let cut = word.firstIndex(where: { $0 == "'" || $0 == "’" }), cut != word.startIndex else { return word }
+        return String(word[..<cut])
+    }
+
+    /// True when a heard form is ordinary speech, so that a replace everywhere would change correct text.
+    ///
+    /// - One word: a common word, or a word that the lexicon knows (`slot` for "slop").
+    /// - Several words: each is a common or known word, and at least half are common words
+    ///   (`any sort`, `if anything`, `you know it's`). A rare pair of known words such as
+    ///   `cube cuddle` for "kubectl" stays allowed.
+    ///
+    /// Without a lexicon, only common words count as known.
+    public static func isOrdinarySpeech(_ form: String, isKnownWord: ((String) -> Bool)? = nil) -> Bool {
+        let words = key(form).split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "’" })
+            .map { stem(String($0)) }.filter { !$0.isEmpty }
+        guard !words.isEmpty else { return false }
+        let common = words.filter { commonWords.contains($0) }.count
+        let known = words.allSatisfy { commonWords.contains($0) || isKnownWord?($0) == true }
+        if words.count == 1 { return known }
+        return known && common * 2 >= words.count
+    }
+
+    /// True when the recognizer wrote an acronym on purpose: two or more capitals and no lowercase
+    /// letter but a plural `s` (`ICPs`, `API`, `CRMs`). Such a place is a real word, not a mishearing.
+    public static func isAcronym(_ written: String) -> Bool {
+        var letters = written.filter(\.isLetter)
+        if letters.count > 2, letters.last == "s" { letters.removeLast() }
+        return letters.count >= 2 && letters.allSatisfy(\.isUppercase)
+    }
+
     /// A heard form as it is stored: lowercase, single spaces. Throws for a form that is not safe to replace.
-    func cleanHeard(_ form: String, for term: String) throws -> String {
+    ///
+    /// - Parameter isKnownWord: a lexicon. With it, a form of ordinary speech is refused too
+    ///   (see `isOrdinarySpeech`). Agents pass it. A person can still add any form.
+    func cleanHeard(_ form: String, for term: String, isKnownWord: ((String) -> Bool)? = nil) throws -> String {
         let heard = Self.key(form.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'“”‘’*").union(.whitespacesAndNewlines)))
         let letters = heard.filter { $0.isLetter || $0.isNumber }.count
         guard letters >= 3 else { throw DictionaryFailure.unsafeHeardForm(form, why: "it has fewer than 3 letters") }
@@ -355,6 +390,9 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
         let words = heard.split(separator: " ").map(String.init)
         if words.allSatisfy({ Self.commonWords.contains($0) }) {
             throw DictionaryFailure.unsafeHeardForm(form, why: "it has only common words, and a replace would change correct text")
+        }
+        if let isKnownWord, Self.isOrdinarySpeech(heard, isKnownWord: isKnownWord) {
+            throw DictionaryFailure.unsafeHeardForm(form, why: "it is ordinary speech, and a replace would change correct text")
         }
         if let other = terms.first(where: { $0.id == heard && $0.state != .ignored && $0.id != Self.key(term) }) {
             throw DictionaryFailure.unsafeHeardForm(form, why: "\"\(other.text)\" is a term of the dictionary")
@@ -431,9 +469,10 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
     @discardableResult
     public mutating func add(_ text: String, kind: DictionaryTerm.Kind? = nil, soundsLike: [String] = [],
                              evidence: DictionaryTerm.Evidence? = nil, by actor: DictionaryActor, demo: Bool = false,
-                             now: UTCStamp) throws -> DictionaryTerm {
+                             isKnownWord: ((String) -> Bool)? = nil, now: UTCStamp) throws -> DictionaryTerm {
         let clean = try Self.clean(text)
-        let heard = try soundsLike.map { try cleanHeard($0, for: clean) }
+        let lexicon = actor.isAgent ? isKnownWord : nil
+        let heard = try soundsLike.map { try cleanHeard($0, for: clean, isKnownWord: lexicon) }
         let source: DictionarySource = actor.isAgent ? .agent : .user
         var proof = evidence
         if proof != nil, proof?.by == nil { proof?.by = actor.name }
@@ -475,7 +514,8 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
 
     /// Changes a term. See the type comment for what an agent cannot do.
     @discardableResult
-    public mutating func update(_ text: String, _ u: TermUpdate, by actor: DictionaryActor, now: UTCStamp) throws -> DictionaryTerm {
+    public mutating func update(_ text: String, _ u: TermUpdate, by actor: DictionaryActor,
+                                isKnownWord: ((String) -> Bool)? = nil, now: UTCStamp) throws -> DictionaryTerm {
         guard let i = index(of: text) else { throw DictionaryFailure.noTerm(text) }
         let before = terms[i]
         var t = before
@@ -494,7 +534,7 @@ public struct SmartDictionary: Codable, Sendable, Equatable {
             t.soundsLike.removeAll { $0 == Self.key(name) }
         }
         if let kind = u.kind { t.kind = kind }
-        let add = try u.addSoundsLike.map { try cleanHeard($0, for: t.text) }
+        let add = try u.addSoundsLike.map { try cleanHeard($0, for: t.text, isKnownWord: actor.isAgent ? isKnownWord : nil) }
         Self.merge(heard: add, into: &t)
         let remove = Set(u.removeSoundsLike.map(Self.key))
         t.soundsLike.removeAll { remove.contains($0) }

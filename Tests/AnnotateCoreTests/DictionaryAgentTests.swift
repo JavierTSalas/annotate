@@ -299,6 +299,60 @@ final class DictionaryAgentTests: XCTestCase {
         XCTAssertEqual(store.load().term("kubectl")?.soundsLike, ["cube cuddle"])
     }
 
+    func testOrdinarySpeechAndAcronymsAreFixedInPlaceAndNotLearned() throws {
+        let lexicon: @Sendable (String) -> Bool = { ["slot", "sort", "anything", "telling", "row", "cube", "cuddle"].contains($0) }
+        // One known word, and phrases of mostly common words, are ordinary speech.
+        for ordinary in ["slot", "any sort", "if anything", "you know it's", "can't i can't", "this telling", "the"] {
+            XCTAssertTrue(SmartDictionary.isOrdinarySpeech(ordinary, isKnownWord: lexicon), ordinary)
+        }
+        // A rare pair of known words, and a word the lexicon does not know, can be heard forms.
+        for heard in ["cube cuddle", "icps", "rummidge"] {
+            XCTAssertFalse(SmartDictionary.isOrdinarySpeech(heard, isKnownWord: lexicon), heard)
+        }
+        XCTAssertTrue(SmartDictionary.isAcronym("ICPs"))
+        XCTAssertTrue(SmartDictionary.isAcronym("API"))
+        XCTAssertFalse(SmartDictionary.isAcronym("Icypeas"))
+        XCTAssertFalse(SmartDictionary.isAcronym("Is"))
+
+        // An agent cannot add ordinary speech as a heard form. The person can.
+        var d = SmartDictionary()
+        let now = UTCStamp("2026-12-19T00:21:31.000Z")!
+        XCTAssertThrowsError(try d.add("slop", soundsLike: ["slot"], by: .agent("claude-code"), isKnownWord: lexicon, now: now)) {
+            guard case .unsafeHeardForm = $0 as? DictionaryFailure else { return XCTFail("\($0)") }
+        }
+        var u = SmartDictionary.TermUpdate()
+        u.addSoundsLike = ["any sort"]
+        try d.add("Answered", by: .agent("claude-code"), now: now)
+        XCTAssertThrowsError(try d.update("Answered", u, by: .agent("claude-code"), isKnownWord: lexicon, now: now))
+        XCTAssertNoThrow(try d.add("Rho", soundsLike: ["row"], by: .person, isKnownWord: lexicon, now: now))
+
+        // Pairs learned before the rule no longer rewrite correct speech. A person's pair still does.
+        var old = SmartDictionary()
+        old.terms = [
+            DictionaryTerm(text: "slop", soundsLike: ["slot"], firstSeen: now, addedBy: "claude-code"),
+            DictionaryTerm(text: "Answered", soundsLike: ["any sort"], firstSeen: now, addedBy: "claude-code"),
+            DictionaryTerm(text: "Icypeas", soundsLike: ["icps"], firstSeen: now, addedBy: "claude-code"),
+            DictionaryTerm(text: "kubectl", soundsLike: ["cube cuddle"], firstSeen: now, addedBy: "claude-code"),
+            DictionaryTerm(text: "Rho", soundsLike: ["row"], firstSeen: now, addedBy: "me"),
+        ]
+        func line(_ text: String) -> TranscriptSegment {
+            TranscriptSegment(speaker: .me, startedAt: now, endedAt: now.advanced(byMilliseconds: 1_000), offsetMs: 0, text: text)
+        }
+        let lines = [line("We also need a slot for Gemini, any sort of slot."), line("Our ICPs like icps and cube cuddle."),
+                     line("This row.")]
+        let fixed = TranscriptFixer.apply(old, to: lines, isKnownWord: lexicon, now: now).segments.map(\.text)
+        XCTAssertEqual(fixed, ["We also need a slot for Gemini, any sort of slot.", "Our ICPs like Icypeas and kubectl.", "This Rho."])
+    }
+
+    func testCorrectTranscriptCanFixWithoutTeaching() throws {
+        let s = MCPServer(root: root, dictionary: store, activity: activity, isKnownWord: { ["row", "hosting"].contains($0) })
+        let fixed = try call(s, "correct_transcript", ["session": "weekly", "from": "cube cuddle", "to": "kubectl", "teach": false])
+        XCTAssertEqual(fixed["isError"], false, text(fixed))
+        XCTAssertTrue(text(fixed).contains("The dictionary is unchanged."), text(fixed))
+        XCTAssertNil(store.load().term("kubectl"))
+        XCTAssertTrue(try session().transcript.contains { $0.text.contains("kubectl") })
+    }
+
     // MARK: The replace pass
 
     func testTheReplacePassUsesTheHeardFormsAndCanBeUndone() throws {

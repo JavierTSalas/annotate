@@ -191,6 +191,8 @@ public final class MCPServer: Sendable {
     Annotate keeps a dictionary of this person's names and technical words. You help it grow. \
     When a screenshot, a window title or a URL shows a word that the transcript spells another way, call \
     correct_transcript for that line: it fixes the line, keeps the original, and teaches the pair. \
+    Pass teach false when the wrong words are ordinary speech that is right in other places: Annotate does \
+    not learn common words or phrases (slot, any sort, you know) or acronyms (ICPs) as sounds_like forms. \
     Call add_dictionary_term for a name, product or technical word that the meetings will use again, with \
     sounds_like when you see what the recognizer wrote for it. read_dictionary lists what is known. \
     What you write in action items, notes and the summary also teaches the dictionary, so spell names as the \
@@ -353,7 +355,8 @@ public final class MCPServer: Sendable {
               "line": ["type": "integer", "description": "The line number in the transcript, from 1. Leave it out when only one line has the words."],
               "at": ["type": "string", "description": .string("A time near the line, in place of line. \(timeArg)")],
               "term": ["type": "string", "description": "The dictionary term behind the fix, when it is not the same as to."],
-              "kind": kindProp],
+              "kind": kindProp,
+              "teach": ["type": "boolean", "description": "Teach the dictionary the pair. Default true. Pass false when the wrong words are ordinary speech that is right elsewhere, for example slot for slop, or ICPs for a name."]],
              required: ["session", "from", "to"], writes: true),
     ]
 
@@ -877,7 +880,7 @@ public final class MCPServer: Sendable {
         let actor = DictionaryActor.agent(client.get())
         let term = try store().update {
             try $0.add(text, kind: k, soundsLike: strings(args["sounds_like"]) ?? [], evidence: proof, by: actor,
-                       demo: s?.manifest.demo == true, now: .now())
+                       demo: s?.manifest.demo == true, isKnownWord: isKnownWord, now: .now())
         }
         if let s { note(s, "add_dictionary_term", wrote: true) }
         return ok("In the dictionary: " + Self.termLine(term), structured: try JSONValue.encode(term))
@@ -894,7 +897,7 @@ public final class MCPServer: Sendable {
         u.state = try termState(args["state"])
         u.evidence = proof
         let actor = DictionaryActor.agent(client.get())
-        let term = try store().update { try $0.update(text, u, by: actor, now: .now()) }
+        let term = try store().update { try $0.update(text, u, by: actor, isKnownWord: isKnownWord, now: .now()) }
         if let s { note(s, "update_dictionary_term", wrote: true) }
         return ok("Updated: " + Self.termLine(term), structured: try JSONValue.encode(term))
     }
@@ -907,13 +910,15 @@ public final class MCPServer: Sendable {
         let done = try TranscriptCorrection.apply(
             s, from: from, to: to, line: args["line"]?.intValue, at: try time(args, "at", s),
             term: args["term"]?.stringValue, kind: try kind(args["kind"]), by: .agent(client.get()), store: try store(),
-            isKnownWord: isKnownWord)
+            isKnownWord: isKnownWord, teach: args["teach"]?.boolValue ?? true)
         note(s, "correct_transcript", wrote: true)
 
         var text = "Fixed line \(done.line): \(done.fix.from) → \(done.fix.to). It now reads: \(done.text)"
         var structured: [String: JSONValue] = ["line": .number(Double(done.line)), "fix": try JSONValue.encode(done.fix),
                                                "text": .string(done.text)]
-        if let term = done.term {
+        if args["teach"]?.boolValue == false {
+            text += "\nThe dictionary is unchanged."
+        } else if let term = done.term {
             text += "\nDictionary: " + Self.termLine(term)
             structured["term"] = try JSONValue.encode(term)
         } else if let refusal = done.refusal {

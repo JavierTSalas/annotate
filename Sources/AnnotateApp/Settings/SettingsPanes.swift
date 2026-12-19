@@ -56,6 +56,7 @@ private struct GeneralPane: View {
                         Text($0.0).tag($0.1)
                     }
                 }
+                HoverMenusRow()
             } header: { Text("Pen") } footer: {
                 Text("Tap the hotkey to draw. Hold it for the wheel. Press Esc to stop.")
             }
@@ -786,5 +787,26 @@ private struct UpdatesSection: View {
             }
         }
         .onAppear { updates.refresh() }
+    }
+}
+
+/// Menus that open on hover stay open when the pen starts. That needs Accessibility: see `PenTap`.
+private struct HoverMenusRow: View {
+    @State private var allowed = PenTap.isAllowed
+
+    var body: some View {
+        LabeledContent {
+            if allowed {
+                Text("On").foregroundStyle(Palette.textSecondary)
+            } else {
+                Button("Allow") { PenTap.askForPermission() }
+            }
+        } label: {
+            Text("Keep hover menus open")
+            Text("The pen starts without closing a menu that opens on hover. Needs Accessibility.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            allowed = PenTap.isAllowed
+        }
     }
 }

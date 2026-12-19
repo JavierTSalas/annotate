@@ -129,7 +129,7 @@ Dictionary tools (see [The dictionary](#the-dictionary)):
 | `read_dictionary` | `state`, `kind`, `text`, `limit` | The terms: text, kind, state, heard forms, sources, uses. A read tool. |
 | `add_dictionary_term` | `text`, `kind`, `sounds_like`, `session`, `moment` or `at`, `note` | The term, active at once. The session and the moment are the proof that the person sees. |
 | `update_dictionary_term` | `text`, `rename`, `kind`, `add_sounds_like`, `remove_sounds_like`, `state`, `note` | The changed term |
-| `correct_transcript` | `session`, `from`, `to`, `line` or `at`, `term`, `kind` | The fixed line. The original text stays in `transcript.json`. The dictionary learns the pair. |
+| `correct_transcript` | `session`, `from`, `to`, `line` or `at`, `term`, `kind`, `teach` | The fixed line. The original text stays in `transcript.json`. The dictionary learns the pair, unless `teach` is false. Ordinary speech (`slot`, `any sort`) and acronyms (`ICPs`) are fixed in place and never learned as a heard form. |
 
 ### A work pass on a session
 
