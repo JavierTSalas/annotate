@@ -56,7 +56,6 @@ private struct GeneralPane: View {
                         Text($0.0).tag($0.1)
                     }
                 }
-                HoverMenusRow()
             } header: { Text("Pen") } footer: {
                 Text("Tap the hotkey to draw. Hold it for the wheel. Press Esc to stop.")
             }
@@ -643,6 +642,9 @@ private struct PermissionsPane: View {
             } header: { Text("Web pages") } footer: {
                 Text("Automation lets a moment save the address of the page in each browser.")
             }
+            Section {
+                HoverMenusRow()
+            } header: { Text("Pen") }
         }
         .whileShown {
             // The page shows first. Asking macOS for the state takes longer than a frame.
