@@ -23,6 +23,7 @@ final class OverlayManager {
 
     init(controller: InkController) {
         self.controller = controller
+        PenTap.shared.overlays = self
         controller.observe { [weak self] change in self?.handle(change) }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -38,6 +39,24 @@ final class OverlayManager {
     }
 
     func window(for display: CGDirectDisplayID) -> OverlayWindow? { windows[display] }
+
+    /// The canvas of the display under a point in screen coordinates.
+    func canvas(at point: NSPoint) -> InkCanvasView? {
+        windows.values.first { NSMouseInRect(point, $0.frame, false) }?.canvas
+    }
+
+    /// True while `PenTap` takes the pen's clicks, so the overlays let the mouse through.
+    private(set) var tapped = false
+
+    /// Who takes the mouse while the pen is live. On the screen, the pen tap takes the clicks
+    /// and the overlays ignore the mouse, so the app below never sees the mouse leave and its
+    /// hover menus stay open. The whiteboard and the playground cover the screen: there the
+    /// overlay takes the mouse. Without Accessibility the overlay takes it everywhere.
+    private func syncCapture() {
+        let on = controller.penOn
+        tapped = PenTap.shared.setActive(on && controller.mode == .screen)
+        for w in windows.values { w.capturesMouse = on && !tapped }
+    }
 
     func window(atIndex index: Int) -> OverlayWindow? {
         let screens = NSScreen.screens
@@ -89,8 +108,8 @@ final class OverlayManager {
             if controller.penOn { windows.values.first { $0.frame.contains(NSEvent.mouseLocation) }?.canvas.updateCursor() }
         case .pen, .tool:
             let on = controller.penOn
+            syncCapture()
             for w in windows.values {
-                w.capturesMouse = on
                 w.canvas.setPenLive(on)
                 // The overlays stay ordered in from launch. Reordering them here
                 // costs a window-server round trip on the hot path.
@@ -103,6 +122,7 @@ final class OverlayManager {
             // Only a window that must take clicks while the pen is live goes above the ink,
             // and it says so itself. See `WindowLift`.
         case .mode:
+            syncCapture()
             let target = controller.display ?? NSScreen.underPointer?.displayID
             for (id, w) in windows {
                 w.canvas.setBackdrop(id == target && controller.mode != .screen ? controller.mode : nil)

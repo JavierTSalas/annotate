@@ -39,15 +39,22 @@ public enum TranscriptFixer {
         /// The length of the written form. The longest form goes first.
         var length: Int
         var key: String
+        /// True for a heard form of the term, false for the term written another way.
+        var heard = false
     }
 
     /// What the replace pass looks for, the longest form first, so that
     /// `cube cuddle rollout` wins over `cube cuddle`.
+    ///
+    /// A heard form of ordinary speech (`slot`, `any sort`) is left out, unless the person pinned or
+    /// typed the term: a replace everywhere would change what was said right. Such forms can be in
+    /// `dictionary.json` from before the rule.
     static func forms(of dictionary: SmartDictionary, isKnownWord: (@Sendable (String) -> Bool)?) -> [Form] {
         var list: [Form] = []
         for entry in dictionary.heardForms() where !WordMatch.contains(entry.heard, in: entry.term.text) {
+            if !entry.term.isProtected, SmartDictionary.isOrdinarySpeech(entry.heard, isKnownWord: isKnownWord) { continue }
             guard let regex = WordMatch.regex(of: entry.heard) else { continue }
-            list.append(Form(regex: regex, term: entry.term, length: entry.heard.count, key: entry.heard))
+            list.append(Form(regex: regex, term: entry.term, length: entry.heard.count, key: entry.heard, heard: true))
         }
         for term in dictionary.terms where term.state == .active {
             guard let written = InnerCapitals.written(term.text, isKnownWord: isKnownWord) else { continue }
@@ -85,6 +92,8 @@ public enum TranscriptFixer {
             var taken: [(range: Range<String.Index>, term: DictionaryTerm)] = []
             for form in forms {
                 for r in WordMatch.ranges(of: form.regex, in: text) where !taken.contains(where: { $0.range.overlaps(r) }) {
+                    // An acronym that the recognizer wrote in capitals (`ICPs`) is a real word, not a mishearing.
+                    if form.heard, SmartDictionary.isAcronym(String(text[r])) { continue }
                     taken.append((r, form.term))
                 }
             }

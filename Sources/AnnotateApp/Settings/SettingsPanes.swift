@@ -642,6 +642,9 @@ private struct PermissionsPane: View {
             } header: { Text("Web pages") } footer: {
                 Text("Automation lets a moment save the address of the page in each browser.")
             }
+            Section {
+                HoverMenusRow()
+            } header: { Text("Pen") }
         }
         .whileShown {
             // The page shows first. Asking macOS for the state takes longer than a frame.
@@ -786,5 +789,26 @@ private struct UpdatesSection: View {
             }
         }
         .onAppear { updates.refresh() }
+    }
+}
+
+/// Menus that open on hover stay open when the pen starts. That needs Accessibility: see `PenTap`.
+private struct HoverMenusRow: View {
+    @State private var allowed = PenTap.isAllowed
+
+    var body: some View {
+        LabeledContent {
+            if allowed {
+                Text("On").foregroundStyle(Palette.textSecondary)
+            } else {
+                Button("Allow") { PenTap.askForPermission() }
+            }
+        } label: {
+            Text("Keep hover menus open")
+            Text("The pen starts without closing a menu that opens on hover. Needs Accessibility.")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            allowed = PenTap.isAllowed
+        }
     }
 }

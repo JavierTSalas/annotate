@@ -119,7 +119,8 @@ public enum DictionaryLearner {
                 // The title of the session is no new word.
                 if let title = s.manifest.title, SmartDictionary.key(title) == SmartDictionary.key(found.text) { continue }
                 out.append(.init(text: found.text, kind: found.kind, source: .agent, session: s.manifest.id,
-                                 soundsLike: heardForms(of: found.text, near: unit.at, in: s),
+                                 soundsLike: heardForms(of: found.text, near: unit.at, in: s)
+                                     .filter { !SmartDictionary.isOrdinarySpeech($0, isKnownWord: isKnownWord) },
                                  evidence: .init(session: s.manifest.id, moment: unit.moment, at: unit.at, item: unit.item, by: unit.by),
                                  demo: demo))
             }

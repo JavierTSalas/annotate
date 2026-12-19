@@ -21,11 +21,13 @@ public enum TranscriptCorrection {
     ///   - line: the line number from 1. Nil: the line that has `from`, nearest to `at` when given.
     ///   - term: the dictionary term. Nil: `to`, when it has at most four words. A rewrite of a sentence teaches no word.
     ///   - store: the dictionary. Nil: only the transcript changes.
-    ///   - isKnownWord: a lexicon. One ordinary word ("row" for "Rho") is fixed in its place and is
-    ///     not learned as a heard form, because a replace everywhere would change correct text.
+    ///   - isKnownWord: a lexicon. Ordinary speech ("row" for "Rho", "any sort" for "Answered") and an
+    ///     acronym ("ICPs") are fixed in their place and are not learned as a heard form, because a
+    ///     replace everywhere would change correct text.
+    ///   - teach: false fixes the line and leaves the dictionary as it is.
     public static func apply(_ s: AgentSession, from: String, to: String, line: Int? = nil, at: UTCStamp? = nil,
                              term: String? = nil, kind: DictionaryTerm.Kind? = nil, by actor: DictionaryActor,
-                             store: DictionaryStore?, isKnownWord: ((String) -> Bool)? = nil,
+                             store: DictionaryStore?, isKnownWord: ((String) -> Bool)? = nil, teach: Bool = true,
                              now: UTCStamp = .now()) throws -> Outcome {
         var segments = s.transcript
         let index = try TranscriptFixer.lineIndex(in: segments, line: line, at: at, containing: from)
@@ -34,12 +36,12 @@ public enum TranscriptCorrection {
         let fix = try TranscriptFixer.correct(&segments, at: index, from: from, to: to, term: termText, by: actor.name, now: now)
         try SessionStore.attachTranscript(segments, folder: s.folder)
         var out = Outcome(line: index + 1, fix: fix, text: segments[index].text)
-        guard let store, let termText else { return out }
+        guard teach, let store, let termText else { return out }
 
         let proof = DictionaryTerm.Evidence(session: s.manifest.id, at: segments[index].startedAt, note: "transcript line \(index + 1)")
         let demo = s.manifest.demo == true
         // The heard form is a part of the term when `to` holds more than the term.
-        let ordinary = !fix.from.contains(where: \.isWhitespace) && isKnownWord?(fix.from.lowercased()) == true
+        let ordinary = SmartDictionary.isOrdinarySpeech(fix.from, isKnownWord: isKnownWord) || SmartDictionary.isAcronym(fix.from)
         let heard = SmartDictionary.key(termText) == SmartDictionary.key(to) && !ordinary ? [fix.from] : []
         do {
             out.term = try store.update { d -> DictionaryTerm in
