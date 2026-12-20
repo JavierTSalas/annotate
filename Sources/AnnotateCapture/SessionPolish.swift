@@ -27,6 +27,9 @@ public enum SessionPolish {
                 row.skipped = "no file"
             } else if !force, RecordingPolish.isPolished(url) {
                 row.skipped = "polished already"
+            } else if url.pathExtension.lowercased() != "mp4" {
+                // An audio-only file is what a crash salvage left: kept as it is.
+                row.skipped = "audio-only recording"
             } else if recording.parts != nil {
                 // A combined file is polished in its sessions before the join.
                 row.skipped = "combined recording"
