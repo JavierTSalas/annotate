@@ -42,7 +42,7 @@ private func eprint(_ text: String) {
 struct Capture: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Record the screen with system audio and microphone. Take a screenshot. Inspect a recording.",
-        subcommands: [Record.self, Screenshot.self, Inspect.self, ExtractAudio.self, Recover.self, Combine.self]
+        subcommands: [Record.self, Screenshot.self, Inspect.self, ExtractAudio.self, Recover.self, Combine.self, Polish.self]
     )
 
     /// Repairs and closes sessions that a crash left open. The app does this at launch.
@@ -82,6 +82,63 @@ struct Capture: AsyncParsableCommand {
                     print("  \(file): \(steps.joined(separator: ", "))")
                 }
             }
+        }
+    }
+
+    /// Cleans up the audio of finished recordings. The app does this after each recording.
+    struct Polish: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Clean up the audio of a session's recordings: rumble, steady noise, level, loudness.",
+            discussion: """
+            Keeps every sample in place: the length and all transcript times stay the same. \
+            Video is copied as it is. Reads the lossless sidecars in raw/ when they are there, \
+            else the AAC tracks. A recording with a .polish.json beside it is skipped unless --force.
+
+            Examples:
+              annotate capture polish "~/Movies/Annotate/2026-12-19T20-56-52Z" --backup ~/Movies/"Annotate Backups"
+              annotate capture polish --all --backup ~/Movies/"Annotate Backups"
+            """)
+        @Argument(help: "A session folder.") var folder: String?
+        @Flag(help: "Every finished session in the sessions folder.") var all = false
+        @Option(help: "The sessions folder. Default: ~/Movies/Annotate.") var root: String?
+        @Option(help: "Copy each original here first, in a folder per session.") var backup: String?
+        @Flag(help: "Polish again a recording that was polished.") var force = false
+        @Flag(help: "Print JSON.") var json = false
+
+        func validate() throws {
+            if (folder != nil) == all { throw ValidationError("Give a session folder or --all.") }
+        }
+
+        func run() async throws {
+            let folders: [URL]
+            if let folder {
+                folders = [folderURL(folder)]
+            } else {
+                let base = root.map(folderURL) ?? defaultRoot()
+                folders = ((try? FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? [])
+                    .filter { (try? SessionStore.load(folder: $0)) != nil }
+                    .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            }
+            var rows: [SessionPolish.Result] = []
+            for folder in folders {
+                if CrashRecovery.openSession(folder: folder) != nil {
+                    if !json { print("\(folder.lastPathComponent): skipped, the session is open") }
+                    continue
+                }
+                let result = await SessionPolish.polish(folder: folder, backupRoot: backup.map(folderURL), force: force)
+                rows.append(result)
+                if json { continue }
+                for r in result.recordings {
+                    if let report = r.report {
+                        let voice = report.tracks.first { $0.source == "microphone" } ?? report.tracks.first
+                        let level = voice.flatMap { t in t.lufsBefore.map { "\($0) -> \(t.lufsAfter ?? 0) LUFS" } } ?? "silent"
+                        print("\(folder.lastPathComponent)/\(r.file): polished from \(report.input), \(report.durationAfterMs) ms, voice \(level), \(report.elapsedMs / 1000) s")
+                    } else {
+                        print("\(folder.lastPathComponent)/\(r.file): \(r.skipped ?? r.error ?? "")")
+                    }
+                }
+            }
+            if json { try printJSON(rows) }
         }
     }
 

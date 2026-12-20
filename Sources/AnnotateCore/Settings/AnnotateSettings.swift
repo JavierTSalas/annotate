@@ -67,6 +67,9 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
     /// BCP 47 locale for the transcript, for example `en-US`. Nil means the system locale.
     public var transcriptLocale: String?
     public var transcribeAfterRecording: Bool = true
+    /// Clean up the audio when a recording stops: rumble, steady noise, level
+    /// and loudness. Keeps every sample in place, so times do not move.
+    public var polishAudio: Bool = true
     public var speechEngine: SpeechEngine = .parakeet
     /// Short sounds when a recording starts and ends.
     public var soundCues: Bool = true
@@ -133,6 +136,7 @@ public struct AnnotateSettings: Codable, Sendable, Equatable {
         transcriptLocale = try c.decodeIfPresent(String.self, forKey: .transcriptLocale)
         transcribeAfterRecording = try c.decodeIfPresent(Bool.self, forKey: .transcribeAfterRecording)
             ?? d.transcribeAfterRecording
+        polishAudio = try c.decodeIfPresent(Bool.self, forKey: .polishAudio) ?? d.polishAudio
         speechEngine = (try? c.decodeIfPresent(SpeechEngine.self, forKey: .speechEngine)) ?? d.speechEngine
         soundCues = try c.decodeIfPresent(Bool.self, forKey: .soundCues) ?? d.soundCues
         soundVolume = try c.decodeIfPresent(Int.self, forKey: .soundVolume) ?? d.soundVolume
