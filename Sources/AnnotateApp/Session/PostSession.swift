@@ -138,6 +138,19 @@ final class PostSession {
             log("Parakeet did not run, so Apple's recognizer did: \(error)")
             Task { @MainActor in SpeechModelCenter.shared.fellBack(error) }
         }
+        // Before the transcript: the transcriber deletes the lossless sidecars
+        // that the polish reads. The transcript itself reads the sidecars as
+        // they were captured. A failure keeps the recording as it was.
+        if settings.polishAudio, hasRecording {
+            let result = await SessionPolish.polish(folder: folder)
+            for r in result.recordings {
+                if let report = r.report {
+                    log("polished the audio of \(name)/\(r.file) from \(report.input) in \(report.elapsedMs) ms.")
+                } else if let error = r.error {
+                    log("the audio polish of \(name)/\(r.file) failed: \(error)")
+                }
+            }
+        }
         if settings.transcribeAfterRecording, hasRecording, speech.engine == .parakeet || AppleSpeechRecognizer.isAvailable {
             do {
                 let transcriber = OnDeviceTranscriber(recognizer: speech.recognizer, extractor: AVAudioExtractor(),

@@ -26,6 +26,7 @@ extension AnnotateSettings {
         case meetingCalendarLink = "meeting_calendar_link"
         case transcriptLocale = "transcript_locale"
         case transcribeAfterRecording = "transcribe_after_recording"
+        case polishAudio = "polish_audio"
         case speechEngine = "speech_engine"
         case soundCues = "sound_cues"
         case soundVolume = "sound_volume"
@@ -68,6 +69,7 @@ extension AnnotateSettings {
             case .meetingCalendarLink: return "Add the record link to the calendar event at the end of a call: true or false."
             case .transcriptLocale: return "Transcript language, for example en-US. 'system' means the system language."
             case .transcribeAfterRecording: return "Transcribe when a recording stops: true or false."
+            case .polishAudio: return "Clean up the audio when a recording stops (noise, level, loudness; no cuts): true or false."
             case .systemAudioHeard: return "Annotate heard the sound of this Mac, so System Audio Recording works: true or false. Annotate sets it."
             case .onboardingCompleted: return "false shows onboarding at the next start."
             case .speechEngine: return "Speech to text on this Mac: parakeet (when its model is downloaded, else apple) or apple."
@@ -123,6 +125,7 @@ extension AnnotateSettings {
         case .meetingCalendarLink: return String(meetingCalendarLink)
         case .transcriptLocale: return transcriptLocale ?? "system"
         case .transcribeAfterRecording: return String(transcribeAfterRecording)
+        case .polishAudio: return String(polishAudio)
         case .speechEngine: return speechEngine.rawValue
         case .soundCues: return String(soundCues)
         case .soundVolume: return String(soundVolume)
@@ -211,6 +214,7 @@ extension AnnotateSettings {
             guard Self.isLocaleIdentifier(raw) else { throw fail("use a language tag such as en-US, or 'system'") }
             transcriptLocale = raw.replacingOccurrences(of: "_", with: "-")
         case .transcribeAfterRecording: transcribeAfterRecording = try bool()
+        case .polishAudio: polishAudio = try bool()
         case .speechEngine:
             guard let engine = SpeechEngine(rawValue: raw.lowercased()) else { throw fail("use apple or parakeet") }
             speechEngine = engine
