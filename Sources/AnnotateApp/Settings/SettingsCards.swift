@@ -124,7 +124,7 @@ struct CardToggleStyle: ToggleStyle {
         HStack(spacing: 16) {
             RowLabel(label: configuration.label)
             Spacer(minLength: 8)
-            Switch(isOn: configuration.isOn)
+            Switch(isOn: configuration.isOn).place("switch")
         }
         .contentShape(Rectangle())
         .onTapGesture { configuration.isOn.toggle() }
@@ -137,13 +137,27 @@ struct CardToggleStyle: ToggleStyle {
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+        /// What fills the track. A switch that cannot change is never coral: it keeps its
+        /// place, on or off, and shows it in grey.
+        enum Track: Equatable { case on, onDisabled, off }
+
+        static func track(isOn: Bool, enabled: Bool) -> Track { !isOn ? .off : enabled ? .on : .onDisabled }
+
+        private var fill: Color {
+            switch Self.track(isOn: isOn, enabled: enabled) {
+            case .on: return Palette.coral
+            case .onDisabled: return Palette.textTertiary
+            case .off: return Palette.raised
+            }
+        }
+
         var body: some View {
-            Capsule().fill(isOn ? Palette.coral : Palette.raised).frame(width: 38, height: 22)
+            Capsule().fill(fill).frame(width: 38, height: 22)
                 .overlay(Capsule().strokeBorder(isOn ? .clear : Palette.stroke))
                 .overlay(alignment: isOn ? .trailing : .leading) {
                     Circle().fill(.white).frame(width: 18, height: 18).shadow(color: .black.opacity(0.25), radius: 1, y: 1).padding(2)
                 }
-                .opacity(enabled ? 1 : 0.4)
+                .opacity(enabled ? 1 : 0.5)
                 .animation(reduceMotion ? nil : BrandTokens.easeOut, value: isOn)
         }
     }
@@ -198,6 +212,8 @@ struct Places: PreferenceKey {
 }
 
 extension View {
+    /// Names the place of this view, for a test. A place inside a named view does not come through:
+    /// name the inner part alone. (The transform form of this preference crashed in SwiftUI.)
     func place(_ name: String) -> some View { anchorPreference(key: Places.self, value: .bounds) { [name: $0] } }
 }
 

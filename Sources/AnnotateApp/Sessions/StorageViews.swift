@@ -19,13 +19,13 @@ struct StorageView: View {
 
     private func page(_ narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HeaderRow(line: false) {
-                WindowButtonsSpace()
+            HeaderRow(line: false, inColumn: true) {
+                PageHeading("Storage")
                 Spacer()
                 if model.status == .loading { ProgressView().controlSize(.small) }
             }
             VStack(alignment: .leading, spacing: 16) {
-                PageTitle("Storage", detail: "What your sessions take on this Mac, and what is in Google Drive.")
+                PageDetail("What your sessions take on this Mac, and what is in Google Drive.")
                 summary(narrow)
                 policy(narrow)
                 if model.signIn == .needsOK { needsOK }
@@ -39,7 +39,7 @@ struct StorageView: View {
                 }
                 SegmentedSwitch(options: Filter.allCases.map { ($0, $0.rawValue, nil, nil) }, selection: $filter)
             }
-            .padding(.top, 8).padding(.bottom, 16)
+            .padding(.bottom, 16)
             .pageColumn()
             Rectangle().fill(Palette.hairline).frame(height: 1)
             list(narrow)

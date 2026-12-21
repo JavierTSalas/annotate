@@ -482,15 +482,11 @@ struct AgentDemoStep: View {
         StepLayout(title: model.step.title, text: entry.body ?? "", model: model) {
             ZStack {
                 BrandTokens.ground
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(AgentGuide.Step.allCases.enumerated()), id: \.offset) { i, step in
-                        HStack(spacing: 10) {
-                            Text("\(i + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(BrandTokens.onCoral)
-                                .frame(width: 22, height: 22).background(Circle().fill(BrandTokens.coral))
-                            Text(AgentGuide(AgentGuide.Input(demoAdded: true)).card(step).title)
-                                .font(.system(size: 14, weight: .medium)).foregroundStyle(BrandTokens.text)
-                        }
-                    }
+                // The four steps as tiles over the width of the picture. In a picture too low for
+                // them, the short list.
+                ViewThatFits(in: .vertical) {
+                    tiles
+                    list
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -502,6 +498,61 @@ struct AgentDemoStep: View {
                 AgentDemoLaunch.open()
             }
             .buttonStyle(CoralButtonStyle()).keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+extension AgentDemoStep {
+    private static let guide = AgentGuide(AgentGuide.Input(demoAdded: true))
+
+    static func title(_ step: AgentGuide.Step) -> String { guide.card(step).title }
+
+    /// What each step of the demo is, in one line of the picture.
+    static func detail(_ step: AgentGuide.Step) -> String {
+        switch step {
+        case .look: return "A short, made-up meeting with four moments of ink."
+        case .connect: return "Claude Code, Codex, Cursor or another agent that you use."
+        case .ask: return "Annotate gives you the words to paste."
+        case .watch: return "Five checks turn on while it reads and fixes."
+        }
+    }
+
+    private func badge(_ number: Int) -> some View {
+        Text("\(number)").font(.system(size: 12, weight: .bold)).foregroundStyle(BrandTokens.onCoral)
+            .frame(width: 22, height: 22).background(Circle().fill(BrandTokens.coral))
+    }
+
+    private var tiles: some View {
+        HStack(alignment: .top, spacing: 14) {
+            ForEach(Array(AgentGuide.Step.allCases.enumerated()), id: \.offset) { i, step in
+                VStack(alignment: .leading, spacing: 8) {
+                    badge(i + 1)
+                    Text(Self.title(step)).font(.system(size: 14, weight: .semibold)).foregroundStyle(BrandTokens.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(Self.detail(step)).font(.system(size: 12.5)).foregroundStyle(BrandTokens.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BrandTokens.raised))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(BrandTokens.hairline))
+                .place("agent tile \(i + 1)")
+            }
+        }
+        // As high as the highest tile, so that the four tiles are one row of one height.
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 880)
+        .padding(.horizontal, 20).padding(.vertical, 14)
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(AgentGuide.Step.allCases.enumerated()), id: \.offset) { i, step in
+                HStack(spacing: 10) {
+                    badge(i + 1)
+                    Text(Self.title(step)).font(.system(size: 14, weight: .medium)).foregroundStyle(BrandTokens.text)
+                }
+            }
         }
     }
 }

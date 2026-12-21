@@ -22,7 +22,8 @@ struct SearchableStep: View {
     }
 
     var body: some View {
-        StepLayout(title: model.step.title, text: SearchableCopy.text, note: note, model: model) {
+        StepLayout(title: model.step.title, text: SearchableCopy.text, note: note,
+                   noteTone: SearchableCopy.tone(choice, found: ready || !looked), model: model) {
             SearchablePicture(choice: $choice, found: found, looked: looked)
         } buttons: {
             SearchableButtons(model: model, choice: choice, ready: ready)
@@ -52,6 +53,12 @@ enum SearchableCopy {
         if id.takesKey { return "\(id.label) needs a key or a URL: finish in Settings › Smart search. Nothing is sent before you turn it on there." }
         let to = id == .claudeCode ? "Anthropic" : "OpenAI"
         return "This sends text off your Mac: the words, names, window titles and screen text of new sessions go to \(to) through \(id.label). Never audio, video or screenshots."
+    }
+
+    /// Coral only when the choice cannot work: the agent is not on this Mac.
+    static func tone(_ choice: AIProviderID?, found: Bool) -> StepNoteTone {
+        if let id = choice, id.agent != nil, !found { return .fault }
+        return .plain
     }
 
     static func button(_ choice: AIProviderID?) -> String {

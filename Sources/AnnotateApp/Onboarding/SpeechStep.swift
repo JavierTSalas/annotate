@@ -8,7 +8,7 @@ struct SpeechStep: View {
     private var center: SpeechModelCenter { model.speech }
 
     var body: some View {
-        StepLayout(title: title, text: text, note: note, model: model) {
+        StepLayout(title: title, text: text, note: note, noteTone: SpeechCopy.tone(center.state), model: model) {
             SpeechPicture(center: center)
         } buttons: {
             SpeechButtons(model: model, center: center)
@@ -29,6 +29,15 @@ struct SpeechStep: View {
         case .ready: return "Your next recording uses it. Settings can remove it."
         case .failed(let reason): return reason
         }
+    }
+}
+
+/// The words of the step, apart from the view, so that a test can read them.
+enum SpeechCopy {
+    /// Only a download that failed is a fault.
+    static func tone(_ state: SpeechModelCenter.State) -> StepNoteTone {
+        if case .failed = state { return .fault }
+        return .plain
     }
 }
 

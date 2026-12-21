@@ -93,7 +93,30 @@ struct SectionTitle: View {
     }
 }
 
-/// A page title, as the step titles of onboarding.
+/// The title of a page, in its top row. Every page has it there, at one height.
+struct PageHeading: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(BrandTokens.title).tracking(-22 * 0.015).foregroundStyle(Palette.text).lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+            .place("page title: \(text)")
+    }
+}
+
+/// The line under the title of a page.
+struct PageDetail: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        // A detail can hold a fact that the person agrees to, so it takes more lines before it loses words.
+        Text(text).font(.system(size: 13)).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A title with its detail, for a sheet. A page has `PageHeading` in its top row.
 struct PageTitle: View {
     let text: String
     var detail: String?
@@ -261,12 +284,14 @@ struct HeaderRow<Content: View>: View {
     var line = true
     /// In the column of the page, with the title and the rows below it.
     var inColumn = false
+    /// The width of that column, with its insets.
+    var column: CGFloat = SessionsMetrics.column
     @ViewBuilder let content: Content
 
     var body: some View {
         HStack(spacing: 6) { content }
             .padding(.horizontal, inColumn ? SessionsMetrics.inset : 16)
-            .frame(maxWidth: inColumn ? SessionsMetrics.column : .infinity)
+            .frame(maxWidth: inColumn ? column : .infinity)
             .frame(height: SessionsMetrics.header)
             .frame(maxWidth: .infinity)
             .background(WindowDragArea())

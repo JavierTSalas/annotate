@@ -476,7 +476,7 @@ final class SessionsWindowTests: XCTestCase {
             DictionaryRows.facts(try XCTUnwrap(d.terms.first { $0.text == word }), day: "Yesterday")
         }
         XCTAssertEqual(try line("kubectl"), "Added by you · Yesterday")
-        XCTAssertEqual(try line("Rummage"), "Yesterday", "the name line says which agent added it")
+        XCTAssertEqual(try line("Rummage"), "Added by Claude Code · Yesterday", "a word of an agent reads like a word of the person")
         XCTAssertEqual(try line("OpenRouter"), "Seen in window titles 2 times · Yesterday")
         XCTAssertEqual(DictionaryRows.origin(.screen, count: 1), "Seen in window titles")
     }
